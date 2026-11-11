@@ -1,0 +1,67 @@
+# Wanderlust
+
+A private travel planner for two. Collect ideas and photos, react and save favourites,
+plan days together, find restaurants, and ask Scout for suggestions you choose to keep.
+
+## Stack
+
+Next.js, React, TypeScript, SQLite, and Gemini. Google Maps, Places, and Routes are
+optional integrations. Photos and account data are served through authenticated routes.
+
+## Run locally
+
+Use Node 22 and the checked-in lockfile.
+
+```sh
+npm ci
+cp .env.example .env.local
+```
+
+Set a fresh `BETTER_AUTH_SECRET` and your private configuration in `.env.local`.
+Use a dedicated `WANDERLUST_DATA_DIR`. Then:
+
+```sh
+npm run migrate
+npm run provision
+npm run build
+npm start
+```
+
+The app listens on `127.0.0.1:3226`. In separate processes, run `npm run worker`
+for Scout research and `npm run notifications` for push delivery. `npm run setup:push`
+creates the private notification key. Account setup links are written under `access/`;
+`npm run invite -- Lance` or `npm run invite -- Tina` renews a person's link.
+Never share or commit these files. Signup is intentionally closed.
+
+The existing live installation has its own configuration and process manager.
+Do not run provision, migrations, or a second server against its data as a test.
+
+## Verify changes
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+Tests use disposable databases and do not call paid providers. For builds or manual
+tests, explicitly select a temporary data directory. Check the affected browser flow
+before applying a requested change to the live app.
+
+## Git and recovery
+
+This private repository contains application source, migrations, tests, generated
+category artwork, branding, and fonts. It intentionally excludes real trips, photos,
+accounts, credentials, setup links, backups, logs, historical research, and screenshots.
+The source-only history starts on 2026-11-11; earlier local history is preserved on
+the app host and is not published.
+
+Before a change, inspect `git status` and preserve any existing work. Review the
+diff, run the checks, commit the requested change, and push `main` to `origin`.
+Push only the source branch; do not mirror local historical branches. Pushing source
+does not deploy the app. Keep live deployment and database backup as separate steps.
+
+`npm run backup` makes a consistent SQLite and referenced-photo backup in `backups/`.
+GitHub protects the code, not live data or secrets. Keep private backups separately;
+same-machine backups do not protect against disk loss. Local deployment instructions
+and acceptance history remain in the excluded `docs/` and `ops/` directories.

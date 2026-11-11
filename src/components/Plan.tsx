@@ -1,0 +1,73 @@
+'use client';
+import { useState } from 'react';
+import { Plus, ChevronUp, ChevronDown, Printer, CalendarDays, ArrowUpRight, Check, Pencil, Sparkles, ArrowRight, X, RotateCcw, Utensils, Map, List, MapPin } from 'lucide-react';
+import { ActionForm, Dialog, field, type Act } from './shared';
+
+import {ScheduleIdea} from './ScheduleIdea';
+import type {DiningIntent} from './Dining';
+import {TripMap} from './TripMap';
+import {IdeaPhoto,categoryStyle} from './IdeaPhoto';
+import {useFormDraft} from './Workspace';
+import type { AppState, Day, DayItem, Idea } from '@/lib/types';
+
+export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay}:{state:AppState;act:Act;onOpen:(id:string)=>void;onDining:(intent?:DiningIntent)=>void;onPlanDay:(day?:Day)=>void;onDay:(id:string)=>void;onJob:(id:string)=>void;focusDay?:string}) {
+ const [mapView,setMapView]=useState(false);
+ const viewKey=`${state.user.id}:plan:${state.trip!.id}`;
+ const [openDays,setOpenDays]=useFormDraft<string[]>(`${viewKey}:days`,[]),[showUnscheduled,setShowUnscheduled]=useFormDraft(`${viewKey}:unscheduled`,false);
+ function revealDay(id:string){setOpenDays(days=>days.includes(id)?days:[...days,id]);}
+
+ const [edit,setEdit]=useState<{day:Day;revision:number}|null>(null),[stop,setStop]=useState<{id:string;item?:DayItem;day_id?:string}|null>(null);
+ const unscheduled=state.ideas.filter(idea=>!state.dayItems.some(item=>item.idea_id===idea.id));
+ const drafts=state.jobs.filter(j=>j.planning&&!j.planning.applied_day_id);
+ const pending=drafts.filter(j=>!j.planning!.dismissed);
+ const activeIdea=stop&&state.ideas.find(i=>i.id===stop.id);
+
+ return <section className="plan">
+  {!focusDay?<div className="section-heading"><h2>The plan. So far.</h2>{state.mapsReady?<div className="map-view-switch no-print" aria-label="Plan view"><button aria-pressed={!mapView} onClick={()=>setMapView(false)}><List size={19}/>List</button><button aria-pressed={mapView} onClick={()=>setMapView(true)}><Map size={19}/>Map</button></div>:null}<button className="secondary no-print" onClick={()=>window.print()}><Printer size={19}/>Print trip</button></div>:null}
+  {mapView&&state.mapsReady?<TripMap state={state} ideas={state.ideas} act={act} onOpen={onOpen} onDining={onDining} planning/>:null}<div className={`${mapView?'print-plan ':''}plan-layout compact-plan${focusDay&&!unscheduled.length?' single-day':''}`}>
+   <div className="days">
+    {!focusDay&&!state.days.length&&!pending.length?<div className="first-day"><CalendarDays size={40}/><h3>Where should our first day take us?</h3><button className="primary" onClick={()=>onPlanDay()}>Plan our first day<ArrowRight size={19}/></button></div>:null}
+    {!focusDay&&pending.length?<div className="plan-drafts no-print" aria-label="Day drafts">{pending.map(job=><article className="plan-draft-card" key={job.id}>
+     <div><span className="draft-credit"><Sparkles size={17}/>{job.status==='ready'?'Draft from Scout':job.status==='queued'?'Scout is up next':job.status==='researching'?'Scout is planning…':'Needs another try'}</span><h3>{job.planning!.draft?.title||job.planning!.title}</h3><p>{job.brief}</p>{job.error?<p className="form-error">{job.error}</p>:null}</div>
+     <div className="plan-draft-actions">{job.status==='ready'?<button className="secondary" onClick={()=>onJob(job.id)}>Review draft<ArrowRight size={18}/></button>:['queued','researching'].includes(job.status)?<button className="text-button" onClick={()=>void act('cancelJob',{id:job.id}).catch(()=>{})}>Cancel</button>:<button className="secondary" onClick={()=>void act('retryJob',{id:job.id}).catch(()=>{})}><RotateCcw size={17}/>Try again</button>}{!['queued','researching'].includes(job.status)?<button className="icon-button" aria-label={`Dismiss draft ${job.planning!.draft?.title||job.planning!.title}`} onClick={()=>void act('dismissDayDraft',{job_id:job.id,dismissed:true}).catch(()=>{})}><X size={20}/></button>:null}</div>
+    </article>)}</div>:null}
+    {state.days.filter(day=>!focusDay||day.id===focusDay).map((day,dayIndex)=>{
+     const items=state.dayItems.filter(item=>item.day_id===day.id),expanded=Boolean(focusDay)||openDays.includes(day.id);
+     const date=day.date?new Date(day.date+'T12:00:00').toLocaleDateString('en-CA',{month:'short',day:'numeric'}):'Date flexible';
+     return <section className="day compact-day" key={day.id} id={`day-${day.id}`}>
+      <header>{!focusDay?<h3><button className="day-toggle" aria-expanded={expanded} aria-controls={`day-content-${day.id}`} onClick={()=>setOpenDays(days=>expanded?days.filter(id=>id!==day.id):[...days,day.id])}>
+       <span className="day-number" aria-hidden="true">{String(dayIndex+1).padStart(2,'0')}</span><span className="day-heading-copy"><span className="compact-day-title">{day.title}</span><span className="day-date">{date}</span></span><span className="day-idea-count">{items.length?`${items.length} ${items.length===1?'idea':'ideas'}`:''}</span><ChevronDown className="plan-chevron" size={21} aria-hidden="true"/>
+      </button></h3>:<><span className="day-date"><CalendarDays size={17}/>{date}</span><button className="text-button no-print" onClick={()=>setEdit({day,revision:state.trip!.revision})}><Pencil size={16}/>Edit day</button></>}</header>
+      <div className="day-content" id={`day-content-${day.id}`} hidden={!expanded}>
+       {!focusDay?<div className="compact-day-tools no-print"><button className="text-button" onClick={()=>setEdit({day,revision:state.trip!.revision})}><Pencil size={16}/>Edit day</button><button className="text-button" onClick={()=>onDay(day.id)}>Open day<ArrowUpRight size={17}/></button></div>:null}
+       <div className="day-stops">{items.map((item,index)=>{
+        const idea=state.ideas.find(idea=>idea.id===item.idea_id);if(!idea)return null;
+        return <PlanIdea key={item.id} draftKey={`${viewKey}:idea:${idea.id}`} idea={idea} placesReady={Boolean(state.placesReady)} active={expanded} item={item} onOpen={()=>onOpen(idea.id)} onSchedule={()=>setStop({id:idea.id,item})} canUp={index>0} canDown={index<items.length-1} onMove={direction=>act('schedule',{idea_id:idea.id,day_id:day.id,direction,expected:{day_id:item.day_id,timing:item.timing}})}/>;
+       })}</div>
+       {!items.length?<p className="day-empty">Nothing planned yet.</p>:null}
+       <div className="day-actions no-print">{unscheduled.length?<button className="text-button" onClick={()=>setStop({id:unscheduled[0].id,day_id:day.id})}><Plus size={18}/>Add a saved idea</button>:null}{!focusDay?<><button className="text-button" onClick={()=>onDining({day_id:day.id})}><Utensils size={18}/>Find somewhere to eat</button><button className="text-button" onClick={()=>onPlanDay(day)}><Sparkles size={18}/>Ask Scout about this day</button></>:null}</div>
+      </div>
+     </section>;
+    })}
+    {!focusDay&&drafts.some(j=>j.planning!.dismissed)?<details className="dismissed no-print"><summary>Set-aside drafts</summary>{drafts.filter(j=>j.planning!.dismissed).map(j=><div key={j.id}><span>{j.planning!.draft?.title||j.planning!.title}</span><button className="text-button" onClick={()=>void act('dismissDayDraft',{job_id:j.id,dismissed:false}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button></div>)}</details>:null}
+   </div>
+   {!focusDay||unscheduled.length?<aside className="unscheduled compact-unscheduled"><h3><button className="unscheduled-toggle" aria-expanded={showUnscheduled} aria-controls="unscheduled-content" onClick={()=>setShowUnscheduled(v=>!v)}><span>Ideas without a day</span><span className="day-idea-count">{unscheduled.length}</span><ChevronDown className="plan-chevron" size={21} aria-hidden="true"/></button></h3><div id="unscheduled-content" hidden={!showUnscheduled}>{unscheduled.length?<div className="unscheduled-list">{unscheduled.map(idea=><PlanIdea key={idea.id} draftKey={`${viewKey}:idea:${idea.id}`} idea={idea} placesReady={Boolean(state.placesReady)} active={showUnscheduled} onOpen={()=>onOpen(idea.id)} onSchedule={()=>setStop({id:idea.id,day_id:focusDay})}/>)}</div>:<p className="day-empty">No ideas waiting for a day.</p>}</div></aside>:null}
+  </div>
+  {edit?<Dialog title="A little change of plans." onClose={()=>setEdit(null)}><ActionForm label="Save day" onSubmit={async f=>{await act('editDay',{id:edit.day.id,revision:edit.revision,title:field(f,'title'),date:field(f,'date')||null,position:Number(field(f,'position'))});setEdit(null);}}><label>Day name<input name="title" data-autofocus required maxLength={120} defaultValue={edit.day.title}/></label><div className="form-row"><label>Date<input type="date" name="date" defaultValue={edit.day.date||''}/></label><label>Place in the plan<select name="position" defaultValue={state.days.findIndex(d=>d.id===edit.day.id)+1}>{state.days.map((d,index)=><option key={d.id} value={index+1}>Day {index+1}</option>)}</select></label></div></ActionForm></Dialog>:null}
+  {stop&&activeIdea?<ScheduleIdea state={state} act={act} ideas={stop.item||!stop.day_id?[activeIdea]:unscheduled} ideaId={activeIdea.id} dayId={stop.day_id} onClose={()=>setStop(null)} onSaved={dayId=>{setStop(null);if(dayId){revealDay(dayId);requestAnimationFrame(()=>document.getElementById(`day-${dayId}`)?.scrollIntoView({behavior:'smooth',block:'center'}));}else setShowUnscheduled(true);}}/>:null}
+ </section>;
+}
+
+function PlanIdea({idea,draftKey,placesReady,active,item,onOpen,onSchedule,onMove,canUp=false,canDown=false}:{idea:Idea;draftKey:string;placesReady:boolean;active:boolean;item?:DayItem;onOpen:()=>void;onSchedule:()=>void;onMove?:(direction:'up'|'down')=>Promise<unknown>;canUp?:boolean;canDown?:boolean}){
+ const [expanded,setExpanded]=useFormDraft(draftKey,false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const {Icon,label}=categoryStyle[idea.category];
+ async function move(direction:'up'|'down'){if(!onMove)return;setBusy(true);setError('');try{await onMove(direction);}catch(e){setError(e instanceof Error?e.message:'Could not move this idea.');}finally{setBusy(false);}}
+ return <article className={`plan-stop compact-stop category-${idea.category}${idea.booked?' booked':''}`}>
+  <button className="plan-stop-toggle" aria-expanded={expanded} aria-controls={`stop-details-${idea.id}`} onClick={()=>setExpanded(v=>!v)}><Icon className="plan-category-icon" size={21} aria-label={label}/><span className="compact-stop-heading"><span className="compact-stop-title">{idea.title}</span>{item?.timing?<span className="plan-time">{item.timing}</span>:null}</span>{idea.booked?<span className="plan-booked"><Check size={15} aria-hidden="true"/>Booked</span>:null}<ChevronDown className="plan-chevron" size={19} aria-hidden="true"/></button>
+  <div className="plan-stop-details no-print" id={`stop-details-${idea.id}`} hidden={!expanded}>
+   {expanded&&active?<><div className="plan-stop-description"><IdeaPhoto idea={idea} placesReady={placesReady} onOpen={onOpen}/><div className="stop-text">{idea.location?<p className="plan-stop-location"><MapPin size={17}/>{idea.location}</p>:null}{idea.note?<p className="plan-stop-note">{idea.note}</p>:null}<button className="text-button" onClick={onOpen}>All details<ArrowUpRight size={17}/></button></div></div>
+   <div className="plan-stop-actions"><button className="text-button" onClick={onSchedule}>{item?<Pencil size={16}/>:<Plus size={17}/>} {item?'Time & day':'Add to a day'}</button>{onMove?<div className="reorder"><button disabled={!canUp||busy} className="icon-button" aria-label={`Move ${idea.title} up`} title="Move up" onClick={()=>void move('up')}><ChevronUp size={19}/></button><button disabled={!canDown||busy} className="icon-button" aria-label={`Move ${idea.title} down`} title="Move down" onClick={()=>void move('down')}><ChevronDown size={19}/></button></div>:null}</div>{error?<p role="alert" className="form-error">{error}</p>:null}</>:null}
+  </div>
+  <div className="plan-stop-print print-only">{idea.location?<p>{idea.location}</p>:null}{idea.url?<a className="print-source" href={idea.url}>View source</a>:null}</div>
+ </article>;
+}

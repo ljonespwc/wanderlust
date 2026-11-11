@@ -1,0 +1,43 @@
+{
+  "name": "wanderlust",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3226",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 3226",
+    "typecheck": "tsc --noEmit",
+    "migrate": "tsx --env-file=.env.local scripts/migrate.ts",
+    "worker": "tsx --env-file=.env.local src/worker.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "backup": "tsx --env-file=.env.local scripts/backup.ts",
+    "provision": "tsx --env-file=.env.local scripts/provision.ts",
+    "invite": "tsx --env-file=.env.local scripts/invite.ts",
+    "notifications": "tsx --env-file=.env.local src/notification-worker.ts",
+    "setup:push": "tsx --env-file=.env.local scripts/setup-push.ts"
+  },
+  "dependencies": {
+    "@google/genai": "3.0.0",
+    "better-auth": "1.7.19",
+    "better-sqlite3": "12.10.0",
+    "cheerio": "1.1.2",
+    "ipaddr.js": "^2.2.0",
+    "lucide-react": "1.69.0",
+    "next": "16.4.5",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "sharp": "0.35.5",
+    "tsx": "^4.20.0",
+    "web-push": "4.0.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/web-push": "3.6.4",
+    "typescript": "^5.9.0"
+  }
+}

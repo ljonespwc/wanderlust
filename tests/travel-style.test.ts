@@ -1,0 +1,93 @@
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {execFileSync} from 'node:child_process';
+import Database from 'better-sqlite3';
+import {db,closeDb} from '../src/lib/db';
+import {mutate,appState} from '../src/lib/store';
+import {preferences,companionState} from '../src/lib/companion';
+import {activityLink,activityText} from '../src/lib/companion-types';
+import {emptyTravelStyle,styleValues,travelContext,styleQuestions,type TravelStyle} from '../src/lib/travel-style';
+import {sharedTravelStyle} from '../src/lib/travel-style-store';
+import {runResearch,type Work} from '../src/lib/ai';
+const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-style-'));
+process.env.WANDERLUST_DATA_DIR=directory;process.env.BETTER_AUTH_SECRET='isolated-style-test-secret-never-used-live';process.env.GEMINI_API_KEY='isolated-style-test';
+await import('../scripts/migrate');
+const lance={id:'l',name:'Lance'},tina={id:'t',name:'Tina'};
+for(const u of [lance,tina])db().prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,0,?,?)').run(u.id,u.name,`${u.id}@test.invalid`,Date.now(),Date.now());
+const call=(user:typeof lance,action:string,data:unknown)=>mutate(user,{action,data});
+const trip=String(call(lance,'createTrip',{title:'Shared profile test'}).tripId);
+const otherTrip=String(call(lance,'createTrip',{title:'Another trip'}).tripId);
+function save(user=lance,overrides:Record<string,unknown>={}){const s=sharedTravelStyle();return call(user,'saveTravelStyle',{version:s.version,...styleValues(s),trip_id:trip,...overrides}).travelStyle as TravelStyle;}
+function job(brief='Find a hotel',extra:Record<string,unknown>={}){return String(call(lance,'createJob',{trip_id:trip,kind:'research',brief,...extra}).jobId);}
+function context(id:string){return JSON.parse((db().prepare('SELECT context FROM ai_jobs WHERE id=?').get(id) as {context:string}).context);}
+
+test('one shared profile is visible across people and trips without resetting personal onboarding or reactions',()=>{
+ assert.deepEqual(appState(tina,trip).travelStyle,emptyTravelStyle());
+ call(tina,'guide',{mode:'active',step:1});call(lance,'guide',{mode:'done',notificationsAsked:true});
+ const tinaGuide=preferences(tina.id).guide,lancePrefs=preferences(lance.id);
+ const revision=appState(lance,trip).trip!.revision;
+ const s=save(lance,{choices:{pace:'left',hotelSpending:'right'},mealBudget:55,hotelBudget:230,currency:'eur',dietary:'Vegetarian options',access:'Step-free access'});
+ assert.equal(s.version,1);assert.equal(s.currency,'EUR');assert.equal(s.updatedBy,'l');
+ assert.deepEqual(appState(tina,otherTrip).travelStyle,s);assert.deepEqual(appState(lance).travelStyle,s);
+ assert.deepEqual(preferences(tina.id).guide,tinaGuide);
+ assert.deepEqual(preferences(lance.id),{...lancePrefs,guide:{...lancePrefs.guide,travelStyleAsked:true}});
+ assert.equal(appState(lance,trip).trip!.revision,revision);
+ const updates=companionState(tina.id).activity.filter(a=>a.kind==='travel_style');assert.equal(updates.length,1);
+ assert.equal(activityText(updates[0]),'Lance updated our travel style');assert.equal(activityLink(updates[0]),'/?preferences=travel');
+ assert.equal(companionState(lance.id).activity.filter(a=>a.kind==='travel_style').length,0);
+ const id=String(call(tina,'createIdea',{trip_id:trip,title:'A place',category:'activity'}).ideaId);
+ call(tina,'reaction',{idea_id:id,response:'pass',must_do:false});assert.deepEqual(sharedTravelStyle(),s);
+});
+test('concurrent edits are protected, no-op saves stay quiet, and either person can clear a preference',()=>{
+ const before=sharedTravelStyle(),n=companionState(lance.id).activity.length;
+ save(tina);assert.equal(sharedTravelStyle().version,before.version);assert.equal(companionState(lance.id).activity.length,n);
+ const newer=save(tina,{choices:{pace:'either'},dietary:'',hotelBudget:null});
+ assert.throws(()=>call(lance,'saveTravelStyle',{version:before.version,...styleValues(before)}),e=>Boolean(e&&typeof e==='object'&&'status' in e&&e.status===409));
+ assert.deepEqual(sharedTravelStyle(),newer);assert.equal(newer.updatedBy,'t');assert.equal(newer.dietary,'');assert.equal(newer.hotelBudget,null);
+});
+test('invalid profile values never replace the confirmed profile',()=>{
+ const before=sharedTravelStyle();
+ for(const values of [{choices:{pace:'invented'}},{choices:{unknown:'left'}},{currency:'XYZ'},{hotelBudget:-1},{mealBudget:Infinity},{access:'x'.repeat(601)},{trip_id:'missing'}])assert.throws(()=>save(lance,values));
+ assert.deepEqual(sharedTravelStyle(),before);
+ db().prepare("INSERT OR REPLACE INTO app_settings(key,value) VALUES('maintenance','1')").run();
+ assert.throws(()=>save(),/backup/);db().prepare("DELETE FROM app_settings WHERE key='maintenance'").run();
+});
+test('new, refined, and retried Scout jobs capture the confirmed profile; deduplication respects profile changes',()=>{
+ const first=job();assert.equal(context(first).travelStyle.version,sharedTravelStyle().version);assert.equal(job(),first);
+ save(tina,{choices:{pace:'right',hotelStyle:'left',cuisine:'left'},mealBudget:60});
+ const second=job();assert.notEqual(second,first);assert.equal(context(second).travelStyle.version,sharedTravelStyle().version);
+ const refined=job('Try something quieter',{parent_id:first});assert.deepEqual(context(refined).travelStyle,sharedTravelStyle());
+ call(lance,'cancelJob',{id:first});call(lance,'retryJob',{id:first});assert.deepEqual(context(first).travelStyle,sharedTravelStyle());
+ const day=job('An easy day',{kind:'day',planning:{day_id:null,title:'Porto',date:null}});
+ const dining=job('Lunch',{dining:{area:'Porto'}});assert.deepEqual(context(day).travelStyle,context(dining).travelStyle);
+});
+test('card choices map exactly to relevant Scout preferences without guessing at unanswered fields',()=>{
+ const style:TravelStyle={...emptyTravelStyle(),version:1,choices:Object.fromEntries(styleQuestions.map(q=>[q.id,'left'])),currency:'EUR',hotelBudget:200,mealBudget:50,access:'Step-free access',dietary:'Vegetarian'};
+ const full=travelContext(style,'research')!;assert.equal(full.priorities.length,12);
+ for(const q of styleQuestions)assert.equal(full.priorities.find(p=>p.preference===q.label)?.value,q.left.preference);
+ const dining=travelContext(style,'research',true)!,day=travelContext(style,'day')!;
+ assert.equal('hotelPerRoomPerNight' in dining.budgets,false);assert.equal('hotelPerRoomPerNight' in day.budgets,false);
+ assert.ok(dining.priorities.some(p=>p.preference==='Restaurant confidence'));assert.ok(!day.priorities.some(p=>p.preference==='Flight priorities'));
+ assert.equal(day.requirements.access,'Step-free access');assert.equal(dining.budgets.mealPerPersonIncludingDrinks,50);
+ assert.equal(travelContext(style,'extract'),undefined);assert.equal(travelContext(emptyTravelStyle(),'research'),undefined);
+ assert.deepEqual(travelContext({...style,choices:{}},'research')!.priorities,[]);
+});
+test('both actual Gemini request stages receive preferences, while extraction has no preference context',async()=>{
+ const original=globalThis.fetch;const calls:string[]=[];
+ globalThis.fetch=async(input,init)=>{const request=new Request(input,init);const body=await request.text();calls.push(body);const parsed=JSON.parse(body);const text=parsed.generationConfig?.responseMimeType==='application/json'?JSON.stringify({summary:'Fixture result',candidates:[]}):'Verified research fixture';return new Response(JSON.stringify({candidates:[{content:{role:'model',parts:[{text}]},finishReason:'STOP'}]}),{headers:{'content-type':'application/json'}});};
+ try{
+  const state=appState(lance,trip);state.ideas=[];const work:Work={id:'mock',trip_id:trip,user_id:'l',kind:'research',brief:'A comfortable hotel',selected_ids:'[]',context:JSON.stringify(state),attempt:0};
+  await runResearch(work,new AbortController().signal);assert.equal(calls.length,2);
+  for(const body of calls){assert.match(body,/Shared by Lance and Tina/);assert.match(body,/Step-free access/);assert.match(body,/mealPerPersonIncludingDrinks/);assert.match(body,/current request may explicitly override soft/);}
+  calls.length=0;await runResearch({...work,kind:'extract'},new AbortController().signal);assert.equal(calls.length,1);assert.ok(!calls[0].includes('Step-free access'));assert.ok(!calls[0].includes('Shared by Lance and Tina'));
+ }finally{globalThis.fetch=original;}
+});
+test('the ordinary database backup retains the shared travel profile',async()=>{
+ const destination=path.join(directory,'snapshot');execFileSync(process.execPath,['--import','tsx','scripts/backup.ts',destination],{cwd:process.cwd(),env:process.env,stdio:'pipe'});
+ const copy=new Database(path.join(destination,'wanderlust.sqlite'),{readonly:true});
+ try{const value=copy.prepare("SELECT value FROM app_settings WHERE key='shared-travel-style'").get() as {value:string};assert.deepEqual(JSON.parse(value.value),sharedTravelStyle());}finally{copy.close();}
+});
+after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});
