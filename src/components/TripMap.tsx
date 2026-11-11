@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {ArrowRight,ChevronUp,ChevronDown,MapPin,Search,Utensils} from 'lucide-react';
+import {ArrowRight,ChevronUp,ChevronDown,MapPin,Utensils} from 'lucide-react';
 import {request,ActionForm,Dialog,type Act} from './shared';
 import {savedPlaceId,mapSearchQuery,type Place,type TripRoute} from '@/lib/place-types';
 import type {AppState,Idea} from '@/lib/types';

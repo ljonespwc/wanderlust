@@ -6,7 +6,7 @@ import { db, now, maintenance } from './db';
 import { HttpError } from './auth';
 import { avatarFilename } from './profile';
 import { placesReady,mapsReady,validPlaceId } from './places';
-import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Source, Trip, Details, Comment, Planning, DayDraft } from './types';
+import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Trip, Details, Comment, Planning, DayDraft } from './types';
 
 const text = (max=2000) => z.string().trim().max(max);
 const id = z.string().min(1).max(80);

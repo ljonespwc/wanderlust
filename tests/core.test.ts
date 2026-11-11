@@ -92,4 +92,17 @@ test('a database and photo backup restores independently',async()=>{
  const media=restored.prepare('SELECT filename,thumbnail FROM media WHERE id=?').get(mediaId) as {filename:string;thumbnail:string};
  assert.ok((await fs.stat(path.join(destination,'uploads',media.filename))).size>0);assert.ok((await fs.stat(path.join(destination,'uploads',media.thumbnail))).size>0);assert.equal((restored.prepare('SELECT count(*) n FROM reactions').get() as {n:number}).n>0,true);restored.close();
 });
+test('a second backup cannot clear the first backup’s maintenance lock',async()=>{
+ const destination=path.join(directory,'blocked-backup');
+ db().prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();
+ try{
+  assert.throws(()=>execFileSync(process.execPath,['--import','tsx','scripts/backup.ts',destination],{cwd:process.cwd(),env:process.env,stdio:'pipe'}),/backup is already in progress/);
+  assert.equal((db().prepare("SELECT value FROM app_settings WHERE key='maintenance'").get() as {value:string}).value,'1');
+  await assert.rejects(()=>fs.access(destination));
+ }finally{db().prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();}
+});
+test('a backup releases its own lock if the destination cannot be created',()=>{
+ assert.throws(()=>execFileSync(process.execPath,['--import','tsx','scripts/backup.ts',directory],{cwd:process.cwd(),env:process.env,stdio:'pipe'}));
+ assert.equal((db().prepare("SELECT value FROM app_settings WHERE key='maintenance'").get() as {value:string}).value,'0');
+});
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

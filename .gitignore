@@ -20,13 +20,14 @@
 !/scripts/migrate.ts
 !/scripts/provision.ts
 !/scripts/setup-push.ts
+!/scripts/reset-travel-style.ts
 
 # Also protect private/generated files if placed inside a source directory.
 node_modules/
 .next*/
 .env*
 !/.env.example
-data/
+/data/
 qa-data/
 uploads/
 backups/

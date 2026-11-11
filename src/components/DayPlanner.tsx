@@ -1,11 +1,11 @@
 'use client';
 import { useCallback,useEffect,useRef,useState } from 'react';
 import { ArrowDown, ArrowUp, Check, LockKeyhole, Plus, Sparkles, X } from 'lucide-react';
-import { ActionForm, Dialog, field, SourceLinks, type Act } from './shared';
+import { ActionForm, field, SourceLinks, type Act } from './shared';
 import {readDraft,writeDraft,clearDraft,useFormDraft} from './Workspace';
 import type { AppState, Day, DayDraft, Job, PlanStop } from '@/lib/types';
 
-export function DayRequest({state,act,day,onClose,initialBrief='',initialIds=[],onStarted,heading=true}:{state:AppState;act:Act;day?:Day;onClose:()=>void;initialBrief?:string;initialIds?:string[];onStarted:(id:string)=>void;heading?:boolean}) {
+export function DayRequest({state,act,day,initialBrief='',initialIds=[],onStarted,heading=true}:{state:AppState;act:Act;day?:Day;initialBrief?:string;initialIds?:string[];onStarted:(id:string)=>void;heading?:boolean}) {
  const [form,setForm,clear]=useFormDraft(`${state.user.id}:day-request:${state.trip!.id}:${day?.id||'new'}`,{brief:initialBrief,title:day?.title||`Day ${state.days.length+1}`,date:day?.date||'',selected:initialIds.filter(id=>state.ideas.some(i=>i.id===id&&!i.booked)&&!state.dayItems.some(s=>s.idea_id===id&&s.day_id!==day?.id)).slice(0,20)});
  const {brief,selected}=form;const setBrief=(brief:string)=>setForm(d=>({...d,brief})),setSelected=(selected:string[])=>setForm(d=>({...d,selected}));
  const choices=state.ideas.filter(i=>!i.booked&&!state.dayItems.some(s=>s.idea_id===i.id&&s.day_id!==day?.id));

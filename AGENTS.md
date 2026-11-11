@@ -1,7 +1,9 @@
 # Wanderlust
 
 The approved features are in `docs/SPEC.md`; the technical plan is in
-`docs/TECHNICAL-PLAN.md`. This is an independent private app for Lance and Tina.
+`docs/TECHNICAL-PLAN.md` on the canonical host. These private project notes are
+excluded from GitHub; a fresh clone uses README.md and the current request.
+This is an independent private app for Lance and Tina.
 
 - Canonical app: `/Users/lanceclone/dev/wanderlust` on Hooli.
 - Local review workspace: `/Users/lancejones/Documents/ChatGPT/Wanderlust`.
@@ -9,6 +11,9 @@ The approved features are in `docs/SPEC.md`; the technical plan is in
 - Read the installed Next.js documentation before framework-specific changes.
 - Inspect Git status before edits. Preserve saved trips and user changes.
 - Never include credentials, enrollment tokens, databases, uploads, or logs in Git.
+- Verify all application source is tracked before pushing. Ignore runtime data
+  directories by their root path, never the legitimate `src/app/api/data` route.
+- Keep regression tests; retire one-off fixture/import scripts from the active app.
 - Keep the app loopback-only during development. Do not change other Hooli services.
 - Run typecheck, tests, and a production build. Use temporary databases for tests.
 - AI proposes; people accept. Never fabricate human reactions, bookings, or sources.

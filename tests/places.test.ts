@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {db,closeDb} from '../src/lib/db';
 import {restaurantName,mapSearchQuery} from '../src/lib/place-types';
-import {appState,mutate,getTrip} from '../src/lib/store';
+import {appState,mutate} from '../src/lib/store';
 import {decodePolyline,normalizePlace,searchPlaces,dayRoute,useMapsAllowance,linkedPlace} from '../src/lib/places';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-places-'));
 process.env.WANDERLUST_DATA_DIR=directory;

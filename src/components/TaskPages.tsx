@@ -7,10 +7,10 @@ import {DayRequest,DayDraftEditor} from './DayPlanner';
 import {Plan} from './Plan';
 import {JobResults} from './ResearchResults';
 import {DiningRequest,RestaurantCard,type DiningIntent} from './Dining';
-import type {AppState,Job,Day} from '@/lib/types';
+import type {AppState,Job} from '@/lib/types';
 
-type PageProps={state:AppState;act:Act;onBack:()=>void;onOpen:(id:string)=>void;onDay:(id:string)=>void;onJob:(id:string,replace?:boolean)=>void;onDining:(i?:DiningIntent)=>void;onPlanDay:(day?:Day,brief?:string,ids?:string[])=>void};
-export function DayPage({state,act,dayId,job,assist,onBack,onOpen,onDay,onSaved,backLabel='Back',onJob,onDining,onPlanDay,initialBrief,initialIds}:PageProps&{dayId:string;job?:Job;assist:boolean;initialBrief?:string;initialIds?:string[];onSaved:(id:string)=>void;backLabel?:string}){
+type PageProps={state:AppState;act:Act;onBack:()=>void;onOpen:(id:string)=>void;onDay:(id:string)=>void;onJob:(id:string,replace?:boolean)=>void;onDining:(i?:DiningIntent)=>void};
+export function DayPage({state,act,dayId,job,assist,onBack,onOpen,onDay,onSaved,backLabel='Back',onJob,onDining,initialBrief,initialIds}:PageProps&{dayId:string;job?:Job;assist:boolean;initialBrief?:string;initialIds?:string[];onSaved:(id:string)=>void;backLabel?:string}){
  const day=state.days.find(d=>d.id===dayId);
  const [showScout,setShowScout]=useState(assist);
  const draft=job?.planning&&!job.planning.applied_day_id?job:undefined;
@@ -20,7 +20,7 @@ export function DayPage({state,act,dayId,job,assist,onBack,onOpen,onDay,onSaved,
  {draft.status==='ready'?<DayDraftEditor key={draft.id} job={draft} state={state} act={act} onClose={onBack} onSaved={onSaved} onStarted={id=>onJob(id,true)}/>:<JobResults job={draft} state={state} act={act} onOpen={onOpen} onDay={onDay} onInspect={()=>{}} onRefine={()=>setShowScout(true)}/>}
  </>:<>
  {!day?<div className="new-day-options">{!showScout?<><ActionForm draftKey={`${state.user.id}:new-day:${state.trip!.id}`} label="Add day" onSubmit={async f=>{const r=await act('addDay',{trip_id:state.trip!.id,title:field(f,'title'),date:field(f,'date')||null});onSaved(String(r.dayId));}}><div className="form-row"><label>Day name<input name="title" defaultValue={`Day ${state.days.length+1}`} required maxLength={120}/></label><label>Date <span>optional</span><input type="date" name="date"/></label></div></ActionForm><button className="scout-invitation" disabled={!state.aiReady} onClick={()=>setShowScout(true)}><Sparkles size={25}/><span>Or let Scout suggest a day</span><ArrowRight size={22}/></button></>:null}</div>:null}
- {showScout?<><DayRequest heading={Boolean(day)} key={day?.id||'new'} state={state} act={act} day={day} initialBrief={initialBrief} initialIds={initialIds} onClose={()=>setShowScout(false)} onStarted={id=>onJob(id,!day)}/><button className="text-button" onClick={()=>setShowScout(false)}>{day?'Back to the day':'I’ll put it together myself'}</button></>:null}
+ {showScout?<><DayRequest heading={Boolean(day)} key={day?.id||'new'} state={state} act={act} day={day} initialBrief={initialBrief} initialIds={initialIds} onStarted={id=>onJob(id,!day)}/><button className="text-button" onClick={()=>setShowScout(false)}>{day?'Back to the day':'I’ll put it together myself'}</button></>:null}
  {day?<><div className="day-workspace-actions"><button className="secondary dining-button" onClick={()=>onDining({day_id:day.id})}><Utensils size={19}/>Find somewhere to eat</button><button className="secondary scout-button" disabled={!state.aiReady} onClick={()=>{setShowScout(true);requestAnimationFrame(()=>document.getElementById('day-brief')?.focus());}}><Sparkles size={19}/>Ask Scout about this day</button></div><Plan key={day.id} state={state} act={act} onOpen={onOpen} onDay={onDay} onJob={onJob} onDining={onDining} focusDay={day.id} onPlanDay={()=>{setShowScout(true);requestAnimationFrame(()=>document.getElementById('day-brief')?.focus());}}/>{state.jobs.some(j=>j.planning?.day_id===day.id&&!j.planning.applied_day_id&&!j.planning.dismissed)?<section className="context-history"><h3>Drafts for this day</h3>{state.jobs.filter(j=>j.planning?.day_id===day.id&&!j.planning.applied_day_id&&!j.planning.dismissed).map(j=><button className="text-button" key={j.id} onClick={()=>onJob(j.id)}>{j.planning!.draft?.title||j.planning!.title} · {j.status}<ArrowRight size={18}/></button>)}</section>:null}{state.jobs.some(j=>j.dining?.day_id===day.id)?<section className="context-history"><h3>Places to eat for this day</h3>{state.jobs.filter(j=>j.dining?.day_id===day.id).map(j=><button className="text-button" key={j.id} onClick={()=>onJob(j.id)}>{j.dining!.area} · {j.status}<ArrowRight size={18}/></button>)}</section>:null}</>:null}
  </>}
  </Workspace>;
@@ -29,7 +29,7 @@ export function DayPage({state,act,dayId,job,assist,onBack,onOpen,onDay,onSaved,
 export function DiningPage({state,act,initial,onBack,onJob}:{state:AppState;act:Act;initial:DiningIntent;onBack:()=>void;onJob:(id:string,replace?:boolean)=>void}){
  const idea=state.ideas.find(i=>i.id===initial.idea_id),day=state.days.find(d=>d.id===initial.day_id);
  return <Workspace title={idea?'Somewhere to eat nearby.':day?`Where shall we eat on this day?`:'Where should we eat?'} onBack={onBack} backLabel="Back">
- {(idea||day)?<p className="workspace-context">{idea?.title||day?.title}</p>:null}<DiningRequest state={state} act={act} initial={initial} day={day} onClose={onBack} onStarted={id=>onJob(id,true)}/>
+ {(idea||day)?<p className="workspace-context">{idea?.title||day?.title}</p>:null}<DiningRequest state={state} act={act} initial={initial} day={day} onStarted={id=>onJob(id,true)}/>
  </Workspace>;
 }
 

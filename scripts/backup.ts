@@ -4,9 +4,10 @@ import Database from 'better-sqlite3';
 import { db,dataDir,now } from '../src/lib/db';
 import { avatarFilename } from '../src/lib/profile';
 const destination=path.resolve(process.argv[2]||path.join('backups',now().replace(/[:.]/g,'-')));
-await fs.mkdir(destination,{recursive:false,mode:0o700}).catch(async e=>{if(e.code==='ENOENT'){await fs.mkdir(path.dirname(destination),{recursive:true,mode:0o700});await fs.mkdir(destination,{mode:0o700});}else throw e;});
-db().prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();
+const locked=db().prepare("INSERT INTO app_settings(key,value) VALUES('maintenance','1') ON CONFLICT(key) DO UPDATE SET value='1' WHERE app_settings.value='0'").run();
+if(locked.changes!==1)throw new Error('A backup is already in progress. Leave its maintenance lock in place.');
 try{
+  await fs.mkdir(destination,{recursive:false,mode:0o700}).catch(async e=>{if(e.code==='ENOENT'){await fs.mkdir(path.dirname(destination),{recursive:true,mode:0o700});await fs.mkdir(destination,{mode:0o700});}else throw e;});
   const backupPath=path.join(destination,'wanderlust.sqlite');
   await db().backup(backupPath);await fs.chmod(backupPath,0o600);
   const snapshot=new Database(backupPath);
