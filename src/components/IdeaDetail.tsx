@@ -3,6 +3,7 @@ import { useEffect,useRef,useState } from 'react';
 import { ExternalLink,MapPin,ImagePlus,Sparkles,Star,CalendarDays,Utensils } from 'lucide-react';
 import { ActionForm,Dialog,field,Image,SourceLinks,type Act } from './shared';
 import { IdeaForm } from './IdeaForm';
+import {MotionList} from './Delight';
 import {PhotoPicker,uploadPhoto,type PhotoSelection} from './PhotoPicker';
 import {SavedRestaurant} from './Dining';
 import {Workspace} from './Workspace';
@@ -41,7 +42,7 @@ export function IdeaDetail({idea,state,act,refresh,onClose,onJob,onDining,onDay,
  </div></details>
  {job?<section className="idea-scout" id="idea-scout"><JobResults key={job.id} job={job} state={state} act={act} onOpen={onOpen} onDay={onDay} onInspect={()=>{}} onRefine={()=>void fill()}/>{jobs.length>1?<details className="previous-checks"><summary>Earlier checks</summary>{jobs.filter(j=>j.id!==job.id).map(j=><button className="text-button" key={j.id} onClick={()=>onJob(j.id)}>{new Date(j.created_at).toLocaleString()} · {j.status}</button>)}</details>:null}</section>:null}
  {state.jobs.some(j=>j.dining?.idea_id===idea.id)?<section className="context-history"><h3>Places to eat nearby</h3>{state.jobs.filter(j=>j.dining?.idea_id===idea.id).map(j=><button className="text-button" key={j.id} onClick={()=>onJob(j.id)}>{j.dining!.area} · {j.status}</button>)}</section>:null}
- <section className="comments"><h3>Anything to add?</h3>{state.comments.filter(c=>c.idea_id===idea.id).map(c=><div className="comment" key={c.id}><strong>{state.people.find(p=>p.id===c.user_id)?.name}</strong><p>{c.body}</p><time>{new Date(c.created_at).toLocaleDateString()}</time></div>)}<ActionForm draftKey={`${state.user.id}:comment:${idea.id}`} resetOnSuccess label="Add comment" onSubmit={async f=>{await act('comment',{idea_id:idea.id,body:field(f,'body')});}}><label className="sr-only" htmlFor="comment-body">Your comment</label><textarea id="comment-body" name="body" placeholder="What do you think?" rows={2} required maxLength={4000}/></ActionForm></section>
+ <section className="comments"><h3>Anything to add?</h3><MotionList className="comment-list">{state.comments.filter(c=>c.idea_id===idea.id).map(c=><div className="comment" data-motion-key={c.id} key={c.id}><strong>{state.people.find(p=>p.id===c.user_id)?.name}</strong><p>{c.body}</p><time>{new Date(c.created_at).toLocaleDateString()}</time></div>)}</MotionList><ActionForm draftKey={`${state.user.id}:comment:${idea.id}`} resetOnSuccess label="Add comment" onSubmit={async f=>{await act('comment',{idea_id:idea.id,body:field(f,'body')});}}><label className="sr-only" htmlFor="comment-body">Your comment</label><textarea id="comment-body" name="body" placeholder="What do you think?" rows={2} required maxLength={4000}/></ActionForm></section>
  </>}</div>{scheduling?<Dialog title="Where does this fit?" onClose={backToIdea}><ScheduleForm state={state} act={act} ideas={[idea]} ideaId={idea.id} onSaved={backToIdea}/></Dialog>:null}</Workspace>;
 }
 

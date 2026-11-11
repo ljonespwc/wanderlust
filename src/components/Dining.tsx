@@ -3,6 +3,7 @@ import {useEffect,useState} from 'react';
 import {ArrowRight,Check,Navigation,Plus,Utensils} from 'lucide-react';
 import {ActionForm,field,request,SourceLinks,type Act} from './shared';
 import {savedPlaceId,type Dining,type Place} from '@/lib/place-types';
+import {useChangePulse} from './Delight';
 import {useFormDraft} from './Workspace';
 import type {AppState,Candidate,Day,Idea} from '@/lib/types';
 
@@ -27,12 +28,13 @@ export function DiningRequest({state,act,day,initial,onStarted}:{state:AppState;
 }
 export function RestaurantCard({candidate:c,state,act,onOpen,onRefine,onDay,onInspect,detail=false}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onRefine:()=>void;onDay:(id:string)=>void;onInspect?:(id:string)=>void;detail?:boolean}){
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[place,setPlace]=useState<Place|null>(null),[placePending,setPlacePending]=useState(Boolean(savedPlaceId(c.details)&&state.placesReady));
+ const justSaved=useChangePulse(c.status==='accepted');
  const id=savedPlaceId(c.details),connected=state.placesReady;
  const dayId=state.jobs.find(j=>j.id===c.job_id)?.dining?.day_id,day=state.days.find(d=>d.id===dayId),scheduled=state.dayItems.find(s=>s.idea_id===c.idea_id);
  useEffect(()=>{if(!id||!connected)return;let active=true;request('/api/places',{action:'details',trip_id:c.trip_id,entity_id:c.id}).then(r=>{if(active)setPlace(r.place);}).catch(()=>{}).finally(()=>{if(active)setPlacePending(false);});return()=>{active=false;};},[id,connected,c.id,c.trip_id]);
  async function save(toDay=false){setBusy(true);setError('');try{const r=await act('acceptCandidate',{id:c.id,...(toDay&&day?{day_id:day.id}:{})});void act('preview',{idea_id:r.ideaId}).catch(()=>{});if(toDay&&day){onDay(day.id);}}catch(e){setError(e instanceof Error?e.message:'Could not save.');}finally{setBusy(false);}}
  async function dismiss(){setBusy(true);setError('');try{await act('candidateStatus',{id:c.id,status:'dismissed'});}catch(e){setError(e instanceof Error?e.message:'Could not dismiss.');}finally{setBusy(false);}}
- const controls=<div className="restaurant-actions">{day&&!scheduled?<button className="primary" disabled={busy} onClick={()=>void save(true)}><Plus size={18}/>{busy?'Saving…':`Add to ${day.title}`}</button>:null}{day&&scheduled?.day_id===day.id?<button className="primary" onClick={()=>{onDay(day.id);}}>View {day.title}<ArrowRight size={17}/></button>:null}{c.status==='accepted'?<button className="secondary" onClick={()=>{if(c.idea_id)onOpen(c.idea_id);}}><Check size={18}/>Saved idea<ArrowRight size={17}/></button>:<><button className={day?'text-button':'primary'} disabled={busy} onClick={()=>void save()}>{day?null:<Plus size={18}/>} {busy?'Saving…':day?'Save for later':'Save idea'}</button><button className="text-button" disabled={busy} onClick={()=>void dismiss()}>Not this one</button></>}</div>;
+ const controls=<div className="restaurant-actions">{day&&!scheduled?<button className="primary" disabled={busy} onClick={()=>void save(true)}><Plus size={18}/>{busy?'Saving…':`Add to ${day.title}`}</button>:null}{day&&scheduled?.day_id===day.id?<button className="primary" onClick={()=>{onDay(day.id);}}>View {day.title}<ArrowRight size={17}/></button>:null}{c.status==='accepted'?<button className="secondary" onClick={()=>{if(c.idea_id)onOpen(c.idea_id);}}><Check className={justSaved?'save-check':undefined} size={18}/>Saved idea<ArrowRight size={17}/></button>:<><button className={day?'text-button':'primary'} disabled={busy} onClick={()=>void save()}>{day?null:<Plus size={18}/>} {busy?'Saving…':day?'Save for later':'Save idea'}</button><button className="text-button" disabled={busy} onClick={()=>void dismiss()}>Not this one</button></>}</div>;
  return <>{!detail?<article className="restaurant-card"><div className="restaurant-content">
   <h3>{c.title}</h3><div className="restaurant-rating">{place?<PlaceFacts place={place} compact/>:null}</div><p className="restaurant-reason">{c.reason}</p>{controls}
   {error?<p role="alert" className="form-error">{error}</p>:null}

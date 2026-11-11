@@ -1,6 +1,6 @@
 'use client';
 import { useEffect,useId,useRef,useState,type ReactNode,type FormEvent } from 'react';
-import { X,ArrowLeft,ArrowRight } from 'lucide-react';
+import { X,ArrowLeft,ArrowRight,Check } from 'lucide-react';
 import {createPortal} from 'react-dom';
 import type { Person } from '@/lib/types';
 import {readDraft,writeDraft,clearDraft} from './Workspace';
@@ -10,7 +10,7 @@ export function Mark(){return <span className="wordmark"><img src="/brand/ribbon
 export function Avatar({person}:{person:Person}){
  const [failed,setFailed]=useState('');
  const image=person.image&&/^\/api\/avatar\/[a-f0-9-]{36}$/.test(person.image)?person.image:'';
- return <span className="avatar" aria-hidden="true">{image&&image!==failed?<img src={image} alt="" onError={()=>setFailed(image)}/>:person.name.slice(0,1)}</span>;
+ return <span className="avatar" aria-hidden="true">{image&&image!==failed?<img key={image} src={image} alt="" onError={()=>setFailed(image)}/>:person.name.slice(0,1)}</span>;
 }
 export function Dialog({title,children,onClose,onBack,backLabel='Back to idea',wide=false,side=false,open=true}:{title:string;children:ReactNode;onClose:()=>void;onBack?:()=>void;backLabel?:string;wide?:boolean;side?:boolean;open?:boolean}){
  const titleId=useId(),ref=useRef<HTMLDialogElement>(null);
@@ -20,13 +20,14 @@ export function Dialog({title,children,onClose,onBack,backLabel='Back to idea',w
  const dialog=<dialog ref={ref} className={`dialog${wide?' wide':''}${side?' side-panel':''}`} onCancel={event=>{event.preventDefault();(onBack||onClose)();}} aria-labelledby={titleId}><div className="dialog-head">{onBack?<button className="icon-button" onClick={onBack} aria-label={backLabel} title={backLabel}><ArrowLeft size={22}/></button>:null}<h2 id={titleId}>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={22}/></button></div>{children}</dialog>;
  return typeof document==='undefined'?null:createPortal(dialog,document.body);
 }
-export function ActionForm({onSubmit,children,label='Save',busyLabel='Saving…',secondary,disabled=false,resetOnSuccess=false,draftKey}:{onSubmit:(data:FormData)=>Promise<void>;children:ReactNode;label?:string;busyLabel?:string;secondary?:ReactNode;disabled?:boolean;resetOnSuccess?:boolean;draftKey?:string}){
- const [busy,setBusy]=useState(false),[error,setError]=useState('');
+export function ActionForm({onSubmit,children,label='Save',busyLabel='Saving…',secondary,disabled=false,resetOnSuccess=false,draftKey,successLabel}:{onSubmit:(data:FormData)=>Promise<void>;children:ReactNode;label?:string;busyLabel?:string;secondary?:ReactNode;disabled?:boolean;resetOnSuccess?:boolean;draftKey?:string;successLabel?:string}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[done,setDone]=useState(false);
+ useEffect(()=>{if(!done)return;const timer=setTimeout(()=>setDone(false),1600);return()=>clearTimeout(timer);},[done]);
  const ref=useRef<HTMLFormElement>(null);
  useEffect(()=>{if(!draftKey||!ref.current)return;const values=readDraft<Record<string,string|boolean>>(draftKey,{});for(const el of Array.from(ref.current.elements)){if(!(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement||el instanceof HTMLSelectElement)||!el.name||el.type==='file')continue;const value=values[el.name];if(value===undefined)continue;if(el instanceof HTMLInputElement&&el.type==='checkbox')el.checked=Boolean(value);else el.value=String(value);}},[draftKey]);
- function remember(){if(!draftKey||!ref.current)return;const values:Record<string,string|boolean>={};for(const el of Array.from(ref.current.elements)){if(!(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement||el instanceof HTMLSelectElement)||!el.name||el.type==='file')continue;values[el.name]=el instanceof HTMLInputElement&&el.type==='checkbox'?el.checked:el.value;}writeDraft(draftKey,values);}
- async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();const form=e.currentTarget;const data=new FormData(form);setBusy(true);setError('');try{await onSubmit(data);if(draftKey)clearDraft(draftKey);if(resetOnSuccess)form.reset();}catch(e){setError(e instanceof Error?e.message:'That did not save. Please try again.');}finally{setBusy(false);}}
- return <form ref={ref} onChange={remember} onSubmit={submit}>{children}{error?<p className="form-error" role="alert">{error}</p>:null}<div className="form-actions"><button className="primary" disabled={busy||disabled}>{busy?busyLabel:label}<ArrowRight size={16}/></button>{secondary}</div></form>;
+ function remember(){setDone(false);if(!draftKey||!ref.current)return;const values:Record<string,string|boolean>={};for(const el of Array.from(ref.current.elements)){if(!(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement||el instanceof HTMLSelectElement)||!el.name||el.type==='file')continue;values[el.name]=el instanceof HTMLInputElement&&el.type==='checkbox'?el.checked:el.value;}writeDraft(draftKey,values);}
+ async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();const form=e.currentTarget;const data=new FormData(form);setBusy(true);setDone(false);setError('');try{await onSubmit(data);setDone(true);if(draftKey)clearDraft(draftKey);if(resetOnSuccess)form.reset();}catch(e){setError(e instanceof Error?e.message:'That did not save. Please try again.');}finally{setBusy(false);}}
+ return <form ref={ref} onChange={remember} onSubmit={submit}>{children}{error?<p className="form-error" role="alert">{error}</p>:null}<div className="form-actions"><button className="primary" disabled={busy||disabled}>{busy?busyLabel:done&&(successLabel||resetOnSuccess)?successLabel||'Added':label}{done&&(successLabel||resetOnSuccess)?<Check className="save-check" size={18}/>:<ArrowRight size={16}/>}</button>{secondary}</div></form>;
 }
 export const field=(f:FormData,key:string)=>String(f.get(key)||'').trim();
 export function Image({id,alt,className='',full=false}:{id:string;alt:string;className?:string;full?:boolean}){return <img className={className} src={`/api/media/${id}${full?'?full=1':''}`} alt={alt} loading="lazy"/>;}

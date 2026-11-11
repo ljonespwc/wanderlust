@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,Check,Compass,Hotel,Utensils,Footprints,Plane,Pencil,Sparkles,Wallet,Heart} from 'lucide-react';
-import {ActionForm,Dialog,type Act} from './shared';
+import {ActionForm,Dialog,Avatar,type Act} from './shared';
 import {styleQuestions,styleGroups,practicalFields,styleValues,choiceText,type TravelStyle,type StyleChoice} from '@/lib/travel-style';
 import type {AppState} from '@/lib/types';
 const groupIcons={stays:Hotel,food:Utensils,days:Footprints,travel:Plane};
@@ -32,7 +32,7 @@ export function TravelStylePanel({state,act,onClose,onBack}:{state:AppState;act:
  </div>:null}
  {stage==='choices'?<>
   {!single?<div className="style-progress"><span>{index+1} of {styleQuestions.length}</span><progress value={index+1} max={styleQuestions.length} aria-label="Travel choices"/></div>:null}
-  <div className="style-options" role="group" aria-label={q.question}>{(['left','right'] as const).map(side=><button key={side} data-step-focus={side==='left'?true:undefined} className={`style-option ${q.group} ${side}`} aria-pressed={draft.choices[q.id]===side} onClick={()=>answer(side)}><span className="style-option-art" aria-hidden="true"><Icon size={42}/></span><strong>{q[side].title}</strong><span>{q[side].description}</span>{draft.choices[q.id]===side?<Check className="style-option-check" size={24}/>:null}</button>)}</div>
+  <div key={q.id} className="style-options" role="group" aria-label={q.question}>{(['left','right'] as const).map(side=><button key={side} data-step-focus={side==='left'?true:undefined} className={`style-option ${q.group} ${side}`} aria-pressed={draft.choices[q.id]===side} onClick={()=>answer(side)}><span className="style-option-art" aria-hidden="true"><Icon size={42}/></span><strong>{q[side].title}</strong><span>{q[side].description}</span>{draft.choices[q.id]===side?<Check className="style-option-check save-check" size={24}/>:null}</button>)}</div>
   <div className="style-choice-actions"><button className="text-button style-either" aria-pressed={draft.choices[q.id]==='either'} onClick={()=>answer('either')}>{draft.choices[q.id]==='either'?<Check size={19}/>:null}Either works</button><button className="primary" onClick={next}>{single?'Review our style':draft.choices[q.id]?'Next':'Skip for now'}<ArrowRight size={18}/></button></div>
   {draft.choices[q.id]?<button className="text-button style-clear" onClick={()=>answer()}>Leave this open</button>:null}
  </>:null}
@@ -49,7 +49,7 @@ export function TravelStylePanel({state,act,onClose,onBack}:{state:AppState;act:
   {stage==='review'?<div className="style-save"><button className="primary" disabled={busy||stale} onClick={()=>void save()}><Check size={19}/>{busy?'Saving…':'Save our style'}</button><button className="text-button" disabled={busy} onClick={()=>{setSingle(false);setIndex(0);setStage('choices');}}>Go through the choices</button></div>:<><button className="text-button" onClick={()=>start('choices')}><Compass size={19}/>Go through the choices again</button>{current.updatedAt?<p className="style-updated">Updated by {state.people.find(p=>p.id===current.updatedBy)?.name||'us'} · {new Date(current.updatedAt).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</p>:null}</>}
  </>:null}
  {stale?<div className="style-conflict" role="alert"><p>Your shared preferences changed while you were editing.</p><button className="text-button" onClick={()=>start('review')}>Discard my edits & load the latest</button></div>:null}
- {error?<p className="form-error" role="alert">{error}</p>:null}{notice?<p className="style-notice" role="status"><Heart size={18}/>{notice}</p>:null}
+ {error?<p className="form-error" role="alert">{error}</p>:null}{notice?<p className="style-notice" role="status"><span className="together-avatars" aria-hidden="true">{state.people.map(person=><Avatar key={person.id} person={person}/>)}</span><Heart className="save-check" size={18}/>{notice}</p>:null}
  </>}
  </div></Dialog>;
 }
