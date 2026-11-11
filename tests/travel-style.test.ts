@@ -10,7 +10,7 @@ import {mutate,appState} from '../src/lib/store';
 import {preferences,companionState} from '../src/lib/companion';
 import {activityLink,activityText} from '../src/lib/companion-types';
 import {emptyTravelStyle,styleValues,travelContext,styleQuestions,type TravelStyle} from '../src/lib/travel-style';
-import {sharedTravelStyle} from '../src/lib/travel-style-store';
+import {sharedTravelStyle,resetTravelStyle} from '../src/lib/travel-style-store';
 import {runResearch,type Work} from '../src/lib/ai';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-style-'));
 process.env.WANDERLUST_DATA_DIR=directory;process.env.BETTER_AUTH_SECRET='isolated-style-test-secret-never-used-live';process.env.GEMINI_API_KEY='isolated-style-test';
@@ -65,7 +65,7 @@ test('new, refined, and retried Scout jobs capture the confirmed profile; dedupl
  const dining=job('Lunch',{dining:{area:'Porto'}});assert.deepEqual(context(day).travelStyle,context(dining).travelStyle);
 });
 test('card choices map exactly to relevant Scout preferences without guessing at unanswered fields',()=>{
- const style:TravelStyle={...emptyTravelStyle(),version:1,choices:Object.fromEntries(styleQuestions.map(q=>[q.id,'left'])),currency:'EUR',hotelBudget:200,mealBudget:50,access:'Step-free access',dietary:'Vegetarian'};
+ const style:TravelStyle={...emptyTravelStyle(),version:1,updatedAt:new Date().toISOString(),choices:Object.fromEntries(styleQuestions.map(q=>[q.id,'left'])),currency:'EUR',hotelBudget:200,mealBudget:50,access:'Step-free access',dietary:'Vegetarian'};
  const full=travelContext(style,'research')!;assert.equal(full.priorities.length,12);
  for(const q of styleQuestions)assert.equal(full.priorities.find(p=>p.preference===q.label)?.value,q.left.preference);
  const dining=travelContext(style,'research',true)!,day=travelContext(style,'day')!;
@@ -89,5 +89,32 @@ test('the ordinary database backup retains the shared travel profile',async()=>{
  const destination=path.join(directory,'snapshot');execFileSync(process.execPath,['--import','tsx','scripts/backup.ts',destination],{cwd:process.cwd(),env:process.env,stdio:'pipe'});
  const copy=new Database(path.join(destination,'wanderlust.sqlite'),{readonly:true});
  try{const value=copy.prepare("SELECT value FROM app_settings WHERE key='shared-travel-style'").get() as {value:string};assert.deepEqual(JSON.parse(value.value),sharedTravelStyle());}finally{copy.close();}
+});
+test('reset clears the shared survey, reopens it for both people, and rejects old edits',()=>{
+ const before=sharedTravelStyle(),people=[lance,tina].map(person=>({person,prefs:preferences(person.id)}));
+ const tables=['trips','ideas','reactions','comments','trip_days','day_items','media','ai_jobs','activity','user'];
+ const content=()=>tables.map(table=>db().prepare(`SELECT * FROM ${table} ORDER BY rowid`).all());
+ const savedContent=content();
+ const cleared=resetTravelStyle(before.version);
+ assert.deepEqual(cleared,{...emptyTravelStyle(),version:before.version+1});
+ for(const {person,prefs} of people){
+  assert.deepEqual(appState(person,trip).travelStyle,cleared);
+  assert.deepEqual(preferences(person.id),{...prefs,guide:{...prefs.guide,travelStyleAsked:false}});
+ }
+ assert.deepEqual(content(),savedContent);
+ assert.equal(travelContext(cleared,'research'),undefined);
+ assert.throws(()=>call(lance,'saveTravelStyle',{version:before.version,...styleValues(before)}),/shared preferences changed/);
+ assert.throws(()=>resetTravelStyle(before.version),/preferences changed/);
+ // Finishing a fresh survey with every question left open is still completion.
+ const completed=save(lance);
+ assert.ok(completed.updatedAt);assert.equal(completed.version,cleared.version+1);assert.equal(preferences(lance.id).guide.travelStyleAsked,true);
+ assert.throws(()=>call(tina,'saveTravelStyle',{version:before.version,...styleValues(before)}),/shared preferences changed/);
+});
+test('reset refuses during backup and the operator command requires explicit confirmation',()=>{
+ const before=sharedTravelStyle();
+ db().prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();
+ try{assert.throws(()=>resetTravelStyle(before.version),/backup/);}finally{db().prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();}
+ assert.throws(()=>execFileSync(process.execPath,['--import','tsx','scripts/reset-travel-style.ts'],{cwd:process.cwd(),env:process.env,stdio:'pipe'}),/Usage/);
+ assert.deepEqual(sharedTravelStyle(),before);
 });
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

@@ -11,6 +11,19 @@ export function sharedTravelStyle():TravelStyle{
  const row=db().prepare('SELECT value FROM app_settings WHERE key=?').get(key) as {value:string}|undefined;
  return row?JSON.parse(row.value) as TravelStyle:emptyTravelStyle();
 }
+// Operator-only reset: keep the revision increasing so an old open survey cannot
+// overwrite a reset or a newly completed survey. Personal settings stay intact.
+export function resetTravelStyle(expectedVersion:number){
+ if(maintenance())throw new HttpError('A backup is in progress. Try again shortly.',503);
+ return db().transaction(()=>{
+  const current=sharedTravelStyle();
+  if(current.version!==expectedVersion)throw new HttpError('Travel preferences changed. Review them before resetting.',409);
+  const empty={...emptyTravelStyle(),version:current.version+1};
+  db().prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,JSON.stringify(empty));
+  for(const user of db().prepare('SELECT id FROM user').all() as {id:string}[])updateGuide(user.id,{travelStyleAsked:false});
+  return empty;
+ })();
+}
 export function saveTravelStyle(user:Person,input:unknown){
  if(maintenance())throw new HttpError('A backup is in progress. Your choices are still here. Try saving again shortly.',503);
  const result=schema.safeParse(input);if(!result.success)throw new HttpError('Check the budgets and preferences, then try again.');const p=result.data;
@@ -20,7 +33,7 @@ export function saveTravelStyle(user:Person,input:unknown){
   if(current.version!==p.version)throw new HttpError('Your shared preferences changed while you were editing. Your choices are still here; review the latest saved version before trying again.',409);
   if(p.trip_id&&!db().prepare('SELECT id FROM trips WHERE id=?').get(p.trip_id))throw new HttpError('This trip was not found.');
   const values={choices:p.choices,currency:p.currency,hotelBudget:p.hotelBudget,mealBudget:p.mealBudget,dietary:p.dietary,access:p.access,essentials:p.essentials} as TravelStyleValues;
-  if(current.version&&JSON.stringify(styleValues(current))===JSON.stringify(styleValues(values)))return {travelStyle:current};
+  if(current.updatedAt&&JSON.stringify(styleValues(current))===JSON.stringify(styleValues(values)))return {travelStyle:current};
   const saved:TravelStyle={...values,version:current.version+1,updatedAt:now(),updatedBy:user.id};
   db().prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,JSON.stringify(saved));
   updateGuide(user.id,{travelStyleAsked:true});

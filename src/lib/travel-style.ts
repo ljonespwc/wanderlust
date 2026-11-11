@@ -26,7 +26,7 @@ export const practicalFields=[{id:'hotelBudget',label:'Hotel budget',unit:'per r
 export function styleValues(s:TravelStyleValues):TravelStyleValues{return {choices:s.choices,currency:s.currency,hotelBudget:s.hotelBudget,mealBudget:s.mealBudget,dietary:s.dietary,access:s.access,essentials:s.essentials};}
 export function choiceText(q:typeof styleQuestions[number],choice?:StyleChoice){return choice==='either'?'Either works':choice?q[choice].title:'Still open';}
 export function travelContext(style:TravelStyle|undefined,kind:string,dining=false){
- if(!style?.version||kind==='extract')return undefined;
+ if(!style?.updatedAt||kind==='extract')return undefined;
  const questions=styleQuestions.filter(q=>dining?['food','travel'].includes(q.group)&&!['flights','flexibility'].includes(q.id):kind==='day'?q.group!=='stays'&&q.id!=='flights':true);
  const priorities=questions.flatMap(q=>{const answer=style.choices[q.id];return !answer?[]:[{preference:q.label,value:answer==='either'?'No preference between these options.':q[answer].preference}];});
  return {version:style.version,scope:'Shared by Lance and Tina',priorities,budgets:{currency:style.currency,...(!dining&&kind!=='day'&&style.hotelBudget?{hotelPerRoomPerNight:style.hotelBudget}:{}),...(style.mealBudget?{mealPerPersonIncludingDrinks:style.mealBudget}:{})},requirements:{food:style.dietary||undefined,access:style.access||undefined,other:style.essentials||undefined}};

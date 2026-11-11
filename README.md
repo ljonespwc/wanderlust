@@ -48,6 +48,12 @@ Tests use disposable databases and do not call paid providers. For builds or man
 tests, explicitly select a temporary data directory. Check the affected browser flow
 before applying a requested change to the live app.
 
+Keep the regression tests in `tests/`. One-off import and fixture scripts have been
+retired from the active app. Typechecking also rejects unused imports and parameters.
+Before pushing, check `git ls-files --others --ignored --exclude-standard src tests
+migrations public` for accidentally excluded application files. A release should
+also build and pass tests from a clean source checkout.
+
 ## Git and recovery
 
 This private repository contains application source, migrations, tests, generated
@@ -65,3 +71,17 @@ does not deploy the app. Keep live deployment and database backup as separate st
 GitHub protects the code, not live data or secrets. Keep private backups separately;
 same-machine backups do not protect against disk loss. Local deployment instructions
 and acceptance history remain in the excluded `docs/` and `ops/` directories.
+
+## Restart the shared travel survey
+
+From the configured app checkout, an operator can run:
+
+```sh
+npm run reset:travel-style -- --confirm
+```
+
+This first makes a verified private backup, then clears shared survey answers,
+budgets and requirements and reopens the survey invitation for both accounts.
+It preserves other settings, trips and their history. Existing open survey edits
+become stale; reload the app before starting again. The database change is private
+and is never committed to Git.
