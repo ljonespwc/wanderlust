@@ -4,11 +4,31 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard} from '../src/lib/journeys';
+import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard,matchesIdeaShow,reviewableScoutJob} from '../src/lib/journeys';
 import {activityLink} from '../src/lib/companion-types';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate} from '../src/lib/store';
-import type {Job} from '../src/lib/types';
+import type {Job,Candidate} from '../src/lib/types';
+
+test('Scout review shortcut opens the newest unreviewed results, never the search form or detail checks',()=>{
+ const makeJob=(id:string,date:string):Job=>({id,trip_id:'trip',kind:'research',status:'ready',created_at:date,selected_ids:[],sources:[],brief:'Shop ideas',summary:'',error:'',trip_revision:1});
+ const old=makeJob('old','2026-11-10'),recent=makeJob('recent','2026-11-11'),extract={...makeJob('details','2026-11-12'),kind:'extract'},queued={...makeJob('queued','2026-11-13'),status:'queued' as const},plan={...makeJob('plan','2026-11-14'),kind:'day',planning:{day_id:null,title:'Day',date:null,version:1}};
+ const makeCandidate=(job_id:string):Candidate=>({id:job_id,job_id,trip_id:'trip',title:'A shop',category:'food',url:'',location:'',reason:'',details:{},sources:[],gaps:'',status:'pending',idea_id:null,target_idea_id:null,evidence_date:'',position:0});
+ const state={jobs:[old,queued,recent,extract,plan],candidates:[old,recent,extract,queued,plan].map(j=>makeCandidate(j.id))};
+ assert.equal(reviewableScoutJob(state)?.id,'recent');
+ assert.equal(new URL(jobUrl(reviewableScoutJob(state)!), 'https://example.com').searchParams.get('job'),'recent');
+ state.candidates.find(c=>c.id==='recent')!.status='accepted';assert.equal(reviewableScoutJob(state)?.id,'old');
+ state.candidates.find(c=>c.id==='old')!.status='dismissed';assert.equal(reviewableScoutJob(state),undefined);
+});
+
+test('either person’s Pass hides the idea from active filters and remains recoverable',()=>{
+ const idea={reactions:[{idea_id:'idea',user_id:'l',response:'love' as const,must_do:1},{idea_id:'idea',user_id:'t',response:'pass' as const,must_do:0}]};
+ for(const show of ['all','favourites','must','both','person:l'])assert.equal(matchesIdeaShow(idea,show),false);
+ assert.equal(matchesIdeaShow(idea,'passed'),true);
+ assert.equal(readIdeaBoard(new URLSearchParams('show=passed')).favourite,'passed');
+ idea.reactions.pop();
+ assert.equal(matchesIdeaShow(idea,'all'),true);assert.equal(matchesIdeaShow(idea,'favourites'),true);assert.equal(matchesIdeaShow(idea,'passed'),false);
+});
 
 test('former Favourites links reopen filtered Ideas and retain an opened idea',()=>{
  const p=new URLSearchParams('trip=portugal&view=favourites&idea=porto');

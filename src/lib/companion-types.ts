@@ -4,7 +4,9 @@ export type Preferences = {timezone:string;quietStart:string;quietEnd:string;cat
 export type Activity = {id:number;trip_id:string;trip_title:string;actor_id:string|null;actor_name:string|null;kind:string;entity_id:string;title:string;detail:string;created_at:number;updated_at:number;read_at:number|null;media_id:string|null};
 export type CompanionState = {activity:Activity[];activityMore:boolean;unread:number;preferences:Preferences};
 export const notificationCategories = ['ideas','comments','priorities','plan','reactions','edits','scout'] as const;
+export function isPassed(idea:Pick<Idea,'reactions'>){return idea.reactions.some(r=>r.response==='pass');}
 export function isFavourite(idea:Pick<Idea,'reactions'>, filter='all', people:Person[]=[]){
+ if(isPassed(idea))return false;
  if(filter==='both')return people.length===2&&people.every(p=>idea.reactions.some(r=>r.user_id===p.id&&r.response==='love'));
  if(filter==='must')return idea.reactions.some(r=>Boolean(r.must_do));
  return idea.reactions.some(r=>(filter==='all'||r.user_id===filter)&&(r.response==='love'||Boolean(r.must_do)));

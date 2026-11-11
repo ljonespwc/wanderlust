@@ -82,7 +82,9 @@ test('both actual Gemini request stages receive preferences, while extraction ha
   const state=appState(lance,trip);state.ideas=[];const work:Work={id:'mock',trip_id:trip,user_id:'l',kind:'research',brief:'A comfortable hotel',selected_ids:'[]',context:JSON.stringify(state),attempt:0};
   await runResearch(work,new AbortController().signal);assert.equal(calls.length,2);
   for(const body of calls){assert.match(body,/Shared by Lance and Tina/);assert.match(body,/Step-free access/);assert.match(body,/mealPerPersonIncludingDrinks/);assert.match(body,/current request may explicitly override soft/);}
-  calls.length=0;await runResearch({...work,kind:'extract'},new AbortController().signal);assert.equal(calls.length,1);assert.ok(!calls[0].includes('Step-free access'));assert.ok(!calls[0].includes('Shared by Lance and Tina'));
+  calls.length=0;await runResearch({...work,kind:'extract'},new AbortController().signal);assert.equal(calls.length,2);
+  assert.ok(JSON.parse(calls[0]).tools.some((tool:{googleSearch?:unknown})=>tool.googleSearch));
+  for(const body of calls){assert.ok(!body.includes('Step-free access'));assert.ok(!body.includes('Shared by Lance and Tina'));assert.match(body,/Fill in the ONE selected saved idea/);assert.match(body,/opening hours/);}
  }finally{globalThis.fetch=original;}
 });
 test('the ordinary database backup retains the shared travel profile',async()=>{

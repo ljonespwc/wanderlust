@@ -27,6 +27,13 @@ test('Scout groups category-matching favourites once and removes stale selection
  assert.equal(scoutInitial('Porto · Douro · Algarve').area,'');assert.equal(scoutInitial('Porto, Portugal').area,'Porto, Portugal');
  assert.deepEqual(scoutInitial('Porto').selected,[]);
 });
+test('passed ideas are excluded from Scout inspiration and restored when Pass is cleared',()=>{
+ const ideas=appState(people[0],trip).ideas;
+ const passed=ideas.map(i=>i.id===hotel?{...i,reactions:[...i.reactions,{idea_id:i.id,user_id:people[0].id,response:'pass' as const,must_do:0}]}:i);
+ assert.deepEqual(scoutChoices(passed,'stay').favourites,[]);
+ assert.deepEqual(scoutSelection(passed,'stay',[hotel,hotel2]),[hotel2]);
+ assert.deepEqual(scoutSelection(ideas,'stay',[hotel,hotel2]),[hotel,hotel2]);
+});
 test('scoped research preserves explicit context, preferences and dates without changing ideas',()=>{
  const scope={category:'stay',area:'Porto'},before=appState(people[0],trip);
  const data={trip_id:trip,kind:'research',brief:'A quiet place',selected_ids:[hotel],scout:scope};

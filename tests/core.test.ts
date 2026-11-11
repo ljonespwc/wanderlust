@@ -67,6 +67,16 @@ test('suggestion acceptance is idempotent and creates no reactions or booking',(
 test('dismiss and undo leave saved ideas alone',()=>{
  const t=trip(),c=candidate(t);mutate(tina,{action:'candidateStatus',data:{id:c.candidateId,status:'dismissed'}});assert.throws(()=>mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId}}),/Undo/);mutate(lance,{action:'candidateStatus',data:{id:c.candidateId,status:'pending'}});assert.equal(appState(lance,t).ideas.length,0);assert.equal(appState(lance,t).candidates[0].status,'pending');
 });
+test('loving a Scout shop preserves its practical facts and supporting sources',()=>{
+ const t=trip(),c=candidate(t);
+ const details={address:'Rua do Carmo 17–18, Porto',openingHours:'Published regular hours: Monday–Friday 10:00–13:00 and 14:00–19:00'};
+ const sources=[{title:'Shop contact page',url:'https://www.garrafeiracarmo.com/formularios/contactos/1'}];
+ db().prepare('UPDATE ai_candidates SET category=?,details=?,sources=? WHERE id=?').run('food',JSON.stringify(details),JSON.stringify(sources),c.candidateId);
+ const saved=mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{response:'love'}}});
+ const idea=appState(lance,t).ideas.find(i=>i.id===saved.ideaId)!;
+ assert.equal(idea.details.address,details.address);assert.equal(idea.details.openingHours,details.openingHours);assert.deepEqual(idea.sources,sources);
+ assert.equal(idea.reactions.find(r=>r.user_id===lance.id)?.response,'love');
+});
 test('favouriting a suggestion saves one idea and only the signed-in person’s reaction',()=>{
  const t=trip(),c=candidate(t),other=candidate(t);
  const saved=mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{response:'love'}}});

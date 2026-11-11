@@ -40,8 +40,10 @@ function pending(){return db().prepare('SELECT * FROM push_deliveries WHERE done
 const success=async()=>({statusCode:201,body:'',headers:{}});
 
 test('Favourites includes a personal star without inventing Love or agreement',()=>{
- const t=setup(),i=idea(t);call(lance,'reaction',{idea_id:i,response:'pass',must_do:true});let value=appState(lance,t).ideas[0];
- assert.equal(isFavourite(value),true);assert.equal(isFavourite(value,'l'),true);assert.equal(isFavourite(value,'t'),false);assert.equal(isFavourite(value,'both',[lance,tina]),false);assert.equal(value.reactions[0].response,'pass');
+ const t=setup(),i=idea(t);call(lance,'reaction',{idea_id:i,response:null,must_do:true});let value=appState(lance,t).ideas[0];
+ assert.equal(isFavourite(value),true);assert.equal(isFavourite(value,'l'),true);assert.equal(isFavourite(value,'t'),false);assert.equal(isFavourite(value,'both',[lance,tina]),false);assert.equal(value.reactions[0].response,null);
+ call(tina,'reaction',{idea_id:i,response:'pass',must_do:false});value=appState(lance,t).ideas[0];assert.equal(isFavourite(value),false);assert.equal(value.reactions.find(r=>r.user_id===lance.id)?.must_do,1);
+ call(tina,'reaction',{idea_id:i,response:null,must_do:false});assert.equal(isFavourite(appState(lance,t).ideas[0]),true);
  call(lance,'reaction',{idea_id:i,response:'interested',must_do:false});value=appState(lance,t).ideas[0];assert.equal(isFavourite(value),false);
 });
 test('a failed activity write rolls back the contribution; no orphan event or idea',()=>{

@@ -1,4 +1,4 @@
-import {isFavourite} from './companion-types';
+import {isFavourite,isPassed} from './companion-types';
 import {categoryLabels,type Category,type Idea} from './types';
 
 export type ScoutScope={category:Category|'all';area:string;origin?:string;near?:{lat:number;lng:number}};
@@ -7,14 +7,14 @@ export const scoutLabels={all:'Open to ideas',...categoryLabels};
 export const scoutActions={all:'Find ideas',stay:'Find stays',flight:'Find flights',activity:'Find activities',tour:'Find tours',hike:'Find hikes',food:'Find places to eat',other:'Find ideas'};
 export const scoutExamples={all:'A few things we might not have thought of.',stay:'A quiet condo with a pool, somewhere we can walk to dinner.',flight:'One stop at most, with time to make the connection.',activity:'Something interesting for a relaxed afternoon.',tour:'A small group, a good guide, and no rushing around.',hike:'A scenic walk with a good lunch nearby. Nothing too steep.',food:'A relaxed lunch with local food. Somewhere we can walk to.',other:'What would make this trip even better?'};
 export function scoutChoices(ideas:Idea[],category:ScoutScope['category']){
- const matching=ideas.filter(i=>category==='all'||i.category===category);
+ const matching=ideas.filter(i=>!isPassed(i)&&(category==='all'||i.category===category));
  return {favourites:matching.filter(i=>isFavourite(i)),others:matching.filter(i=>!isFavourite(i))};
 }
 export function scoutInitial(destination:string):ScoutForm{
  const area=!/[·;\n]|\s[\/&→]\s/.test(destination)&&destination.split(',').length<=2?destination:'';
  return {category:'all',area,origin:'',brief:'',selected:[]};
 }
-export function scoutSelection(ideas:Idea[],category:ScoutScope['category'],ids:string[]){return [...new Set(ids)].filter(id=>ideas.some(i=>i.id===id&&(category==='all'||i.category===category))).slice(0,20);}
+export function scoutSelection(ideas:Idea[],category:ScoutScope['category'],ids:string[]){return [...new Set(ids)].filter(id=>ideas.some(i=>i.id===id&&!isPassed(i)&&(category==='all'||i.category===category))).slice(0,20);}
 export function scoutBrief(scope:ScoutScope,brief:string,compare=false){
  const title=compare?'Compare these saved ideas':scoutActions[scope.category];
  return `${title}${scope.category==='flight'&&scope.origin?` from ${scope.origin}`:''}${scope.area?`${scope.category==='flight'?' to':' in'} ${scope.area}`:''}.${brief.trim()?` ${brief.trim()}`:''}`;
