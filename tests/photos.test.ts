@@ -39,7 +39,10 @@ test('saved photo searches use actual idea context and reject cross-trip IDs',()
  const context=searchContext({kind:'idea',tripId:trip,ideaId:idea,title:'Wrong place',location:'Wrong country'});assert.equal(context.title,'Actual place');assert.equal(context.location,'Porto');
  const other=String(mutate(user,{action:'createTrip',data:{title:'Other'}}).tripId);assert.throws(()=>searchContext({kind:'idea',tripId:other,ideaId:idea,title:'Any'}),/this trip/);
  assert.throws(()=>searchContext({kind:'trip',title:''}),/destination/);
- assert.equal(searchContext({kind:'idea',tripId:trip,title:'A walk'}).location,'Portugal');
+ assert.equal(searchContext({kind:'idea',tripId:trip,title:'A walk in Porto'}).location,'Portugal');
+ assert.throws(()=>searchContext({kind:'idea',tripId:trip,title:'A museum'}),/specific place/);
+ assert.throws(()=>searchContext({kind:'idea',tripId:trip,title:'',location:'Porto'}),/specific place/);
+ assert.equal(searchContext({kind:'idea',tripId:trip,title:'',url:'https://www.serralves.pt/'}).url,'https://www.serralves.pt/');
 });
 test('trip covers lead with the current destination rather than a personal title or saved destination',()=>{
  const brief=photoBrief(searchContext({kind:'trip',tripId:trip,title:'Our next adventure',location:'Madeira',note:'Funchal and the north coast'}));
@@ -59,7 +62,7 @@ test('category briefs keep venue and trail photos specific without turning them 
  for(const [category,phrase] of [['stay','exact property'],['food','actual dining room'],['hike','named trail'],['tour','actual route'],['flight','stated route']]){
   const brief=photoBrief(searchContext({kind:'idea',title:'Our choice',location:'Porto',category}));assert.equal(brief.use,'idea-photo');assert.ok(brief.guidance.includes(phrase));assert.equal(brief.subject,'Our choice');
  }
- assert.equal(photoBrief(searchContext({kind:'idea',title:'A walk',category:'unknown'})).use,'idea-photo');
+ assert.equal(photoBrief(searchContext({kind:'idea',title:'A walk in Porto',category:'unknown'})).use,'idea-photo');
 });
 test('the picker excludes Maps content and private URLs from imported publisher images',()=>{
  assert.equal(photoSourceUrl('https://hotel.example/terrace.jpg'),'https://hotel.example/terrace.jpg');

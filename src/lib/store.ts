@@ -49,7 +49,7 @@ export function appState(user:Person,tripId?:string):AppState {
   state.comments=rows<Comment>('SELECT c.* FROM comments c JOIN ideas i ON i.id=c.idea_id WHERE i.trip_id=? ORDER BY c.created_at',trip.id);
   state.days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',trip.id);
   state.dayItems=rows<DayItem>('SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=? ORDER BY di.position,di.id',trip.id);
-  state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>({...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning:JSON.parse(context).planning,dining:JSON.parse(context).dining}));
+  state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>({...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning:JSON.parse(context).planning,dining:JSON.parse(context).dining,capture:JSON.parse(context).capture}));
   state.candidates=rows<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE trip_id=? ORDER BY rowid',trip.id).map(c=>({...c,details:JSON.parse(c.details),sources:JSON.parse(c.sources)}));
   return state;
 }
@@ -131,8 +131,9 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
     }
     case 'createJob':{
       if(!process.env.GEMINI_API_KEY)throw new HttpError('The scout is not connected yet. You can keep planning together.');
-      const p=parse(z.object({trip_id:id,kind:z.enum(['extract','similar','research','compare','day']),brief:text(4000).min(1),selected_ids:z.array(id).max(20).default([]),parent_id:id.optional(),planning:z.object({day_id:id.nullable(),title:text(120).min(1),date,draft:dayDraftSchema.optional()}).optional(),dining:z.object({area:text(200).min(1),day_id:id.optional(),idea_id:id.optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional()}),v);
+      const p=parse(z.object({trip_id:id,kind:z.enum(['extract','similar','research','compare','day']),brief:text(4000).min(1),selected_ids:z.array(id).max(20).default([]),parent_id:id.optional(),capture:ideaFields.optional(),planning:z.object({day_id:id.nullable(),title:text(120).min(1),date,draft:dayDraftSchema.optional()}).optional(),dining:z.object({area:text(200).min(1),day_id:id.optional(),idea_id:id.optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional()}),v);
       const state=appState(user,p.trip_id);const selected=state.ideas.filter(i=>p.selected_ids.includes(i.id));if(selected.length!==new Set(p.selected_ids).size)throw new HttpError('Selected ideas must belong to this trip.');
+      if(p.capture&&(p.kind!=='research'||p.selected_ids.length||p.planning||p.dining))throw new HttpError('Use this request to fill in one new idea.');
       if(p.kind==='extract'&&selected.length!==1)throw new HttpError('Choose one saved idea to fill in.');
       if(p.kind==='compare'&&(selected.length<2||selected.length>4||new Set(selected.map(i=>i.category)).size!==1))throw new HttpError('Choose two to four ideas of the same type to compare.');
       if(p.kind==='similar'&&!selected.length)throw new HttpError('Choose at least one idea for inspiration.');
@@ -149,9 +150,10 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
           validateDraft(parent,p.planning.draft,false);
         }
       }
-      const duplicate=!p.planning&&!p.dining&&row<{id:string}>('SELECT id FROM ai_jobs WHERE trip_id=? AND kind=? AND brief=? AND selected_ids=? AND status IN (\'queued\',\'researching\') AND COALESCE(json_extract(context,\'$.travelStyle.version\'),0)=?',p.trip_id,p.kind,p.brief,JSON.stringify(p.selected_ids),state.travelStyle.version);if(duplicate)return {jobId:duplicate.id};
+      const captureKey=JSON.stringify(p.capture||null);
+      const duplicate=!p.planning&&!p.dining&&row<{id:string}>('SELECT id FROM ai_jobs WHERE trip_id=? AND kind=? AND brief=? AND selected_ids=? AND status IN (\'queued\',\'researching\') AND COALESCE(json_extract(context,\'$.travelStyle.version\'),0)=? AND COALESCE(json_extract(context,\'$.capture\'),\'null\')=? AND (?=\'null\' OR user_id=?)',p.trip_id,p.kind,p.brief,JSON.stringify(p.selected_ids),state.travelStyle.version,captureKey,captureKey,user.id);if(duplicate)return {jobId:duplicate.id};
       const jobId=randomUUID();
-      const context={travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),ideas:state.ideas,days:state.days,dayItems:state.dayItems,dismissed:state.candidates.filter(c=>c.status==='dismissed').map(c=>({title:c.title,url:c.url})),parent:p.parent_id?{...state.jobs.find(j=>j.id===p.parent_id),candidates:state.candidates.filter(c=>c.job_id===p.parent_id)}:null,...(p.planning?{planning:{...p.planning,draft:undefined,version:1},refiningDraft:p.planning.draft}:{} )};
+      const context={capture:p.capture,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),ideas:state.ideas,days:state.days,dayItems:state.dayItems,dismissed:state.candidates.filter(c=>c.status==='dismissed').map(c=>({title:c.title,url:c.url})),parent:p.parent_id?{...state.jobs.find(j=>j.id===p.parent_id),candidates:state.candidates.filter(c=>c.job_id===p.parent_id)}:null,...(p.planning?{planning:{...p.planning,draft:undefined,version:1},refiningDraft:p.planning.draft}:{} )};
       db().prepare('INSERT INTO ai_jobs (id,trip_id,user_id,kind,brief,selected_ids,parent_id,trip_revision,context,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,\'queued\',?,?)').run(jobId,p.trip_id,user.id,p.kind,p.brief,JSON.stringify(p.selected_ids),p.parent_id||null,state.trip!.revision,JSON.stringify({...context,...(p.dining?{dining:p.dining,previousRestaurants:state.candidates.filter(c=>c.category==='food').slice(-60).map(c=>({title:c.title,location:c.location}))}:{})}),now(),now());return {jobId};
     }
     case 'cancelJob':{
@@ -165,7 +167,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       const p=parse(z.object({id,status:z.enum(['pending','dismissed'])}),v);db().prepare("UPDATE ai_candidates SET status=? WHERE id=? AND status!='accepted'").run(p.status,p.id);return {};
     }
     case 'acceptCandidate':{
-      const p=parse(z.object({id,title:text(160).min(1).optional(),location:text(200).optional(),note:text(8000).optional(),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).optional(),target_revision:z.number().int().optional(),day_id:id.optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional(),timing:text(120).optional(),reaction:z.object({response:z.literal('love').nullable().optional(),must_do:z.boolean().optional()}).refine(r=>r.response!==undefined||r.must_do!==undefined,'Choose a reaction.').optional()}),v);
+      const p=parse(z.object({id,title:text(160).min(1).optional(),category:category.optional(),url:url.optional(),location:text(200).optional(),note:text(8000).optional(),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).optional(),target_revision:z.number().int().optional(),day_id:id.optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional(),timing:text(120).optional(),reaction:z.object({response:z.literal('love').nullable().optional(),must_do:z.boolean().optional()}).refine(r=>r.response!==undefined||r.must_do!==undefined,'Choose a reaction.').optional()}),v);
       if(p.day_id&&p.new_day)throw new HttpError('Choose an existing day or create one.');
       if(p.timing!==undefined&&!p.day_id&&!p.new_day)throw new HttpError('Choose a day for this time.');
       if(p.day_id){const candidate=row<Candidate>('SELECT * FROM ai_candidates WHERE id=?',p.id),day=row<Day>('SELECT * FROM trip_days WHERE id=?',p.day_id);if(!candidate||!day||day.trip_id!==candidate.trip_id)throw new HttpError('Choose a day from this trip.');}
@@ -223,7 +225,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
     default:throw new HttpError('Unknown action.');
   }
 }
-function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;location?:string;note?:string;details?:Details;target_revision?:number}):Record<string,unknown>{
+function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;category?:Idea['category'];url?:string;location?:string;note?:string;details?:Details;target_revision?:number}):Record<string,unknown>{
   const c=row<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE id=?',candidateId);if(!c)throw new HttpError('Suggestion not found.',404);
   if(c.status==='accepted')return {ideaId:c.idea_id};
   if(c.status==='dismissed')throw new HttpError('Undo dismissal before adding this idea.');
@@ -239,9 +241,10 @@ function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;loca
     ideaId=target.id;const merged={...JSON.parse(target.details as unknown as string),...details};
     db().prepare('UPDATE ideas SET title=?,details=?,sources=?,enriched=1,revision=revision+1,updated_at=? WHERE id=?').run(title,JSON.stringify(merged),c.sources,now(),ideaId);
   }else{
-    const job=row<{kind:string;selected_ids:string}>('SELECT kind,selected_ids FROM ai_jobs WHERE id=?',c.job_id);
+    const job=row<{kind:string;selected_ids:string;context:string}>('SELECT kind,selected_ids,context FROM ai_jobs WHERE id=?',c.job_id);
+    const capture=job?JSON.parse(job.context).capture as Idea|undefined:undefined;
     const original=job?.kind==='extract'?getIdea(JSON.parse(job.selected_ids)[0]):null;
-    ideaId=randomUUID();db().prepare('INSERT INTO ideas (id,trip_id,title,category,url,location,note,details,sources,contributor_id,origin,enriched,candidate_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(ideaId,c.trip_id,title,c.category,c.url,edit.location??c.location,edit.note??(original?'':c.reason),JSON.stringify(details),c.sources,original?.contributor_id||user.id,original?'human':'ai',original?1:0,c.id,now(),now());
+    ideaId=randomUUID();db().prepare('INSERT INTO ideas (id,trip_id,title,category,url,location,note,details,sources,contributor_id,origin,enriched,candidate_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(ideaId,c.trip_id,title,edit.category??c.category,edit.url??c.url,edit.location??c.location,edit.note??(original?'':capture?.note||c.reason),JSON.stringify(details),c.sources,original?.contributor_id||user.id,original||capture?'human':'ai',original||capture?1:0,c.id,now(),now());
   }
   db().prepare("UPDATE ai_candidates SET status='accepted',idea_id=? WHERE id=?").run(ideaId,c.id);changed(c.trip_id);return {ideaId};
 }

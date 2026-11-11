@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {Check,ImagePlus,Sparkles,X} from 'lucide-react';
 import type {PhotoContext,FoundPhoto} from '@/lib/photo-types';
 import {ScoutWait} from './Delight';
@@ -9,7 +9,8 @@ export async function uploadPhoto(photo:PhotoSelection,tripId:string,ideaId?:str
  if(photo.file)body.set('file',photo.file);else body.set('photo_token',photo.found.token);
  const response=await fetch('/api/media',{method:'POST',body});const result=await response.json();if(!response.ok)throw new Error(result.error||'That photo didn’t save. Try again.');return result;
 }
-export function PhotoPicker({context,value,onChange,fromForm=false,disabled=false,onBusy}:{context:PhotoContext;value:PhotoSelection|null;onChange:(value:PhotoSelection|null)=>void;fromForm?:boolean;disabled?:boolean;onBusy?:(busy:boolean)=>void}){
+export function PhotoPicker({context,value,onChange,fromForm=false,disabled=false,compact=false,searchDisabled=false,onBusy}:{context:PhotoContext;value:PhotoSelection|null;onChange:(value:PhotoSelection|null)=>void;fromForm?:boolean;disabled?:boolean;compact?:boolean;searchDisabled?:boolean;onBusy?:(busy:boolean)=>void}){
+ const hintId=useId();
  const holder=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null),dragDepth=useRef(0),controller=useRef<AbortController|null>(null);
  const [dragging,setDragging]=useState(false),[searching,setSearching]=useState(false),[error,setError]=useState(''),[photos,setPhotos]=useState<FoundPhoto[]|null>(null),[preview,setPreview]=useState('');
  useEffect(()=>{if(!value?.file){setPreview('');return;}const url=URL.createObjectURL(value.file);setPreview(url);return()=>URL.revokeObjectURL(url);},[value]);
@@ -35,14 +36,15 @@ export function PhotoPicker({context,value,onChange,fromForm=false,disabled=fals
   finally{if(controller.current===abort){controller.current=null;setSearching(false);onBusy?.(false);}}
  }
  const selected=value?.found?.preview||preview;
- return <div ref={holder} className="photo-picker">
+ return <div ref={holder} className={`photo-picker${compact?' compact':''}`}>
   <div className="photo-picker-options">
-   <button type="button" className="photo-scout" disabled={disabled||searching} onClick={()=>void search()}>{searching?<ScoutWait kind="photos"/>:<Sparkles size={24}/>}<span>{searching?'Scout is finding photos…':'Find photos with Scout'}</span></button>
+   <button type="button" className="photo-scout" disabled={disabled||searching||searchDisabled} aria-describedby={searchDisabled?hintId:undefined} onClick={()=>void search()}>{searching?<ScoutWait kind="photos"/>:<Sparkles size={compact?20:24}/>}<span>{searching?'Scout is finding photos…':'Find photos with Scout'}</span></button>
    <div className={`photo-drop ${dragging?'dragging':''}`} onDragEnter={e=>{e.preventDefault();dragDepth.current++;if(!disabled)setDragging(true);}} onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect=disabled?'none':'copy';}} onDragLeave={e=>{e.preventDefault();if(--dragDepth.current<=0){dragDepth.current=0;setDragging(false);}}} onDrop={e=>{e.preventDefault();dragDepth.current=0;setDragging(false);if(disabled)return;const file=e.dataTransfer.files[0];if(file)chooseFile(file);else setError('Drop an image file, or choose one from your device.');}}>
     <ImagePlus size={23}/><span>{dragging?'Drop it here':'Drop a photo here'}</span><button className="text-button" type="button" disabled={disabled} onClick={()=>input.current?.click()}>Choose a file</button>
     <input ref={input} type="file" className="sr-only" aria-label="Choose a photo file" tabIndex={-1} disabled={disabled} accept="image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,image/gif" onChange={e=>chooseFile(e.target.files?.[0])}/>
    </div>
   </div>
+  {searchDisabled?<p id={hintId} className="photo-context-hint">Add a specific place or link for Scout’s photo search.</p>:null}
   {searching?<div className="photo-search-status" role="status"><span>Finding a few worth a look.</span><button type="button" className="text-button" onClick={()=>{controller.current?.abort();}}>Cancel</button></div>:null}
   {error?<p className="form-error" role="alert">{error}</p>:null}
   {photos?.length?<><div className="photo-choices" role="group" aria-label="Scout’s photo choices">{photos.map((photo,index)=><button type="button" key={photo.token} disabled={disabled||searching} className={`photo-choice ${value?.found?.token===photo.token?'selected':''}`} aria-label={`Choose photo ${index+1}: ${photo.title}`} aria-pressed={value?.found?.token===photo.token} onClick={()=>{setError('');onChange({found:photo});}}><img src={photo.preview} alt={photo.title}/>{value?.found?.token===photo.token?<span className="photo-choice-check save-check"><Check size={21}/></span>:null}<span className="photo-choice-title">{photo.title}</span></button>)}</div><details className="photo-picker-sources"><summary>Photo sources</summary>{photos.map((photo,index)=><a key={photo.token} href={photo.source} target="_blank" rel="noreferrer">{index+1}. {photo.title} ↗</a>)}</details></>:photos&&!searching?<p className="photo-search-empty">No good matches this time. Try adding a location or original link, or use your own photo.</p>:null}

@@ -35,6 +35,26 @@ test('two people keep independent reactions and Pass never deletes the idea',()=
  mutate(tina,{action:'reaction',data:{idea_id:i,response:'pass',must_do:false}});
  state=appState(lance,t);assert.equal(state.ideas.length,1);assert.equal(state.ideas[0].reactions.find(r=>r.user_id===lance.id)?.response,'love');assert.equal(state.ideas[0].reactions.find(r=>r.user_id===lance.id)?.must_do,1);
 });
+test('Scout can research an unsaved idea without creating or changing trip content',()=>{
+ const t=trip(),revision=getTrip(t).revision,capture={title:'Serralves Museum',category:'activity',location:'Porto',url:'https://www.serralves.pt/',note:'We want time in the garden.',details:{}};
+ const input={trip_id:t,kind:'research',brief:'Fill in this idea',capture};
+ const first=mutate(lance,{action:'createJob',data:input});
+ assert.equal(mutate(lance,{action:'createJob',data:input}).jobId,first.jobId);
+ assert.notEqual(mutate(lance,{action:'createJob',data:{...input,capture:{...capture,note:'Museum only.'}}}).jobId,first.jobId);
+ assert.notEqual(mutate(tina,{action:'createJob',data:input}).jobId,first.jobId);
+ const state=appState(lance,t);assert.equal(state.ideas.length,0);assert.equal(getTrip(t).revision,revision);
+ assert.deepEqual(state.jobs.find(j=>j.id===first.jobId)?.capture,capture);
+ mutate(lance,{action:'cancelJob',data:{id:first.jobId}});assert.equal(appState(lance,t).ideas.length,0);
+ assert.throws(()=>mutate(lance,{action:'createJob',data:{...input,kind:'day'}}),/one new idea/);
+});
+test('reviewed capture saves one human find with sources and the final edited fields',()=>{
+ const t=trip(),c=candidate(t),capture={title:'My museum idea',category:'activity',url:'',location:'Porto',note:'My own note.',details:{}};
+ db().prepare('UPDATE ai_jobs SET context=? WHERE id=?').run(JSON.stringify({capture}),c.jobId);
+ const sources=[{title:'Museum website',url:'https://www.serralves.pt/'}];db().prepare('UPDATE ai_candidates SET sources=? WHERE id=?').run(JSON.stringify(sources),c.candidateId);
+ const values={id:c.candidateId,title:'Serralves and its gardens',category:'activity',url:'https://www.serralves.pt/',location:'Porto, Portugal',note:'My own note.',details:{duration:'An afternoon'}};
+ const saved=mutate(lance,{action:'acceptCandidate',data:values});assert.equal(mutate(lance,{action:'acceptCandidate',data:values}).ideaId,saved.ideaId);
+ const state=appState(lance,t),i=state.ideas[0];assert.equal(state.ideas.length,1);assert.equal(i.origin,'human');assert.equal(i.enriched,1);assert.equal(i.note,values.note);assert.equal(i.category,'activity');assert.equal(i.url,values.url);assert.deepEqual(i.sources,sources);assert.equal(i.details.duration,'An afternoon');assert.equal(i.booked,0);assert.equal(i.reactions.length,0);
+});
 test('stale idea edits preserve the newer content',()=>{
  const t=trip(),i=idea(t);const data={id:i,revision:1,title:'First edit',category:'stay',url:'',location:'',note:'Saved newer note',details:{},booked:false};
  mutate(lance,{action:'editIdea',data});assert.throws(()=>mutate(tina,{action:'editIdea',data:{...data,title:'Stale edit',note:'Older note'}}),/updated while/);assert.equal(getIdea(i).note,'Saved newer note');
