@@ -10,7 +10,7 @@ import {auth} from '../src/lib/auth';
 import {mutate,appState} from '../src/lib/store';
 import {saveImage} from '../src/lib/media';
 import {photoToken,readPhotoToken,imageDigest} from '../src/lib/photo-tokens';
-import {searchContext,photoSourceUrl,chosenPhotos} from '../src/lib/photo-search';
+import {searchContext,photoBrief,photoSourceUrl,chosenPhotos} from '../src/lib/photo-search';
 import {POST as search} from '../src/app/api/photos/route';
 import {POST as upload} from '../src/app/api/media/route';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-photo-picker-'));
@@ -40,6 +40,26 @@ test('saved photo searches use actual idea context and reject cross-trip IDs',()
  const other=String(mutate(user,{action:'createTrip',data:{title:'Other'}}).tripId);assert.throws(()=>searchContext({kind:'idea',tripId:other,ideaId:idea,title:'Any'}),/this trip/);
  assert.throws(()=>searchContext({kind:'trip',title:''}),/destination/);
  assert.equal(searchContext({kind:'idea',tripId:trip,title:'A walk'}).location,'Portugal');
+});
+test('trip covers lead with the current destination rather than a personal title or saved destination',()=>{
+ const brief=photoBrief(searchContext({kind:'trip',tripId:trip,title:'Our next adventure',location:'Madeira',note:'Funchal and the north coast'}));
+ assert.equal(brief.use,'trip-cover');assert.equal(brief.subject,'Madeira');assert.equal(brief.tripTitle,'Our next adventure');assert.equal(brief.notes,'Funchal and the north coast');
+ assert.match(brief.guidance,/whole trip/);assert.match(brief.guidance,/recognizable landmarks/i);
+ const newTrip=photoBrief(searchContext({kind:'trip',title:'Portugal'}));assert.equal(newTrip.subject,'Portugal');
+ const savedTrip=photoBrief(searchContext({kind:'trip',tripId:trip,title:'Together'}));assert.equal(savedTrip.subject,'Portugal');
+});
+test('idea photos keep the exact idea and derive geographic context from its trip',()=>{
+ const saved=photoBrief(searchContext({kind:'idea',tripId:trip,ideaId:idea,title:'Wrong museum',tripDestination:'Wrong country'}));
+ assert.equal(saved.use,'idea-photo');assert.equal(saved.subject,'Actual place');assert.equal(saved.location,'Porto');assert.equal(saved.tripDestination,'Portugal');assert.equal(saved.category,'activity');assert.match(saved.guidance,/intended site or branch/);
+ // Add/edit forms must use the unsaved form values, not the old saved title.
+ const draft=photoBrief(searchContext({kind:'idea',tripId:trip,title:'Museu de Serralves',location:'Porto',category:'activity',url:'https://www.serralves.pt/',note:'The museum, not the park.'}));
+ assert.equal(draft.subject,'Museu de Serralves');assert.equal(draft.source,'https://www.serralves.pt/');assert.equal(draft.tripDestination,'Portugal');assert.equal(draft.notes,'The museum, not the park.');
+});
+test('category briefs keep venue and trail photos specific without turning them into destination covers',()=>{
+ for(const [category,phrase] of [['stay','exact property'],['food','actual dining room'],['hike','named trail'],['tour','actual route'],['flight','stated route']]){
+  const brief=photoBrief(searchContext({kind:'idea',title:'Our choice',location:'Porto',category}));assert.equal(brief.use,'idea-photo');assert.ok(brief.guidance.includes(phrase));assert.equal(brief.subject,'Our choice');
+ }
+ assert.equal(photoBrief(searchContext({kind:'idea',title:'A walk',category:'unknown'})).use,'idea-photo');
 });
 test('the picker excludes Maps content and private URLs from imported publisher images',()=>{
  assert.equal(photoSourceUrl('https://hotel.example/terrace.jpg'),'https://hotel.example/terrace.jpg');
