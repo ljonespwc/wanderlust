@@ -1,23 +1,33 @@
 'use client';
-import {ArrowRight,Search,Sparkles} from 'lucide-react';
+import {useState} from 'react';
+import {ArrowRight,Navigation,Search,Sparkles} from 'lucide-react';
 import {ActionForm,type Act} from './shared';
 import {useFormDraft} from './Workspace';
-import {DiningRequest} from './Dining';
-import {isFavourite} from '@/lib/companion-types';
+import {categoryStyle} from './IdeaPhoto';
+import {scoutActions,scoutBrief,scoutChoices,scoutExamples,scoutInitial,scoutLabels,scoutSelection,type ScoutForm} from '@/lib/scout';
 import type {AppState} from '@/lib/types';
-const kinds=[['research','Find something lovely'],['similar','More like our favourites'],['compare','Compare a few ideas'],['dining','Find restaurants in a town']];
-export type ResearchIntent={kind:string;ids:string[];brief?:string;parent?:string};
-export function Scout({state,act,intent,onJob}:{state:AppState;act:Act;intent:ResearchIntent|null;onJob:(id:string)=>void}){
- const [form,setForm,clear]=useFormDraft(`${state.user.id}:scout:${state.trip!.id}:${intent?.kind||'research'}:${intent?.ids.join(',')||''}`,{kind:intent?.kind||'research',selected:intent?.ids||[],brief:intent?.brief||'',parent:intent?.parent});
- const choices=state.ideas.filter(i=>form.kind!=='similar'||isFavourite(i));
- const selected=form.selected.filter(id=>choices.some(i=>i.id===id));
- return <section className="scout"><div className="section-heading"><h2>What should we look into?</h2><Sparkles size={30}/></div>
- <div className="scout-compose">
- <label className="sr-only" htmlFor="scout-kind">Research task</label><select id="scout-kind" value={form.kind} onChange={e=>{const kind=e.target.value;setForm({...form,kind,selected:selected.filter(id=>kind!=='similar'||state.ideas.some(i=>i.id===id&&isFavourite(i)))});}}>{kinds.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select>
- {form.kind==='dining'?<DiningRequest state={state} act={act} onStarted={onJob}/>:<ActionForm key={form.kind} label="Explore" disabled={!state.aiReady||(form.kind==='similar'&&!selected.length)} onSubmit={async()=>{const r=await act('createJob',{trip_id:state.trip!.id,kind:form.kind,brief:form.brief,selected_ids:selected,parent_id:form.parent});clear();onJob(String(r.jobId));}}>
- <label className="sr-only" htmlFor="scout-request">What would you like to explore?</label><textarea id="scout-request" value={form.brief} onChange={e=>setForm({...form,brief:e.target.value})} placeholder="Find somewhere quiet to stay near good hikes." rows={3} required maxLength={4000}/>
- {choices.length?<details open={['similar','compare'].includes(form.kind)} className="choose-ideas"><summary>{form.kind==='similar'?'Use favourites':'Use saved ideas'}{selected.length?` (${selected.length})`:''}</summary><div className="idea-choices">{choices.map(i=><label className="check-label" key={i.id}><input type="checkbox" checked={selected.includes(i.id)} onChange={e=>setForm({...form,selected:e.target.checked?[...selected,i.id].slice(0,20):selected.filter(id=>id!==i.id)})}/>{i.title}</label>)}</div></details>:form.kind==='similar'?<p className="scout-empty-favourites">Love an idea or star a must-do to use it here.</p>:null}
- </ActionForm>}{!state.aiReady?<p className="form-error">Scout isn’t connected right now.</p>:null}</div>
+export function Scout({state,act,onJob}:{state:AppState;act:Act;onJob:(id:string)=>void}){
+ const [form,setForm,clear]=useFormDraft(`${state.user.id}:scout-category:${state.trip!.id}`,scoutInitial(state.trip!.destination));
+ const [locating,setLocating]=useState(false),[locationError,setLocationError]=useState('');
+ function locate(){setLocationError('');if(!navigator.geolocation){setLocationError('Enter a town or neighbourhood instead.');return;}setLocating(true);navigator.geolocation.getCurrentPosition(p=>{setForm(current=>current.category==='food'?{...current,area:'Near me',near:{lat:p.coords.latitude,lng:p.coords.longitude}}:current);setLocating(false);},()=>{setLocationError('Enter a town or neighbourhood instead.');setLocating(false);},{enableHighAccuracy:false,timeout:10000,maximumAge:60000});}
+ const {category,area,origin,brief}=form,groups=scoutChoices(state.ideas,category),selected=scoutSelection(state.ideas,category,form.selected);
+ const selectedIdeas=state.ideas.filter(i=>selected.includes(i.id)),compareProblem=selected.length>4?'Choose up to four ideas to compare.':new Set(selectedIdeas.map(i=>i.category)).size>1?'Choose ideas of one type to compare.':'';
+ const noun=category==='all'||category==='other'?'ideas':category==='food'?'places to eat':scoutLabels[category].toLowerCase();
+ return <section className="scout"><div className="section-heading"><h2>What are we looking for?</h2><Sparkles size={30}/></div>
+ <div className="scout-compose"><ActionForm label={scoutActions[category]} busyLabel="Sending Scout out…" disabled={!state.aiReady||locating} secondary={selected.length>=2?<button type="submit" name="scoutAction" value="compare" formNoValidate className="text-button" disabled={!state.aiReady||Boolean(compareProblem)||locating}>Compare selected</button>:undefined} onSubmit={async f=>{
+  const compare=f.get('scoutAction')==='compare',scope={category,area:area.trim(),...(category==='flight'?{origin:origin?.trim()||''}:{}),...(category==='food'&&form.near?{near:form.near}:{})};
+  const r=await act('createJob',{trip_id:state.trip!.id,kind:compare?'compare':'research',brief:scoutBrief(scope,brief,compare),selected_ids:selected,scout:scope});clear();onJob(String(r.jobId));
+ }}>
+ <div className={`scout-fields${category==='flight'?' flight-fields':''}`}><label>Kind of idea<select value={category} onChange={e=>{const next=e.target.value as ScoutForm['category'];setLocationError('');setForm({...form,category:next,area:form.near?'':area,near:undefined,selected:scoutSelection(state.ideas,next,selected)});}}>{Object.entries(scoutLabels).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
+ {category==='flight'?<label>Flying from<input value={origin||''} onChange={e=>setForm({...form,origin:e.target.value})} placeholder="City or airport" required maxLength={200}/></label>:null}
+ <label>{category==='flight'?'Flying to':'Whereabouts?'}<input value={area} onChange={e=>setForm({...form,area:e.target.value,near:undefined})} placeholder={category==='flight'?'City or airport':'A town, region, or neighbourhood'} required maxLength={200}/></label></div>
+ {category==='food'?<button className="text-button dining-locate" type="button" onClick={locate} disabled={locating}><Navigation size={17}/>{locating?'Finding you…':'Use my location'}</button>:null}
+ {locationError?<p className="form-error" role="alert">{locationError}</p>:null}
+ <label>Anything in mind? <span>optional</span><textarea value={brief} onChange={e=>setForm({...form,brief:e.target.value})} placeholder={scoutExamples[category]} rows={3} maxLength={3000}/></label>
+ {groups.favourites.length||groups.others.length?<section className="scout-saved" aria-labelledby="scout-saved-heading"><div className="scout-saved-heading"><h3 id="scout-saved-heading">Use saved {noun} for inspiration</h3>{selected.length?<span aria-live="polite">{selected.length} selected</span>:null}</div>
+ {([{title:'Favourites',ideas:groups.favourites},{title:`${groups.favourites.length?'Other saved':'Saved'} ${noun}`,ideas:groups.others}]).filter(g=>g.ideas.length).map(g=><fieldset key={g.title}><legend>{g.title}</legend>{g.ideas.map(i=>{const Icon=categoryStyle[i.category].Icon;return <label className="scout-choice" key={i.id}><input type="checkbox" checked={selected.includes(i.id)} disabled={selected.length>=20&&!selected.includes(i.id)} onChange={e=>setForm({...form,selected:e.target.checked?[...selected,i.id]:selected.filter(id=>id!==i.id)})}/><span className={`scout-choice-art category-${i.category}`} aria-hidden="true"><Icon size={25}/></span><span className="scout-choice-copy"><strong>{i.title}</strong>{i.location?<span>{i.location}</span>:null}</span></label>;})}</fieldset>)}
+ {compareProblem?<p className="scout-selection-note" role="status">{compareProblem}</p>:null}</section>:null}
+ </ActionForm>{!state.aiReady?<p className="form-error">Scout isn’t connected right now.</p>:null}</div>
  {state.jobs.length?<section className="research-history"><h3>What we’ve explored</h3>{state.jobs.map(job=><button className="research-history-item" key={job.id} onClick={()=>onJob(job.id)}><Search size={22}/><span><strong>{job.planning?.draft?.title||job.planning?.title|| (job.dining?`Places to eat in ${job.dining.area}`:job.kind==='extract'?`Details for ${state.ideas.find(i=>i.id===job.selected_ids[0])?.title||'an idea'}`:job.brief)}</strong><span>{job.status==='ready'?'Ready to explore':job.status==='researching'?'Scout is exploring…':job.status==='queued'?'Up next':job.status==='cancelled'?'Stopped':'Needs another try'}</span></span><ArrowRight size={21}/></button>)}</section>:null}
  </section>;
 }

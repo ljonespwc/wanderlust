@@ -1,0 +1,37 @@
+import {isFavourite} from './companion-types';
+import {categoryLabels,type Category,type Idea} from './types';
+
+export type ScoutScope={category:Category|'all';area:string;origin?:string;near?:{lat:number;lng:number}};
+export type ScoutForm=ScoutScope&{brief:string;selected:string[]};
+export const scoutLabels={all:'Open to ideas',...categoryLabels};
+export const scoutActions={all:'Find ideas',stay:'Find stays',flight:'Find flights',activity:'Find activities',tour:'Find tours',hike:'Find hikes',food:'Find places to eat',other:'Find ideas'};
+export const scoutExamples={all:'A few things we might not have thought of.',stay:'A quiet condo with a pool, somewhere we can walk to dinner.',flight:'One stop at most, with time to make the connection.',activity:'Something interesting for a relaxed afternoon.',tour:'A small group, a good guide, and no rushing around.',hike:'A scenic walk with a good lunch nearby. Nothing too steep.',food:'A relaxed lunch with local food. Somewhere we can walk to.',other:'What would make this trip even better?'};
+export function scoutChoices(ideas:Idea[],category:ScoutScope['category']){
+ const matching=ideas.filter(i=>category==='all'||i.category===category);
+ return {favourites:matching.filter(i=>isFavourite(i)),others:matching.filter(i=>!isFavourite(i))};
+}
+export function scoutInitial(destination:string):ScoutForm{
+ const area=!/[·;\n]|\s[\/&→]\s/.test(destination)&&destination.split(',').length<=2?destination:'';
+ return {category:'all',area,origin:'',brief:'',selected:[]};
+}
+export function scoutSelection(ideas:Idea[],category:ScoutScope['category'],ids:string[]){return [...new Set(ids)].filter(id=>ideas.some(i=>i.id===id&&(category==='all'||i.category===category))).slice(0,20);}
+export function scoutBrief(scope:ScoutScope,brief:string,compare=false){
+ const title=compare?'Compare these saved ideas':scoutActions[scope.category];
+ return `${title}${scope.category==='flight'&&scope.origin?` from ${scope.origin}`:''}${scope.area?`${scope.category==='flight'?' to':' in'} ${scope.area}`:''}.${brief.trim()?` ${brief.trim()}`:''}`;
+}
+export function scoutInstructions(scope:ScoutScope|undefined,kind:string){
+ if(!scope)return '';
+ return `SCOUT SEARCH: Use the explicit category, area and flight origin in scout as the search scope. ${scope.category==='all'?'Different categories are welcome.':`Return only candidates with category ${scope.category}.`} ${kind==='compare'?'Compare only the selected saved ideas; return no candidates. Do not find alternatives.':'Find new possibilities. Selected ideas are references for inspiration, not items to return or edit. Never repeat a saved idea from savedIdeas, including renamed versions of the same place. If no ideas are selected, use the request and confirmed shared preferences without assuming that saved ideas are endorsements.'} Stay in the requested area; for flights use the given origin and destination. Use the trip dates without claiming verified availability. The request can narrow the area. Explain why each suggestion fits, using sourced evidence.`;
+}
+const titleKey=(value:string)=>value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function linkKey(value:string){try{const u=new URL(value);for(const key of [...u.searchParams.keys()])if(/^utm_|^(fbclid|gclid)$/.test(key))u.searchParams.delete(key);u.searchParams.sort();return u.hostname.replace(/^www\./,'')+u.pathname.replace(/\/$/,'')+u.search;}catch{return '';}}
+export function filterScoutCandidates<T extends {title:string;category:Category;url:string}>(candidates:T[],scope:ScoutScope|undefined,kind:string,saved:Pick<Idea,'title'|'category'|'url'>[]):T[]{
+ if(kind==='compare')return [];
+ if(!scope)return candidates;
+ const seen=new Set<string>();
+ return candidates.filter(c=>{
+  const name=titleKey(c.title),link=linkKey(c.url);
+  if(scope.category!=='all'&&c.category!==scope.category||seen.has(name)||saved.some(i=>titleKey(i.title)===name||(link&&linkKey(i.url)===link)))return false;
+  seen.add(name);return true;
+ });
+}

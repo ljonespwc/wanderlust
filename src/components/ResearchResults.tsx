@@ -10,13 +10,13 @@ import type {AppState,Candidate,Job,Details,Idea} from '@/lib/types';
 export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine}:{job:Job;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onInspect:(id:string)=>void;onRefine:(brief?:string,kind?:string)=>void}){
  const candidates=state.candidates.filter(c=>c.job_id===job.id),pending=['queued','researching'].includes(job.status);
  return <section className="job-results" aria-label={job.kind==='extract'?'Scout’s details':'Scout’s results'}>
-  {pending?<div className="job-progress" role="status"><ScoutWait kind={job.planning?'day':'research'}/><div><h3>{job.status==='queued'?'Scout is up next…':job.kind==='extract'?'Checking this idea’s sources…':job.planning?'Putting a day together…':'Finding a few possibilities…'}</h3><p>You can carry on. We’ll keep this here.</p></div><button className="text-button" onClick={()=>void act('cancelJob',{id:job.id}).catch(()=>{})}>Cancel<X size={17}/></button></div>:null}
+  {pending?<div className="job-progress" role="status"><ScoutWait kind={job.planning?'day':'research'}/><div><h3>{job.status==='queued'?'Scout is up next…':job.kind==='extract'?'Checking this idea’s sources…':job.planning?'Putting a day together…':job.kind==='compare'?'Comparing your ideas…':'Finding a few possibilities…'}</h3><p>You can carry on. We’ll keep this here.</p></div><button className="text-button" onClick={()=>void act('cancelJob',{id:job.id}).catch(()=>{})}>Cancel<X size={17}/></button></div>:null}
   {job.error?<p className="form-error" role="alert">{job.error}</p>:null}
   {['failed','cancelled'].includes(job.status)?<div className="job-retry"><p>{job.status==='cancelled'?'This search was stopped.':'Scout needs another try.'}</p><button className="secondary" onClick={()=>void act('retryJob',{id:job.id}).catch(()=>{})}><RotateCcw size={18}/>Try again</button></div>:null}
   {job.status==='ready'?<>
    {job.kind==='extract'?<h3 className="inline-scout-title"><Sparkles size={22}/>Here’s what Scout found</h3>:null}
    {job.summary?<p className="job-summary">{job.summary}</p>:null}
-   {!candidates.length?<p>Scout didn’t find enough to suggest. Your saved ideas haven’t changed.</p>:null}
+   {!candidates.length&&job.kind!=='compare'?<p>Scout didn’t find enough to suggest. Your saved ideas haven’t changed.</p>:null}
    <div className={job.dining?'restaurant-results':'suggestions'}>{candidates.filter(c=>c.status!=='dismissed').map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
    {job.kind==='day'&&!job.planning?<ApplyDay job={job} state={state} act={act}/>:null}
    {job.sources.length?<details className="job-sources"><summary>Research sources</summary><SourceLinks sources={job.sources}/></details>:null}

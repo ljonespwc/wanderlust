@@ -49,7 +49,7 @@ export function appState(user:Person,tripId?:string):AppState {
   state.comments=rows<Comment>('SELECT c.* FROM comments c JOIN ideas i ON i.id=c.idea_id WHERE i.trip_id=? ORDER BY c.created_at',trip.id);
   state.days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',trip.id);
   state.dayItems=rows<DayItem>('SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=? ORDER BY di.position,di.id',trip.id);
-  state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>({...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning:JSON.parse(context).planning,dining:JSON.parse(context).dining,capture:JSON.parse(context).capture}));
+  state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>({...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning:JSON.parse(context).planning,dining:JSON.parse(context).dining,capture:JSON.parse(context).capture,scout:JSON.parse(context).scout}));
   state.candidates=rows<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE trip_id=? ORDER BY rowid',trip.id).map(c=>({...c,details:JSON.parse(c.details),sources:JSON.parse(c.sources)}));
   return state;
 }
@@ -131,9 +131,18 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
     }
     case 'createJob':{
       if(!process.env.GEMINI_API_KEY)throw new HttpError('The scout is not connected yet. You can keep planning together.');
-      const p=parse(z.object({trip_id:id,kind:z.enum(['extract','similar','research','compare','day']),brief:text(4000).min(1),selected_ids:z.array(id).max(20).default([]),parent_id:id.optional(),capture:ideaFields.optional(),planning:z.object({day_id:id.nullable(),title:text(120).min(1),date,draft:dayDraftSchema.optional()}).optional(),dining:z.object({area:text(200).min(1),day_id:id.optional(),idea_id:id.optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional()}),v);
+      const p=parse(z.object({trip_id:id,kind:z.enum(['extract','similar','research','compare','day']),brief:text(4000).min(1),selected_ids:z.array(id).max(20).default([]),parent_id:id.optional(),capture:ideaFields.optional(),scout:z.object({category:z.enum(['all','stay','flight','activity','tour','hike','food','other']),area:text(200),origin:text(200).optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional(),planning:z.object({day_id:id.nullable(),title:text(120).min(1),date,draft:dayDraftSchema.optional()}).optional(),dining:z.object({area:text(200).min(1),day_id:id.optional(),idea_id:id.optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional()}),v);
       const state=appState(user,p.trip_id);const selected=state.ideas.filter(i=>p.selected_ids.includes(i.id));if(selected.length!==new Set(p.selected_ids).size)throw new HttpError('Selected ideas must belong to this trip.');
-      if(p.capture&&(p.kind!=='research'||p.selected_ids.length||p.planning||p.dining))throw new HttpError('Use this request to fill in one new idea.');
+      if(p.capture&&(p.kind!=='research'||p.selected_ids.length||p.planning||p.dining||p.scout))throw new HttpError('Use this request to fill in one new idea.');
+      if(p.scout){
+        if(!['research','compare'].includes(p.kind)||p.planning||p.dining)throw new HttpError('Use Scout to find or compare ideas.');
+        if(p.scout.category!=='all'&&selected.some(i=>i.category!==p.scout!.category))throw new HttpError('Choose saved ideas of this type.');
+        if(p.kind!=='compare'&&!p.scout.area)throw new HttpError('Add a town, region, or destination.');
+        if(p.kind!=='compare'&&p.scout.category==='flight'&&!p.scout.origin)throw new HttpError('Add the city or airport you are flying from.');
+        if(p.scout.category!=='flight')delete p.scout.origin;
+        if(p.scout.category!=='food')delete p.scout.near;
+        if(p.scout.category==='food'&&p.kind==='research')p.dining={area:p.scout.area,...(p.scout.near?{near:p.scout.near}:{})};
+      }
       if(p.kind==='extract'&&selected.length!==1)throw new HttpError('Choose one saved idea to fill in.');
       if(p.kind==='compare'&&(selected.length<2||selected.length>4||new Set(selected.map(i=>i.category)).size!==1))throw new HttpError('Choose two to four ideas of the same type to compare.');
       if(p.kind==='similar'&&!selected.length)throw new HttpError('Choose at least one idea for inspiration.');
@@ -151,9 +160,9 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
         }
       }
       const captureKey=JSON.stringify(p.capture||null);
-      const duplicate=!p.planning&&!p.dining&&row<{id:string}>('SELECT id FROM ai_jobs WHERE trip_id=? AND kind=? AND brief=? AND selected_ids=? AND status IN (\'queued\',\'researching\') AND COALESCE(json_extract(context,\'$.travelStyle.version\'),0)=? AND COALESCE(json_extract(context,\'$.capture\'),\'null\')=? AND (?=\'null\' OR user_id=?)',p.trip_id,p.kind,p.brief,JSON.stringify(p.selected_ids),state.travelStyle.version,captureKey,captureKey,user.id);if(duplicate)return {jobId:duplicate.id};
+      const duplicate=!p.planning&&!p.dining&&row<{id:string}>('SELECT id FROM ai_jobs WHERE trip_id=? AND kind=? AND brief=? AND selected_ids=? AND status IN (\'queued\',\'researching\') AND COALESCE(json_extract(context,\'$.travelStyle.version\'),0)=? AND COALESCE(json_extract(context,\'$.capture\'),\'null\')=? AND (?=\'null\' OR user_id=?) AND COALESCE(json_extract(context,\'$.scout\'),\'null\')=?',p.trip_id,p.kind,p.brief,JSON.stringify(p.selected_ids),state.travelStyle.version,captureKey,captureKey,user.id,JSON.stringify(p.scout||null));if(duplicate)return {jobId:duplicate.id};
       const jobId=randomUUID();
-      const context={capture:p.capture,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),ideas:state.ideas,days:state.days,dayItems:state.dayItems,dismissed:state.candidates.filter(c=>c.status==='dismissed').map(c=>({title:c.title,url:c.url})),parent:p.parent_id?{...state.jobs.find(j=>j.id===p.parent_id),candidates:state.candidates.filter(c=>c.job_id===p.parent_id)}:null,...(p.planning?{planning:{...p.planning,draft:undefined,version:1},refiningDraft:p.planning.draft}:{} )};
+      const context={scout:p.scout,capture:p.capture,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),ideas:state.ideas,days:state.days,dayItems:state.dayItems,dismissed:state.candidates.filter(c=>c.status==='dismissed').map(c=>({title:c.title,url:c.url})),parent:p.parent_id?{...state.jobs.find(j=>j.id===p.parent_id),candidates:state.candidates.filter(c=>c.job_id===p.parent_id)}:null,...(p.planning?{planning:{...p.planning,draft:undefined,version:1},refiningDraft:p.planning.draft}:{} )};
       db().prepare('INSERT INTO ai_jobs (id,trip_id,user_id,kind,brief,selected_ids,parent_id,trip_revision,context,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,\'queued\',?,?)').run(jobId,p.trip_id,user.id,p.kind,p.brief,JSON.stringify(p.selected_ids),p.parent_id||null,state.trip!.revision,JSON.stringify({...context,...(p.dining?{dining:p.dining,previousRestaurants:state.candidates.filter(c=>c.category==='food').slice(-60).map(c=>({title:c.title,location:c.location}))}:{})}),now(),now());return {jobId};
     }
     case 'cancelJob':{
