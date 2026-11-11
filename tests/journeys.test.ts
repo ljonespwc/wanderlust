@@ -4,11 +4,36 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {jobUrl,tripUrl} from '../src/lib/journeys';
+import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard} from '../src/lib/journeys';
 import {activityLink} from '../src/lib/companion-types';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate} from '../src/lib/store';
 import type {Job} from '../src/lib/types';
+
+test('former Favourites links reopen filtered Ideas and retain an opened idea',()=>{
+ const p=new URLSearchParams('trip=portugal&view=favourites&idea=porto');
+ const board=readIdeaBoard(p);writeIdeaBoard(p,board);
+ assert.equal(p.get('view'),'ideas');assert.equal(p.get('show'),'favourites');assert.equal(p.get('idea'),'porto');
+ assert.deepEqual(readIdeaBoard(p),board);
+ assert.equal(tripUrl('portugal','favourites'),tripUrl('portugal','ideas',{show:'favourites'}));
+ const legacy=readIdeaBoard(new URLSearchParams('view=favourites'),{favourite:'tina',filter:'food',search:'Porto'});
+ assert.equal(legacy.favourite,'person:tina');assert.equal(legacy.filter,'all');assert.equal(legacy.search,'Porto');
+});
+test('combined Ideas filters survive reload, detail links, and history restoration',()=>{
+ const board={filter:'food',favourite:'person:tina',search:'lunch & wine',mapView:true};
+ const p=writeIdeaBoard(new URLSearchParams('trip=portugal&view=ideas&idea=lunch'),board);
+ assert.equal(p.get('idea'),'lunch');assert.equal(p.get('trip'),'portugal');assert.equal(p.get('view'),'ideas');
+ assert.deepEqual(readIdeaBoard(new URLSearchParams(p.toString())),board);
+ assert.deepEqual(readIdeaBoard(new URLSearchParams('trip=portugal&view=ideas'),board),board);
+ const explicit=readIdeaBoard(new URLSearchParams('view=ideas&show=both&type=hike&q=river&map=0'),board);
+ assert.deepEqual(explicit,{filter:'hike',favourite:'both',search:'river',mapView:false});
+});
+test('clearing Ideas filters removes stale URL state without changing the trip',()=>{
+ const p=new URLSearchParams('trip=portugal&view=ideas&show=must&type=food&q=lunch&map=1');
+ const clear={filter:'all',favourite:'all',search:'',mapView:false};writeIdeaBoard(p,clear);
+ assert.equal(p.toString(),'trip=portugal&view=ideas');assert.deepEqual(readIdeaBoard(p),clear);
+ assert.deepEqual(readIdeaBoard(new URLSearchParams('type=invalid&show=invalid')),clear);
+});
 
 test('research links reopen the task that produced them',()=>{
  const base={id:'job',trip_id:'trip',kind:'research',selected_ids:[]} as Pick<Job,'id'|'trip_id'|'kind'|'selected_ids'|'planning'|'dining'>;
