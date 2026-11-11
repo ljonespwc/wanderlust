@@ -47,6 +47,54 @@ test('suggestion acceptance is idempotent and creates no reactions or booking',(
 test('dismiss and undo leave saved ideas alone',()=>{
  const t=trip(),c=candidate(t);mutate(tina,{action:'candidateStatus',data:{id:c.candidateId,status:'dismissed'}});assert.throws(()=>mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId}}),/Undo/);mutate(lance,{action:'candidateStatus',data:{id:c.candidateId,status:'pending'}});assert.equal(appState(lance,t).ideas.length,0);assert.equal(appState(lance,t).candidates[0].status,'pending');
 });
+test('favouriting a suggestion saves one idea and only the signed-in person’s reaction',()=>{
+ const t=trip(),c=candidate(t),other=candidate(t);
+ const saved=mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{response:'love'}}});
+ mutate(tina,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{must_do:true}}});
+ mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{must_do:true}}});
+ mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{response:null}}});
+ const state=appState(lance,t);assert.equal(state.ideas.length,1);assert.equal(state.dayItems.length,0);
+ assert.equal(state.ideas[0].id,saved.ideaId);assert.equal(state.ideas[0].reactions.length,2);
+ const mine=state.ideas[0].reactions.find(r=>r.user_id===lance.id)!;assert.equal(mine.response,null);assert.equal(mine.must_do,1);
+ const theirs=state.ideas[0].reactions.find(r=>r.user_id===tina.id)!;assert.equal(theirs.response,null);assert.equal(theirs.must_do,1);
+ assert.equal(state.candidates.find(v=>v.id===other.candidateId)?.status,'pending');
+ mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{must_do:false}}});
+ assert.equal(appState(lance,t).ideas.length,1);
+});
+test('adding one Scout suggestion to an existing day saves its time without inventing favourites',()=>{
+ const t=trip(),c=candidate(t),other=candidate(t),day=String(mutate(lance,{action:'addDay',data:{trip_id:t,title:'Tuesday'}}).dayId);
+ const result=mutate(tina,{action:'acceptCandidate',data:{id:c.candidateId,day_id:day,timing:'Lunch'}});
+ mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,day_id:day}});
+ const state=appState(lance,t);assert.equal(result.dayId,day);assert.equal(state.ideas.length,1);assert.equal(state.dayItems.length,1);assert.equal(state.dayItems[0].timing,'Lunch');assert.equal(state.ideas[0].reactions.length,0);
+ assert.equal(state.candidates.find(v=>v.id===other.candidateId)?.status,'pending');
+});
+test('a suggestion can create a day atomically and cannot duplicate it on retry',()=>{
+ const t=trip(),c=candidate(t);const data={id:c.candidateId,new_day:{title:'A gentle Tuesday',date:'2027-01-05'},timing:'Morning'};
+ const saved=mutate(lance,{action:'acceptCandidate',data});
+ assert.throws(()=>mutate(lance,{action:'acceptCandidate',data}),/already has a day/);
+ const state=appState(lance,t);assert.equal(state.ideas.length,1);assert.equal(state.days.length,1);assert.equal(state.days[0].id,saved.dayId);assert.equal(state.days[0].date,'2027-01-05');assert.equal(state.dayItems.length,1);assert.equal(state.dayItems[0].idea_id,saved.ideaId);assert.equal(state.dayItems[0].timing,'Morning');
+});
+test('a failed plan write rolls back the new idea, day, acceptance and activity',()=>{
+ const t=trip(),c=candidate(t),activity=db().prepare('SELECT count(*) n FROM activity').get();
+ db().exec("CREATE TEMP TRIGGER fail_scout_schedule BEFORE INSERT ON day_items BEGIN SELECT RAISE(ABORT,'test schedule failure'); END");
+ try{assert.throws(()=>mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,new_day:{title:'Must not remain'}}}),/test schedule failure/);}finally{db().exec('DROP TRIGGER fail_scout_schedule');}
+ const state=appState(lance,t);assert.equal(state.ideas.length,0);assert.equal(state.days.length,0);assert.equal(state.candidates[0].status,'pending');assert.deepEqual(db().prepare('SELECT count(*) n FROM activity').get(),activity);
+});
+test('a failed favourite write does not save a partial idea',()=>{
+ const t=trip(),c=candidate(t);
+ db().exec("CREATE TEMP TRIGGER fail_scout_reaction BEFORE INSERT ON reactions BEGIN SELECT RAISE(ABORT,'test reaction failure'); END");
+ try{assert.throws(()=>mutate(tina,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{response:'love'}}}),/test reaction failure/);}finally{db().exec('DROP TRIGGER fail_scout_reaction');}
+ const state=appState(lance,t);assert.equal(state.ideas.length,0);assert.equal(state.candidates[0].status,'pending');
+});
+test('direct Scout planning rejects foreign days and preserves existing booked ideas',()=>{
+ const t=trip(),c=candidate(t),foreign=String(mutate(lance,{action:'addDay',data:{trip_id:trip(),title:'Other trip'}}).dayId);
+ assert.throws(()=>mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,day_id:foreign}}),/this trip/);assert.equal(appState(lance,t).ideas.length,0);
+ const i=idea(t,'Already booked'),reference=candidate(t,'research',null,i);db().prepare('UPDATE ideas SET booked=1 WHERE id=?').run(i);
+ assert.throws(()=>mutate(lance,{action:'acceptCandidate',data:{id:reference.candidateId,new_day:{title:'Do not create'}}}),/booked idea/);
+ let state=appState(lance,t);assert.equal(state.ideas.length,1);assert.equal(state.days.length,0);assert.equal(state.candidates.find(v=>v.id===reference.candidateId)?.status,'pending');
+ mutate(tina,{action:'acceptCandidate',data:{id:reference.candidateId,reaction:{response:'love'}}});
+ state=appState(lance,t);assert.equal(state.ideas.length,1);assert.equal(state.ideas[0].id,i);assert.equal(state.ideas[0].booked,1);assert.equal(state.ideas[0].origin,'human');assert.equal(state.ideas[0].reactions[0].user_id,tina.id);
+});
 test('extraction preserves authorship and rejects a changed original',()=>{
  const t=trip(),i=idea(t),c=candidate(t,'extract',i);
  mutate(tina,{action:'acceptCandidate',data:{id:c.candidateId,target_revision:1,details:{nights:'3'}}});

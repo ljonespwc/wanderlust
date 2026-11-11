@@ -1,10 +1,11 @@
 'use client';
-import {useState} from 'react';
-import {ArrowRight,Check,Plus,RotateCcw,Sparkles,X} from 'lucide-react';
+import {useEffect,useRef,useState} from 'react';
+import {Check,Plus,RotateCcw,Sparkles,X} from 'lucide-react';
 import {ActionForm,field,SourceLinks,type Act} from './shared';
 import {ScoutWait,useChangePulse} from './Delight';
 import {useFormDraft} from './Workspace';
 import {RestaurantCard} from './Dining';
+import {SuggestionActions} from './SuggestionActions';
 import type {AppState,Candidate,Job,Details,Idea} from '@/lib/types';
 export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine}:{job:Job;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onInspect:(id:string)=>void;onRefine:(brief?:string,kind?:string)=>void}){
  const candidates=state.candidates.filter(c=>c.job_id===job.id),pending=['queued','researching'].includes(job.status);
@@ -16,7 +17,7 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine}:{job:
    {job.kind==='extract'?<h3 className="inline-scout-title"><Sparkles size={22}/>Here’s what Scout found</h3>:null}
    {job.summary?<p className="job-summary">{job.summary}</p>:null}
    {!candidates.length?<p>Scout didn’t find enough to suggest. Your saved ideas haven’t changed.</p>:null}
-   <div className={job.dining?'restaurant-results':'suggestions'}>{candidates.filter(c=>c.status!=='dismissed').map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
+   <div className={job.dining?'restaurant-results':'suggestions'}>{candidates.filter(c=>c.status!=='dismissed').map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
    {job.kind==='day'&&!job.planning?<ApplyDay job={job} state={state} act={act}/>:null}
    {job.sources.length?<details className="job-sources"><summary>Research sources</summary><SourceLinks sources={job.sources}/></details>:null}
    {candidates.some(c=>c.status==='dismissed')?<details className="dismissed"><summary>Set aside</summary>{candidates.filter(c=>c.status==='dismissed').map(c=><div key={c.id}><span>{c.title}</span><button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'pending'}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button></div>)}</details>:null}
@@ -36,15 +37,17 @@ function DetailReview({candidate:c,target,act,onDone,draftKey}:{candidate:Candid
   {fields.map(([key,value])=><div className="detail-proposal" key={key}><label className="check-label"><input type="checkbox" checked={selected.includes(key)} onChange={e=>setSelected(e.target.checked?[...selected,key]:selected.filter(k=>k!==key))}/>{label(key)}</label>{target.details[key]!==undefined?<p>Now: {String(target.details[key])}</p>:null}<label><span className="sr-only">Suggested {label(key)}</span><input name={`detail.${key}`} defaultValue={String(value??'')} disabled={!selected.includes(key)}/></label></div>)}
  </ActionForm>;
 }
-function Suggestion({candidate:c,state,act,onOpen,onRefine,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onRefine:()=>void;onMore:()=>void}){
+function Suggestion({candidate:c,state,act,onOpen,onDay,onRefine,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onRefine:()=>void;onMore:()=>void}){
  const target=state.ideas.find(i=>i.id===c.target_idea_id),[review,setReview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const article=useRef<HTMLElement>(null),wasReview=useRef(false);
+ useEffect(()=>{if(review)article.current?.querySelector<HTMLElement>('form input:not([disabled])')?.focus();else if(wasReview.current)article.current?.querySelector<HTMLElement>('.suggestion-menu>summary,.suggestion-actions>button')?.focus();wasReview.current=review;},[review]);
  const justSaved=useChangePulse(c.status==='accepted');
  async function save(data:Record<string,unknown>={}){setBusy(true);setError('');try{const r=await act('acceptCandidate',{id:c.id,...data});void act('preview',{idea_id:r.ideaId}).catch(()=>{});setReview(false);}catch(e){setError((e as Error).message);throw e;}finally{setBusy(false);}}
- return <article className="suggestion"><h3>{target?'Details to consider':c.title}</h3>{!target&&c.location?<p className="location">{c.location}</p>:null}<p>{c.reason}</p>{c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}
+ return <article ref={article} className="suggestion"><h3>{target?'Details to consider':c.title}</h3>{!target&&c.location?<p className="location">{c.location}</p>:null}<p>{c.reason}</p>{c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}
   <details><summary>Details & sources</summary><SourceLinks sources={c.sources}/>{Object.entries(c.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><div className="fact" key={k}><span>{label(k)}</span><strong>{String(v)}</strong></div>)}</details>
   {review&&c.status!=='accepted'?(target?<DetailReview draftKey={`${state.user.id}:detail-review:${c.id}`} candidate={c} target={target} act={act} onDone={()=>setReview(false)}/>:<ActionForm draftKey={`${state.user.id}:candidate-edit:${c.id}`} label="Save idea" onSubmit={async f=>{const details={...c.details};for(const [key,value] of f.entries())if(key.startsWith('detail.'))details[key.slice(7)]=typeof c.details[key.slice(7)]==='number'?Number(value):String(value);await save({title:field(f,'title'),location:field(f,'location'),note:field(f,'note'),details});}}><label>Title<input name="title" defaultValue={c.title} required maxLength={160}/></label><label>Location<input name="location" defaultValue={c.location} maxLength={200}/></label><label>Why it appeals<textarea name="note" defaultValue={c.reason} maxLength={8000} rows={3}/></label>{Object.entries(c.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><label key={k}>{label(k)}<input name={`detail.${k}`} defaultValue={String(v??'')}/></label>)}</ActionForm>):null}
   {error?<p className="form-error" role="alert">{error}</p>:null}
-  <div className="suggestion-actions">{c.status==='accepted'?<span className={`accepted${justSaved?' just-saved':''}`}><Check size={18}/>{target?'Details saved':'Saved'}</span>:<>{!review?<button className="secondary" disabled={busy} onClick={()=>target?setReview(true):void save().catch(()=>{})}><Plus size={18}/>{target?(review?'Close review':'Review details'):busy?'Saving…':'Save idea'}</button>:null}<button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'dismissed'}).catch(()=>{})}>Not this one</button>{review||!target?<button className="text-button" onClick={()=>setReview(!review)}>{review?(target?'Close review':'Close edit'):'Edit first'}</button>:null}</>}{c.status==='accepted'&&!target&&c.idea_id?<button className="text-button" onClick={()=>onOpen(c.idea_id!)}>Open idea<ArrowRight size={17}/></button>:null}{!target?<button className="text-button" onClick={onRefine}>Refine</button>:null}{!target?<button className="text-button" onClick={onMore}>More like this</button>:null}</div>
+  {target?<div className="suggestion-actions">{c.status==='accepted'?<span className={`accepted${justSaved?' just-saved':''}`}><Check size={18}/>Details saved</span>:<>{!review?<button className="secondary" disabled={busy} onClick={()=>setReview(true)}><Plus size={18}/>Review details</button>:<button className="text-button" onClick={()=>setReview(false)}>Close review</button>}<button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'dismissed'}).catch(()=>{})}>Not this one</button></>}</div>:review&&c.status!=='accepted'?<button className="text-button" disabled={busy} onClick={()=>setReview(false)}>Cancel edit</button>:<SuggestionActions candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onEdit={()=>setReview(true)} onRefine={onRefine} onMore={onMore}/>}
  </article>;
 }
 

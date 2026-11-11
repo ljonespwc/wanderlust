@@ -232,6 +232,23 @@ blockquote{font-size:24px;line-height:1.5;margin:24px 0;white-space:pre-line;let
 .suggestion h3{font-size:27px;margin:17px 0 12px}
 .suggestion>p:not(.location){margin-top:17px}
 .suggestion-actions{display:flex;flex-wrap:wrap;gap:16px;margin-top:23px;align-items:center}
+.suggestion-controls{margin-top:24px;width:100%}
+.suggestion-primary-actions,.suggestion-secondary-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
+.suggestion-primary-actions>.primary{padding:13px 18px}
+.suggestion-primary-actions>.text-button{white-space:normal;text-align:left}
+.suggestion-primary-actions svg{flex-shrink:0}
+.suggestion-secondary-actions{margin-top:10px;gap:10px 22px}
+.suggestion-secondary-actions>.text-button{min-height:44px;font-size:16px;font-weight:500;color:var(--muted)}
+.suggestion-secondary-actions>.suggestion-love[aria-pressed=true]{color:#d92170}
+.suggestion-secondary-actions>.suggestion-must[aria-pressed=true]{color:#a56300}
+.suggestion-saved,.suggestion-planned{color:var(--teal)}
+.suggestion-menu{position:relative;margin:0 0 0 auto}
+.suggestion-menu>summary{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;list-style:none;border-radius:10px}
+.suggestion-menu>summary::-webkit-details-marker{display:none}
+.suggestion-menu[open]>summary{margin-bottom:0;background:#fff;color:var(--ink)}
+.suggestion-menu-items{position:absolute;right:0;top:calc(100% + 5px);z-index:8;display:grid;min-width:210px;padding:7px;background:white;border-radius:14px;box-shadow:0 10px 38px #22244b24}
+.suggestion-menu-items>button{border:0;background:none;text-align:left;padding:12px 14px;font-size:16px;line-height:1.4;border-radius:8px;color:var(--ink)}
+.suggestion-menu-items>button:hover,.suggestion-menu-items>button:focus-visible{background:#f3f1ff}
 .accepted{display:flex;align-items:center;gap:7px;font-size:16px;color:var(--teal)}
 .dismissed>div{display:flex;justify-content:space-between;gap:20px;padding:10px 0}
 .refine{margin-top:20px}
@@ -351,9 +368,9 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 
 @media(max-width:600px){.dialog .form-actions{flex-direction:column;align-items:stretch}.dialog .form-actions>.primary,.dialog .form-actions>.secondary{width:100%;justify-content:center}}.dining-locate{margin:-3px 0 23px;color:var(--blue)}
 .restaurant-results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:25px;margin-top:28px;align-items:start}
-.restaurant-card{min-width:0;background:#fff;box-shadow:0 6px 32px #17203e0b;border-radius:20px;overflow:hidden}
+.restaurant-card{min-width:0;background:#fff;box-shadow:0 6px 32px #17203e0b;border-radius:20px}
 .restaurant-content{padding:28px}.restaurant-content h3{font-size:27px;line-height:1.25;overflow-wrap:anywhere}
-.restaurant-reason{font-size:18px;line-height:1.6;margin:20px 0 25px}.restaurant-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px}.restaurant-actions .primary{padding:13px 18px}
+.restaurant-reason{font-size:18px;line-height:1.6;margin:20px 0 25px}
 .restaurant-sources>summary,.saved-restaurant summary{cursor:pointer;color:var(--muted)}.restaurant-sources{margin:24px 0}.restaurant-sources .source-links{margin:18px 0}
 .restaurant-detail-photo{margin:0 0 22px}.restaurant-detail-photo>img{display:block;width:100%;aspect-ratio:1.5;object-fit:cover;border-radius:12px}
 .place-facts{display:flex;flex-wrap:wrap;gap:9px 20px;margin-top:16px;font-size:17px;align-items:center}.place-facts a{text-decoration:none;color:var(--muted)}.place-facts strong{color:var(--ink);font-size:18px}.place-photo-credit{padding:10px 0 0;font-size:14px;color:var(--muted);line-height:1.6}
@@ -395,8 +412,6 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 .draft-save-recovery{display:flex;gap:20px;flex-wrap:wrap;margin-top:14px}
 .detail-photo-credit{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;color:var(--muted);line-height:1.6;padding-top:10px;overflow-wrap:anywhere}
 .detail-photo-credit a{color:var(--muted);text-underline-offset:3px}
-.restaurant-actions>.primary{max-width:100%;white-space:normal;text-align:left}
-.restaurant-actions>.primary svg{flex-shrink:0}
 .map-ideas>h3{font-size:23px;margin-bottom:4px}
 .pin-matches{display:grid;gap:12px;margin-top:30px}
 .pin-matches h3{font-size:23px;margin-bottom:4px}

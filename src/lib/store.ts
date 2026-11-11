@@ -165,11 +165,15 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       const p=parse(z.object({id,status:z.enum(['pending','dismissed'])}),v);db().prepare("UPDATE ai_candidates SET status=? WHERE id=? AND status!='accepted'").run(p.status,p.id);return {};
     }
     case 'acceptCandidate':{
-      const p=parse(z.object({id,title:text(160).min(1).optional(),location:text(200).optional(),note:text(8000).optional(),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).optional(),target_revision:z.number().int().optional(),day_id:id.optional()}),v);
+      const p=parse(z.object({id,title:text(160).min(1).optional(),location:text(200).optional(),note:text(8000).optional(),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).optional(),target_revision:z.number().int().optional(),day_id:id.optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional(),timing:text(120).optional(),reaction:z.object({response:z.literal('love').nullable().optional(),must_do:z.boolean().optional()}).refine(r=>r.response!==undefined||r.must_do!==undefined,'Choose a reaction.').optional()}),v);
+      if(p.day_id&&p.new_day)throw new HttpError('Choose an existing day or create one.');
+      if(p.timing!==undefined&&!p.day_id&&!p.new_day)throw new HttpError('Choose a day for this time.');
       if(p.day_id){const candidate=row<Candidate>('SELECT * FROM ai_candidates WHERE id=?',p.id),day=row<Day>('SELECT * FROM trip_days WHERE id=?',p.day_id);if(!candidate||!day||day.trip_id!==candidate.trip_id)throw new HttpError('Choose a day from this trip.');}
       const result=acceptCandidate(user,p.id,p);
-      if(p.day_id){const ideaId=String(result.ideaId),prior=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',ideaId);if(prior&&prior.day_id!==p.day_id)throw new HttpError('This idea already has a day. Open it to move it.',409);if(!prior){if(getIdea(ideaId).booked)throw new HttpError('Open this booked idea to review its day.');mutateCore(user,{action:'schedule',data:{idea_id:ideaId,day_id:p.day_id,expected:null}});}}
-      return {...result,...(p.day_id?{dayId:p.day_id}:{})};
+      const ideaId=String(result.ideaId);let dayId=p.day_id;
+      if(p.day_id||p.new_day){const prior=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',ideaId);if(prior&&(p.new_day||prior.day_id!==p.day_id))throw new HttpError('This idea already has a day. Open it to move it.',409);if(!prior){if(getIdea(ideaId).booked)throw new HttpError('Open this booked idea to review its day.');const scheduled=mutateCore(user,{action:'schedule',data:{idea_id:ideaId,day_id:p.day_id||null,new_day:p.new_day,timing:p.timing,expected:null}});dayId=String(scheduled.dayId);}}
+      if(p.reaction){const prior=row<Reaction>('SELECT * FROM reactions WHERE idea_id=? AND user_id=?',ideaId,user.id);mutateCore(user,{action:'reaction',data:{idea_id:ideaId,response:p.reaction.response===undefined?prior?.response||null:p.reaction.response,must_do:p.reaction.must_do??Boolean(prior?.must_do)}});}
+      return {...result,...(dayId?{dayId}:{})};
     }
     case 'saveDayDraft':{
       const p=parse(z.object({job_id:id,version:z.number().int(),draft:dayDraftSchema}),v),job=planningJob(p.job_id);
