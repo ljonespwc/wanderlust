@@ -166,7 +166,9 @@ summary{cursor:pointer;font-size:17px;color:var(--muted);padding:5px 0}
 details[open]>summary{margin-bottom:15px;color:var(--ink)}
 .trip-extras{margin-top:24px}
 .detail-gallery{display:flex;gap:12px;overflow-x:auto}
+.detail-gallery>figure{flex:0 0 100%;min-width:0;margin:0}
 .detail-gallery img{width:100%;max-height:430px;object-fit:cover;flex-shrink:0;border-radius:16px}
+.detail-gallery>figure img{display:block}
 .detail-empty{width:100%;height:230px;border-radius:16px}
 .detail-topline{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:23px 0 18px}
 .location{color:var(--muted);display:flex;gap:7px;align-items:center;font-size:17px}
@@ -389,7 +391,8 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 .schedule-new-day{padding:3px 22px 22px;background:#f0f5ff;border-radius:16px;margin:20px 0}
 .draft-save-state{font-size:16px;color:var(--muted);margin:13px 0 0}
 .draft-save-recovery{display:flex;gap:20px;flex-wrap:wrap;margin-top:14px}
-.detail-photo-credit{font-size:15px;color:var(--muted);line-height:1.6;margin:15px 0 0}
+.detail-photo-credit{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;color:var(--muted);line-height:1.6;padding-top:10px;overflow-wrap:anywhere}
+.detail-photo-credit a{color:var(--muted);text-underline-offset:3px}
 .restaurant-actions>.primary{max-width:100%;white-space:normal;text-align:left}
 .restaurant-actions>.primary svg{flex-shrink:0}
 .map-ideas>h3{font-size:23px;margin-bottom:4px}

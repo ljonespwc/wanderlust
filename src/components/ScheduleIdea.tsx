@@ -11,7 +11,7 @@ export function ScheduleForm({state,act,ideas,ideaId,dayId,onSaved}:Props){
  const [day,setDay]=useState(initial?.day_id||dayId||(state.days.length?'':'new'));
  const [timing,setTiming]=useState(initial?.timing||'');
  const idea=ideas.find(i=>i.id===selected)!;
- return <ActionForm label={day==='new'?'Create day & add idea':day?'Save to day':'Keep in Ideas'} onSubmit={async f=>{
+ return <ActionForm label={day?(snapshots.has(selected)?'Save changes':'Add to the plan'):'Keep in Ideas'} onSubmit={async f=>{
   const result=await act('schedule',{idea_id:selected,day_id:day==='new'?null:day||null,timing,expected:snapshots.get(selected)||null,...(day==='new'?{new_day:{title:field(f,'title'),date:field(f,'date')||null}}:{})});
   onSaved(typeof result.dayId==='string'?result.dayId:null);
  }}>
