@@ -246,6 +246,7 @@ blockquote{font-size:24px;line-height:1.5;margin:24px 0;white-space:pre-line;let
 .suggestion-menu-items{position:absolute;right:0;top:calc(100% + 5px);z-index:8;display:grid;min-width:210px;padding:7px;background:white;border-radius:14px;box-shadow:0 10px 38px #22244b24}
 .suggestion-menu-items>button{border:0;background:none;text-align:left;padding:12px 14px;font-size:16px;line-height:1.4;border-radius:8px;color:var(--ink)}
 .suggestion-menu-items>button:hover,.suggestion-menu-items>button:focus-visible{background:#f3f1ff}
+@media(max-width:600px){.suggestion-secondary-actions{column-gap:10px}.suggestion-secondary-actions>.text-button{gap:6px}}
 .accepted{display:flex;align-items:center;gap:7px;font-size:16px;color:var(--teal)}
 .dismissed>div{display:flex;justify-content:space-between;gap:20px;padding:10px 0}
 .refine{margin-top:20px}

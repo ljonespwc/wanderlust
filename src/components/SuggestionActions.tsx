@@ -26,12 +26,12 @@ export function SuggestionActions({candidate:c,state,act,onOpen,onDay,onEdit,onR
   <div className="suggestion-secondary-actions">
    <button className={`text-button suggestion-love${lovePulse?' reaction-moment':''}`} disabled={busy} aria-pressed={loved} aria-label={loved?'Remove my Love':'Love this idea'} onClick={()=>void save({reaction:{response:loved?null:'love'}})}><Heart size={20} fill={loved?'currentColor':'none'}/>{loved?'Loved':'Love'}</button>
    <button className={`text-button suggestion-must${starPulse?' star-moment':''}`} disabled={busy} aria-pressed={must} aria-label={must?'Remove my must-do':'Mark my must-do'} onClick={()=>void save({reaction:{must_do:!must}})}><Star size={20} fill={must?'currentColor':'none'}/>Must-do</button>
+   {c.status!=='accepted'?<button className="text-button suggestion-pass" disabled={busy} onClick={()=>void dismiss()}>Pass</button>:null}
    <details ref={menu} className="suggestion-menu" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();choose(()=>{});}}}><summary aria-label={`More options for ${c.title}`} title="More options"><MoreHorizontal size={23}/></summary><div className="suggestion-menu-items">
     {onEdit&&!idea?<button disabled={busy} onClick={()=>choose(onEdit)}>Edit first</button>:null}
     {idea?<button disabled={busy} onClick={()=>choose(()=>onOpen(idea.id))}>Open idea</button>:null}
     <button disabled={busy} onClick={()=>choose(onRefine)}>Ask Scout to refine</button>
     {onMore?<button disabled={busy} onClick={()=>choose(onMore)}>More like this</button>:null}
-    {c.status!=='accepted'?<button disabled={busy} onClick={()=>choose(()=>void dismiss())}>Not this one</button>:null}
    </div></details>
   </div>
   {error?<p className="form-error" role="alert">{error}</p>:null}
