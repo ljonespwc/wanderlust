@@ -1,5 +1,7 @@
 'use client';
 import { useState } from 'react';
+import {FlightVisual} from './Flights';
+import {stayDates,stayingOn} from '@/lib/bookings';
 import {isPassed} from '@/lib/companion-types';
 import { Plus, ChevronUp, ChevronDown, Printer, CalendarDays, ArrowUpRight, Check, Pencil, Sparkles, ArrowRight, X, RotateCcw, Utensils, Map, List, MapPin } from 'lucide-react';
 import { ActionForm, Dialog, field, type Act } from './shared';
@@ -20,13 +22,15 @@ export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay}:
 
  const [edit,setEdit]=useState<{day:Day;revision:number}|null>(null),[stop,setStop]=useState<{id:string;item?:DayItem;day_id?:string}|null>(null);
  const activeIdeas=state.ideas.filter(i=>!isPassed(i));
- const unscheduled=activeIdeas.filter(idea=>!state.dayItems.some(item=>item.idea_id===idea.id));
+ const stays=activeIdeas.filter(i=>i.category==='stay'&&i.booked);
+ const unscheduled=activeIdeas.filter(idea=>!stays.includes(idea)&&!state.dayItems.some(item=>item.idea_id===idea.id));
  const drafts=state.jobs.filter(j=>j.planning&&!j.planning.applied_day_id);
  const pending=drafts.filter(j=>!j.planning!.dismissed);
  const activeIdea=stop&&activeIdeas.find(i=>i.id===stop.id);
 
  return <section className="plan">
   {!focusDay?<div className="section-heading"><h2>The plan. So far.</h2>{state.mapsReady?<div className="map-view-switch no-print" aria-label="Plan view"><button aria-pressed={!mapView} onClick={()=>setMapView(false)}><List size={19}/>List</button><button aria-pressed={mapView} onClick={()=>setMapView(true)}><Map size={19}/>Map</button></div>:null}<button className="secondary no-print" onClick={()=>window.print()}><Printer size={19}/>Print trip</button></div>:null}
+  {!focusDay&&stays.length?<section className="plan-stays" aria-label="Where we’re staying"><h3>Where we’re staying</h3><div>{stays.map(idea=><button className="plan-stay" key={idea.id} onClick={()=>onOpen(idea.id)}>{idea.media[0]?<img src={`/api/media/${idea.media[0].id}`} alt=""/>:<span className="stay-picture"><MapPin size={27}/></span>}<span className="stay-copy"><strong>{idea.title}</strong><span>{stayDates(idea)}</span>{idea.location?<span>{idea.location}</span>:null}</span><ArrowUpRight size={20}/></button>)}</div></section>:null}
   {mapView&&state.mapsReady?<TripMap state={state} ideas={activeIdeas} act={act} onOpen={onOpen} onDining={onDining} planning/>:null}<div className={`${mapView?'print-plan ':''}plan-layout compact-plan${focusDay&&!unscheduled.length?' single-day':''}`}>
    <MotionList className="days">
     {!focusDay&&!state.days.length&&!pending.length?<div className="first-day"><CalendarDays size={40}/><h3>Where should our first day take us?</h3><button className="primary" onClick={()=>onPlanDay()}>Plan our first day<ArrowRight size={19}/></button></div>:null}
@@ -43,6 +47,7 @@ export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay}:
       </button></h3>:<><span className="day-date"><CalendarDays size={17}/>{date}</span><button className="text-button no-print" onClick={()=>setEdit({day,revision:state.trip!.revision})}><Pencil size={16}/>Edit day</button></>}</header>
       <div className="day-content" id={`day-content-${day.id}`} hidden={!expanded}>
        {!focusDay?<div className="compact-day-tools no-print"><button className="text-button" onClick={()=>setEdit({day,revision:state.trip!.revision})}><Pencil size={16}/>Edit day</button><button className="text-button" onClick={()=>onDay(day.id)}>Open day<ArrowUpRight size={17}/></button></div>:null}
+       {activeIdeas.filter(i=>stayingOn(i,day.date)).map(i=><button key={i.id} className="day-stay-note text-button" onClick={()=>onOpen(i.id)}><MapPin size={16}/>Staying at {i.title}</button>)}
        <MotionList className="day-stops">{items.map((item,index)=>{
         const idea=state.ideas.find(idea=>idea.id===item.idea_id);if(!idea)return null;
         return <PlanIdea key={item.id} draftKey={`${viewKey}:idea:${idea.id}`} idea={idea} placesReady={Boolean(state.placesReady)} active={expanded} item={item} onOpen={()=>onOpen(idea.id)} onSchedule={()=>setStop({id:idea.id,item})} canUp={index>0} canDown={index<items.length-1} onMove={direction=>act('schedule',{idea_id:idea.id,day_id:day.id,direction,expected:{day_id:item.day_id,timing:item.timing}})}/>;
@@ -67,8 +72,9 @@ function PlanIdea({idea,draftKey,placesReady,active,item,onOpen,onSchedule,onMov
  async function move(direction:'up'|'down',button:HTMLButtonElement){if(!onMove)return;setBusy(true);setError('');try{await onMove(direction);retainMoveFocus(button);}catch(e){setError(e instanceof Error?e.message:'Could not move this idea.');}finally{setBusy(false);}}
  return <article data-motion-key={idea.id} className={`plan-stop compact-stop category-${idea.category}${idea.booked?' booked':''}`}>
   <button className="plan-stop-toggle" aria-expanded={expanded} aria-controls={`stop-details-${idea.id}`} onClick={()=>setExpanded(v=>!v)}><Icon className="plan-category-icon" size={21} aria-label={label}/><span className="compact-stop-heading"><span className="compact-stop-title">{idea.title}</span>{item?.timing?<span className="plan-time">{item.timing}</span>:null}</span>{idea.booked?<span className="plan-booked"><Check size={15} aria-hidden="true"/>Booked</span>:null}<ChevronDown className="plan-chevron" size={19} aria-hidden="true"/></button>
+  {idea.category==='flight'&&idea.details._flight==='1'?<FlightVisual details={idea.details}/>:null}
   <div className="plan-stop-details no-print" id={`stop-details-${idea.id}`} hidden={!expanded}>
-   {expanded&&active?<><div className="plan-stop-description"><IdeaPhoto idea={idea} placesReady={placesReady} onOpen={onOpen}/><div className="stop-text">{idea.location?<p className="plan-stop-location"><MapPin size={17}/>{idea.location}</p>:null}{idea.note?<p className="plan-stop-note">{idea.note}</p>:null}<button className="text-button" onClick={onOpen}>All details<ArrowUpRight size={17}/></button></div></div>
+   {expanded&&active?<><div className="plan-stop-description">{idea.category!=='flight'?<IdeaPhoto idea={idea} placesReady={placesReady} onOpen={onOpen}/>:null}<div className="stop-text">{idea.location?<p className="plan-stop-location"><MapPin size={17}/>{idea.location}</p>:null}{idea.note?<p className="plan-stop-note">{idea.note}</p>:null}<button className="text-button" onClick={onOpen}>All details<ArrowUpRight size={17}/></button></div></div>
    <div className="plan-stop-actions"><button className="text-button" onClick={onSchedule}>{item?<Pencil size={16}/>:<Plus size={17}/>} {item?'Time & day':'Add to the plan'}</button>{onMove?<div className="reorder"><button disabled={!canUp||busy} className="icon-button" aria-label={`Move ${idea.title} up`} title="Move up" onClick={e=>void move('up',e.currentTarget)}><ChevronUp size={19}/></button><button disabled={!canDown||busy} className="icon-button" aria-label={`Move ${idea.title} down`} title="Move down" onClick={e=>void move('down',e.currentTarget)}><ChevronDown size={19}/></button></div>:null}</div>{error?<p role="alert" className="form-error">{error}</p>:null}</>:null}
   </div>
   <div className="plan-stop-print print-only">{idea.location?<p>{idea.location}</p>:null}{idea.url?<a className="print-source" href={idea.url}>View source</a>:null}</div>

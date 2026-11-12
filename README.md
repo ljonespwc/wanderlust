@@ -36,6 +36,22 @@ Never share or commit these files. Signup is intentionally closed.
 The existing live installation has its own configuration and process manager.
 Do not run provision, migrations, or a second server against its data as a test.
 
+## Links, bookings, and flights
+
+Pasted public links offer a title, description, and publisher photo preview before
+saving. Preview acceptance preserves handwritten notes; blocked sites still save
+as ordinary links. The same public-URL protections and signed photo choices used
+by Scout apply here. A preview never proves availability or booking status.
+
+People can mark an idea already booked and add check-in/check-out dates. Booked
+stays appear across their date range in Plan. Flight entry supports manual fields,
+confirmation text, or date-specific Scout lookup using the existing Gemini setup.
+Lookup can be unavailable for future dates; confirmation text is parsed without
+web search and its raw text is not stored on the server. Every result is reviewed
+before saving. Each leg becomes an idea, optionally scheduled on its local
+departure date. Editing a scheduled flight updates Plan with a concurrent-change
+check. No flight subscription or live flight-status monitoring is involved.
+
 ## Verify changes
 
 ```sh
