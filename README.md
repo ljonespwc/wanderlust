@@ -51,7 +51,10 @@ times require a matching validity range and operating weekday; unverified times
 stay blank while a sourced route can still be used. Conflicting routes are not
 silently selected. Confirmation text is parsed without web search and its raw
 text is not stored on the server. Every result is reviewed
-before saving. Each leg becomes an idea, optionally scheduled on its local
+before saving. Each flight has its own Scout lookup; accepting a result updates
+that flight while preserving the others. Add another flight opens a fresh lookup,
+and a pasted connection itinerary can fill multiple legs without replacing the
+rest of the draft. Each leg becomes an idea, optionally scheduled on its local
 departure date. Editing a scheduled flight updates Plan with a concurrent-change
 check. No flight subscription or live flight-status monitoring is involved.
 

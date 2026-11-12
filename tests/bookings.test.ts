@@ -8,7 +8,7 @@ import {hashPassword} from 'better-auth/crypto';
 import {db,closeDb,now} from '../src/lib/db';
 import {auth} from '../src/lib/auth';
 import {appState,mutate} from '../src/lib/store';
-import {emptyFlight,localClock,localDate,stayingOn,bookingError} from '../src/lib/bookings';
+import {emptyFlight,localClock,localDate,stayingOn,bookingError,replaceFlightLeg} from '../src/lib/bookings';
 import {checkedFlights,flightRequest} from '../src/lib/flight-search';
 import {linkMetadata} from '../src/lib/link-preview';
 import {POST as linkPreview} from '../src/app/api/link-preview/route';
@@ -25,6 +25,33 @@ db().prepare("INSERT INTO account(id,accountId,providerId,userId,password,create
 const act=(action:string,data:unknown)=>mutate(user,{action,data});
 const trip=()=>String(act('createTrip',{title:'Temporary flight test'}).tripId);
 const leg=()=>({...emptyFlight(),flightNumber:'AC 123',airline:'Air Canada',origin:'YVR',destination:'LHR',departure:'2027-04-02T20:00',arrival:'2027-04-03T13:00',departureZone:'America/Vancouver',arrivalZone:'Europe/London'});
+test('accepting return-flight research preserves the outbound details and saves both dates',()=>{
+ const outbound={...leg(),confirmation:'OUT123',baggage:'One checked bag'},draft=[outbound,emptyFlight()];
+ const returning={...leg(),flightNumber:'AC 124',origin:'LHR',destination:'YVR',departure:'2027-04-25T11:00',arrival:'2027-04-25T13:00'};
+ const flights=replaceFlightLeg(draft,1,[returning]);
+ assert.equal(flights[0],outbound);assert.deepEqual(draft,[outbound,emptyFlight()]);assert.deepEqual(flights[1],returning);
+ const t=trip();act('saveFlights',{trip_id:t,entry_id:randomUUID(),flights,booked:false,add_to_plan:true});
+ const state=appState(user,t);assert.equal(state.ideas.length,2);assert.equal(state.dayItems.length,2);
+ assert.deepEqual(state.days.map(d=>d.date),['2027-04-02','2027-04-25']);
+ assert.equal(state.ideas.find(i=>i.details.flightNumber==='AC 123')?.details.confirmation,'OUT123');
+ assert.equal(state.ideas.find(i=>i.details.flightNumber==='AC 123')?.details.baggage,'One checked bag');
+ assert.ok(state.ideas.every(i=>i.booked===0));
+});
+test('a connecting-flight confirmation replaces only the chosen draft slot',()=>{
+ const outbound=leg(),after={...leg(),flightNumber:'AC 456'},one={...leg(),flightNumber:'AC 124'},two={...leg(),flightNumber:'AC 125'};
+ const draft=[outbound,emptyFlight(),after],flights=replaceFlightLeg(draft,1,[one,two]);
+ assert.deepEqual(flights,[outbound,one,two,after]);assert.equal(flights[0],outbound);assert.equal(flights[3],after);
+ assert.equal(draft.length,3);assert.equal(draft[1].flightNumber,'');
+ flights[1].flightNumber='Edited by us';assert.equal(one.flightNumber,'AC 124');
+});
+test('flight draft replacement rejects stale targets and excess legs without truncating anything',()=>{
+ const draft=Array.from({length:8},leg),before=structuredClone(draft);
+ assert.throws(()=>replaceFlightLeg(draft,8,[leg()]),/Choose a flight/);
+ assert.throws(()=>replaceFlightLeg(draft,-1,[leg()]),/Choose a flight/);
+ assert.throws(()=>replaceFlightLeg(draft,0,[]),/no flight details/);
+ assert.throws(()=>replaceFlightLeg(draft,7,[leg(),leg()]),/eight flights/);
+ assert.equal(replaceFlightLeg(draft,7,[leg()]).length,8);assert.deepEqual(draft,before);
+});
 test('a new human idea can be marked booked, with exact stay dates and price',()=>{
  const t=trip();act('createIdea',{trip_id:t,title:'Our condo',category:'stay',url:'https://www.airbnb.com/rooms/123',booked:true,details:{checkInDate:'2027-01-04',checkOutDate:'2027-01-15',price:'1234.56',currency:'CAD'}});
  const i=appState(user,t).ideas[0];assert.equal(i.booked,1);assert.equal(i.details.amount_minor,123456);assert.equal(i.url,'https://www.airbnb.com/rooms/123');

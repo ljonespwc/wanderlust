@@ -4,7 +4,7 @@ import {ArrowRight,Check,Plane,Plus,Sparkles,X} from 'lucide-react';
 import {ActionForm,type Act} from './shared';
 import {ScoutWait} from './Delight';
 import {useFormDraft,clearDraft} from './Workspace';
-import {emptyFlight,flightDetails,localClock,localDate,validLocalTime,type FlightLeg} from '@/lib/bookings';
+import {emptyFlight,flightDetails,localClock,localDate,validLocalTime,replaceFlightLeg,type FlightLeg} from '@/lib/bookings';
 import type {FlightResult} from '@/lib/flight-search';
 import type {Details} from '@/lib/types';
 
@@ -32,36 +32,48 @@ export function FlightForm({tripId,userId,aiReady,act,onSaved}:{tripId:string;us
  const key=`${userId}:flights:${tripId}`;
  const [draft,setDraft]=useFormDraft<Draft>(key,{entryId:'',flights:[emptyFlight()],booked:false,plan:true,sources:[]});
  const [mode,setMode]=useState<'lookup'|'confirmation'>('lookup'),[number,setNumber]=useState(''),[date,setDate]=useState(''),[text,setText]=useState('');
- const [importOpen,setImportOpen]=useState(true);
+ const [scoutIndex,setScoutIndex]=useState<number|null>(()=>aiReady&&draft.flights.length===1&&!Object.values(draft.flights[0]).some(Boolean)?0:null);
  const [busy,setBusy]=useState(false),[result,setResult]=useState<FlightResult|null>(null),[error,setError]=useState('');
- const abort=useRef<AbortController|null>(null);
+ const abort=useRef<AbortController|null>(null),lookupInput=useRef<HTMLInputElement>(null);
  useEffect(()=>()=>abort.current?.abort(),[]);
- function resetResult(){abort.current?.abort();setResult(null);setError('');}
+ useEffect(()=>{if(scoutIndex!==null)lookupInput.current?.focus();},[scoutIndex]);
+ function resetResult(){abort.current?.abort();abort.current=null;setBusy(false);setResult(null);setError('');}
+ function closeScout(){resetResult();setScoutIndex(null);setText('');}
+ function openScout(index:number,flight:FlightLeg){resetResult();setMode('lookup');setNumber(flight.flightNumber);setDate(flight.departure.slice(0,10));setText('');setScoutIndex(index);}
+ const canSearch=aiReady&&!busy&&(mode==='lookup'?Boolean(number.trim()&&date):text.trim().length>=20);
  async function search(){
+  if(scoutIndex===null||!canSearch)return;
   const controller=new AbortController();abort.current=controller;setBusy(true);setResult(null);setError('');
   try{
    const r=await fetch('/api/flights',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mode==='lookup'?{mode,flightNumber:number,date}:{mode,text}),signal:controller.signal});
    const data=await r.json();if(!r.ok)throw new Error(data.error||'Scout couldn’t read those flight details.');if(!controller.signal.aborted)setResult(data);
   }catch(e){if(!controller.signal.aborted)setError((e as Error).message);}finally{if(abort.current===controller){abort.current=null;setBusy(false);}}
  }
- return <div className="flight-entry">{importOpen?<section className="flight-import" aria-label="Scout’s flight help">
-  <div className="flight-import-tabs" role="group" aria-label="Find flight details"><button type="button" aria-pressed={mode==='lookup'} onClick={()=>{resetResult();setMode('lookup');}}>Flight number</button><button type="button" aria-pressed={mode==='confirmation'} onClick={()=>{resetResult();setMode('confirmation');}}>Paste confirmation</button></div>
-  {mode==='lookup'?<div className="form-row"><label>Flight to look up<input data-autofocus value={number} onChange={e=>{resetResult();setNumber(e.target.value.toUpperCase());}} placeholder="AC 123" maxLength={20}/></label><label>Departure date<input type="date" value={date} onInput={e=>{resetResult();setDate(e.currentTarget.value);}}/></label></div>:<label>Flight confirmation<textarea value={text} onChange={e=>{resetResult();setText(e.target.value);}} rows={4} placeholder="Paste the flight details from your booking email." maxLength={14000}/></label>}
-  <button type="button" className="secondary scout-button" disabled={busy||!aiReady||(mode==='lookup'?(!number.trim()||!date):text.trim().length<20)} onClick={()=>void search()}>{busy?<ScoutWait kind="research"/>:<Sparkles size={18}/>} {busy?'Scout is checking…':mode==='lookup'?'Find flight with Scout':'Read flight details'}</button>
-  {busy?<button type="button" className="text-button" onClick={()=>abort.current?.abort()}>Cancel</button>:null}
-  {error?<p role="alert" className="form-error">{error}</p>:null}
-  {result?<div className="flight-import-result" role="status">{result.message?<p>{result.message}</p>:null}{result.flights.map((f,n)=><FlightVisual key={n} details={f}/>)}{result.flights.length?<button type="button" className="secondary" onClick={()=>{setDraft(d=>({...d,flights:result.flights,sources:result.sources,plan:d.plan&&result.flights.every(f=>validLocalTime(f.departure))}));setResult(null);setText('');setImportOpen(false);}}>Use these details<ArrowRight size={17}/></button>:null}</div>:null}
- </section>:<button className="text-button scout-button" onClick={()=>setImportOpen(true)}><Sparkles size={18}/>Look up different flight details</button>}
- <ActionForm label={draft.plan?'Add to the plan':'Save flights'} disabled={busy} onSubmit={async()=>{
+ function useResult(){
+  if(scoutIndex===null||!result)return;
+  try{
+   const flights=replaceFlightLeg(draft.flights,scoutIndex,result.flights);
+   const sources=[...new Map([...result.sources,...draft.sources].map(s=>[s.url,s])).values()].slice(0,20);
+   setDraft(d=>({...d,flights,sources,plan:d.plan&&flights.every(f=>validLocalTime(f.departure))}));closeScout();
+  }catch(e){setError((e as Error).message);}
+ }
+ return <div className="flight-entry"><ActionForm label={draft.plan?'Add to the plan':'Save flights'} disabled={busy} onSubmit={async()=>{
   const entryId=draft.entryId||crypto.randomUUID();setDraft(d=>({...d,entryId}));
   const r=await act('saveFlights',{trip_id:tripId,entry_id:entryId,flights:draft.flights,booked:draft.booked,add_to_plan:draft.plan,sources:draft.sources});clearDraft(key);onSaved(r.ideaIds as string[],draft.plan);
  }}>
-  <div className="flight-review-heading"><h3>Your flight details</h3><span>Edit anything you like.</span></div>
   {draft.flights.map((flight,index)=><section key={index} className="flight-leg" aria-label={`Flight ${index+1}`}>
-   {draft.flights.length>1?<div className="flight-leg-heading"><h4>Flight {index+1}</h4><button type="button" className="icon-button" aria-label={`Remove flight ${index+1}`} onClick={()=>setDraft(d=>({...d,flights:d.flights.filter((_,n)=>n!==index)}))}><X size={19}/></button></div>:null}
-   <FlightFields value={flight} prefix={`flight${index}`} onChange={flight=>setDraft(d=>({...d,flights:d.flights.map((f,n)=>n===index?flight:f)}))}/>
+   <div className="flight-leg-heading"><h3>Flight {index+1}</h3><div className="flight-leg-actions"><button type="button" className="text-button scout-button" disabled={!aiReady} aria-expanded={scoutIndex===index} onClick={()=>scoutIndex===index?closeScout():openScout(index,flight)}>{scoutIndex===index?null:<Sparkles size={17}/>} {scoutIndex===index?'Close Scout':'Find with Scout'}</button>{draft.flights.length>1?<button type="button" className="icon-button" aria-label={`Remove flight ${index+1}`} onClick={()=>{closeScout();setDraft(d=>({...d,flights:d.flights.filter((_,n)=>n!==index)}));}}><X size={19}/></button>:null}</div></div>
+   {scoutIndex===index?<section className="flight-import" aria-label={`Scout for flight ${index+1}`} onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement){e.preventDefault();void search();}}}>
+  <div className="flight-import-tabs" role="group" aria-label="Find flight details"><button type="button" aria-pressed={mode==='lookup'} onClick={()=>{resetResult();setMode('lookup');}}>Flight number</button><button type="button" aria-pressed={mode==='confirmation'} onClick={()=>{resetResult();setMode('confirmation');}}>Paste confirmation</button></div>
+  {mode==='lookup'?<div className="form-row"><label>Flight to look up<input ref={lookupInput} data-autofocus value={number} onChange={e=>{resetResult();setNumber(e.target.value.toUpperCase());}} placeholder="AC 123" maxLength={20}/></label><label>Departure date<input type="date" value={date} onInput={e=>{resetResult();setDate(e.currentTarget.value);}}/></label></div>:<label>Flight confirmation<textarea value={text} onChange={e=>{resetResult();setText(e.target.value);}} rows={4} placeholder="Paste the flight details from your booking email." maxLength={14000}/></label>}
+  <button type="button" className="secondary scout-button" disabled={!canSearch} onClick={()=>void search()}>{busy?<ScoutWait kind="research"/>:<Sparkles size={18}/>} {busy?'Scout is checking…':mode==='lookup'?'Find flight with Scout':'Read flight details'}</button>
+  {busy?<button type="button" className="text-button" onClick={()=>abort.current?.abort()}>Cancel</button>:null}
+  {error?<p role="alert" className="form-error">{error}</p>:null}
+  {result?<div className="flight-import-result" role="status">{result.message?<p>{result.message}</p>:null}{result.flights.map((f,n)=><FlightVisual key={n} details={f}/>)}{result.flights.length?<button type="button" className="secondary" onClick={useResult}>Use these details<ArrowRight size={17}/></button>:null}</div>:null}
+   </section>:null}
+   <FlightFields value={flight} prefix={`flight${index}`} onChange={flight=>{if(scoutIndex===index)resetResult();setDraft(d=>({...d,flights:d.flights.map((f,n)=>n===index?flight:f)}));}}/>
   </section>)}
-  {draft.flights.length<8?<button type="button" className="text-button add-flight-leg" onClick={()=>setDraft(d=>({...d,flights:[...d.flights,emptyFlight()]}))}><Plus size={18}/>Add another flight</button>:null}
+  {draft.flights.length<8?<button type="button" className="text-button add-flight-leg" onClick={()=>{const flight=emptyFlight();if(aiReady)openScout(draft.flights.length,flight);else closeScout();setDraft(d=>({...d,flights:[...d.flights,flight]}));}}><Plus size={18}/>Add another flight</button>:null}
   <div className="booking-choices"><label className="check-label"><input type="checkbox" checked={draft.booked} onChange={e=>setDraft(d=>({...d,booked:e.target.checked}))}/>Already booked</label><label className="check-label"><input type="checkbox" checked={draft.plan} onChange={e=>setDraft(d=>({...d,plan:e.target.checked}))}/>Add to the plan on the departure date</label></div>
  </ActionForm></div>;
 }

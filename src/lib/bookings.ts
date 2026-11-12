@@ -3,6 +3,12 @@ import type {Details,Idea} from './types';
 export const flightKeys=['flightNumber','airline','origin','destination','departure','arrival','departureZone','arrivalZone','baggage','confirmation'] as const;
 export type FlightLeg=Record<typeof flightKeys[number],string>;
 export const emptyFlight=():FlightLeg=>Object.fromEntries(flightKeys.map(k=>[k,''])) as FlightLeg;
+export function replaceFlightLeg(flights:FlightLeg[],index:number,incoming:FlightLeg[]):FlightLeg[]{
+ if(!Number.isInteger(index)||index<0||index>=flights.length)throw new Error('Choose a flight to update.');
+ if(!incoming.length)throw new Error('Scout has no flight details to use yet.');
+ if(flights.length-1+incoming.length>8)throw new Error('You can add up to eight flights at once. Save these before adding more.');
+ return [...flights.slice(0,index),...incoming.map(f=>({...f})),...flights.slice(index+1)];
+}
 export function flightDetails(details:Details):FlightLeg{return Object.fromEntries(flightKeys.map(k=>[k,String(details[k]||'')])) as FlightLeg;}
 export function validDate(value:string){return /^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;}
 export function validLocalTime(value:string){return /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)&&validDate(value.slice(0,10));}

@@ -312,8 +312,7 @@ blockquote{font-size:24px;line-height:1.5;margin:24px 0;white-space:pre-line;let
 .flight-import-tabs button[aria-pressed=true]{color:#6334cc;background:white;box-shadow:0 3px 12px #7545df0b}
 .flight-import>.scout-button{margin-top:19px}.flight-import>.text-button{margin-left:15px}
 .flight-import .scout-wait{width:24px;height:24px}.flight-import-result{margin-top:20px}.flight-import-result>p{font-size:18px;line-height:1.5;color:var(--muted)}
-.flight-review-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}.flight-review-heading h3{font-size:22px;margin:0}.flight-review-heading>span{font-size:16px;color:var(--muted)}
-.flight-leg+.flight-leg{margin-top:28px;padding-top:20px}.flight-leg-heading{display:flex;align-items:center;justify-content:space-between}.flight-leg-heading h4{font-size:19px;margin:0}
+.flight-leg+.flight-leg{margin-top:32px;padding-top:12px}.flight-leg-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.flight-leg-heading h3{font-size:22px;margin:0}.flight-leg-actions{display:flex;align-items:center;gap:12px}.flight-leg-actions .text-button{font-size:17px}
 .flight-fields input[type=datetime-local]{min-width:0;max-width:100%}.flight-local-note{font-size:16px;color:var(--muted);margin:12px 0 18px}
 .flight-extras{margin-top:0}.flight-extras>summary{font-size:17px}.add-flight-leg{margin-top:24px}.booking-choices{background:#edf8f3;padding:1px 18px;border-radius:14px;margin-top:22px}
 .flight-entry .form-actions{position:sticky;bottom:-32px;background:white;padding:18px 0 24px;margin-bottom:-24px;z-index:3;box-shadow:0 -16px 20px -18px #68739430}
