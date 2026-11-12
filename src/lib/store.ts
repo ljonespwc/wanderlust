@@ -140,9 +140,21 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       changed(day.trip_id);return {};
     }
     case 'schedule':{
-      const p=parse(z.object({idea_id:id,day_id:id.nullable(),timing:text(120).optional(),expected:z.object({day_id:id,timing:text(120)}).nullable().optional(),direction:z.enum(['up','down']).optional(),map_only:z.boolean().default(false),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional()}),v);const idea=getIdea(p.idea_id);
+      const p=parse(z.object({idea_id:id,day_id:id.nullable(),timing:text(120).optional(),expected:z.object({day_id:id,timing:text(120)}).nullable().optional(),direction:z.enum(['up','down']).optional(),placement:z.object({before_id:id.nullable(),revision:z.number().int()}).optional(),map_only:z.boolean().default(false),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional()}),v);const idea=getIdea(p.idea_id);
       if(p.day_id||p.new_day||p.direction)requireActiveIdea(idea.id);
       const prior=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',idea.id);
+      // Optional desktop arrangement: insert once, atomically, against the plan
+      // that was visible when the drag started. Existing scheduling is unchanged.
+      if(p.placement){
+        if(p.direction||p.new_day||p.map_only)throw new HttpError('Choose one way to move this idea.');
+        if(getTrip(idea.trip_id).revision!==p.placement.revision)throw new HttpError('The plan changed while you were moving this idea. Try again with the updated plan.',409);
+        if(idea.category==='flight'||(idea.category==='stay'&&idea.booked))throw new HttpError('Edit the booking details to change these dates.');
+        if(p.placement.before_id){
+          const anchor=row<DayItem>('SELECT * FROM day_items WHERE id=?',p.placement.before_id);
+          if(!p.day_id||!anchor||anchor.day_id!==p.day_id||anchor.idea_id===idea.id)throw new HttpError('Choose a position in the destination day.');
+          requireActiveIdea(anchor.idea_id);
+        }
+      }
       if(p.expected!==undefined&&(p.expected?.day_id!==(prior?.day_id||undefined)||p.expected?.timing!==(prior?.timing??undefined))&&!(p.expected===null&&!prior))throw new HttpError('This stop moved while you were editing. Close and reopen it to see the latest plan.',409);
       if(p.new_day&&(p.day_id||p.direction))throw new HttpError('Choose an existing day or create one.');
       if(p.new_day){const result=mutateCore(user,{action:'addDay',data:{trip_id:idea.trip_id,...p.new_day}});p.day_id=String(result.dayId);}
@@ -158,8 +170,15 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
           const n=row<{n:number}>('SELECT COALESCE(MAX(position),0)+1 n FROM day_items WHERE day_id=?',p.day_id)!.n;
           const existing=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',idea.id);
           db().prepare('INSERT INTO day_items (id,day_id,idea_id,timing,position) VALUES (?,?,?,?,?) ON CONFLICT(idea_id) DO UPDATE SET day_id=excluded.day_id,timing=excluded.timing,position=excluded.position').run(randomUUID(),p.day_id,idea.id,p.timing??existing?.timing??'',existing?.day_id===p.day_id?existing.position:n);
-        }changed(idea.trip_id);
-      })();return {dayId:p.day_id};
+        }
+        if(p.placement&&p.day_id){
+          const all=rows<DayItem>('SELECT * FROM day_items WHERE day_id=? ORDER BY position,id',p.day_id),moved=all.find(i=>i.idea_id===idea.id)!;
+          const ordered=all.filter(i=>i.idea_id!==idea.id),index=p.placement.before_id?ordered.findIndex(i=>i.id===p.placement!.before_id):ordered.length;
+          ordered.splice(index,0,moved);
+          ordered.forEach((item,index)=>db().prepare('UPDATE day_items SET position=? WHERE id=?').run(index+1,item.id));
+        }
+        changed(idea.trip_id);
+      })();return {dayId:p.day_id,...(p.placement?{revision:getTrip(idea.trip_id).revision}:{})};
     }
     case 'linkPlace':{
       const p=parse(z.object({id,revision:z.number().int(),place_id:z.string().nullable(),pin_kind:z.enum(['area','place']).default('place')}),v),idea=getIdea(p.id);

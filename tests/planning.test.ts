@@ -215,4 +215,42 @@ test('sequential draft autosaves return their version and a stale editor cannot 
  assert.throws(()=>act('saveDayDraft',{job_id:j,version:first.version,draft:{...draft(),title:'Stale edits'}}),/draft changed/);
  assert.equal(appState(lance,t).jobs.find(x=>x.id===j)?.planning?.draft?.title,'A whole day off');assert.equal(getTrip(t).revision,before);
 });
+test('desktop placement inserts, reorders, moves between days and returns ideas without changing their saved content',()=>{
+ const {t,a,b,idea}=fixture(),first=idea('Museum'),middle=idea('Lunch'),last=idea('A walk');
+ act('schedule',{idea_id:first,day_id:a,timing:'Morning'});act('schedule',{idea_id:last,day_id:a,timing:'Afternoon'});
+ const stop=(id:string)=>appState(lance,t).dayItems.find(i=>i.idea_id===id)!;
+ const order=(day:string)=>appState(lance,t).dayItems.filter(i=>i.day_id===day).map(i=>i.idea_id);
+ const place=(id:string,day:string|null,before:string|null)=>act('schedule',{idea_id:id,day_id:day,placement:{before_id:before,revision:getTrip(t).revision}});
+ const saved=appState(lance,t).ideas;
+ place(middle,a,stop(last).id);assert.deepEqual(order(a),[first,middle,last]);
+ const middleId=stop(middle).id;place(middle,a,stop(first).id);assert.deepEqual(order(a),[middle,first,last]);assert.equal(stop(middle).id,middleId);
+ const moved=place(first,b,null);assert.deepEqual(order(a),[middle,last]);assert.deepEqual(order(b),[first]);assert.equal(stop(first).timing,'Morning');assert.equal(moved.revision,getTrip(t).revision);
+ place(first,a,stop(last).id);assert.deepEqual(order(a),[middle,first,last]);assert.deepEqual(order(b),[]);
+ place(middle,null,null);assert.deepEqual(order(a),[first,last]);assert.deepEqual(appState(lance,t).ideas,saved);
+});
+test('desktop placement and undo refuse a concurrent edit without partially moving the idea',()=>{
+ const {t,a,b,idea}=fixture(),one=idea('First'),two=idea('Second');act('schedule',{idea_id:one,day_id:a});act('schedule',{idea_id:two,day_id:a});
+ const revision=getTrip(t).revision;mutate(tina,{action:'schedule',data:{idea_id:two,day_id:b}});
+ const before=appState(lance,t).dayItems;
+ assert.throws(()=>act('schedule',{idea_id:one,day_id:b,placement:{before_id:null,revision}}),/plan changed/);
+ assert.deepEqual(appState(lance,t).dayItems,before);
+ const placed=act('schedule',{idea_id:one,day_id:b,placement:{before_id:before.find(i=>i.idea_id===two)!.id,revision:getTrip(t).revision}});
+ act('editDay',{id:a,revision:getTrip(t).revision,title:'Tina’s morning',date:null,position:1});
+ assert.throws(()=>act('schedule',{idea_id:one,day_id:a,placement:{before_id:null,revision:placed.revision}}),/plan changed/);
+ assert.equal(appState(lance,t).dayItems.find(i=>i.idea_id===one)!.day_id,b);
+});
+test('desktop placement rejects foreign and passed anchors, and cannot drag flights or booked stays',()=>{
+ const {t,a,b,idea}=fixture(),one=idea('First'),two=idea('Second');act('schedule',{idea_id:two,day_id:b});
+ const before=appState(lance,t).dayItems,anchor=before[0].id;
+ assert.throws(()=>act('schedule',{idea_id:one,day_id:a,placement:{before_id:anchor,revision:getTrip(t).revision}}),/destination day/);
+ assert.throws(()=>act('schedule',{idea_id:one,day_id:null,placement:{before_id:anchor,revision:getTrip(t).revision}}),/destination day/);
+ assert.deepEqual(appState(lance,t).dayItems,before);
+ act('reaction',{idea_id:two,response:'pass',must_do:false});
+ assert.throws(()=>act('schedule',{idea_id:one,day_id:b,placement:{before_id:anchor,revision:getTrip(t).revision}}),/was passed/);
+ for(const category of ['flight','stay']){
+  const id=String(act('createIdea',{trip_id:t,title:category,category,booked:true}).ideaId);
+  assert.throws(()=>act('schedule',{idea_id:id,day_id:a,placement:{before_id:null,revision:getTrip(t).revision}}),/booking details/);
+ }
+ assert.equal(appState(lance,t).dayItems.length,0);
+});
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

@@ -58,6 +58,20 @@ rest of the draft. Each leg becomes an idea, optionally scheduled on its local
 departure date. Editing a scheduled flight updates Plan with a concurrent-change
 check. No flight subscription or live flight-status monitoring is involved.
 
+## Desktop Plan comparison
+
+Plan opens in the existing list view. On desktop, **Try drag & drop** opens an
+optional arrangement view (`view=plan&layout=arrange`); **Use current view** switches
+back. Both edit the same saved plan. Unused ideas appear first, with already-planned
+ideas muted and labelled with their day. Dragging back to the ideas list asks for
+confirmation; saved moves can be undone. Flights and booked stays are not draggable.
+Narrow or touch-only screens continue using the existing Plan view.
+
+The trial UI is contained in `ArrangePlan.tsx` and `ArrangePlan.module.css`, with
+small opt-in props in Plan and its route caller. The existing schedule action has
+an optional `placement` argument for atomic insertion and a trip-revision check;
+ordinary scheduling is unchanged. No new tables, provider calls, or dependencies.
+
 ## Photos and Google usage
 
 Saved idea covers are private files on the app host, shared by Ideas, Plan, and

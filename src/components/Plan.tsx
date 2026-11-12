@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import {FlightVisual} from './Flights';
+import {ArrangePlan} from './ArrangePlan';
 import {stayDates,stayingOn} from '@/lib/bookings';
 import {isPassed} from '@/lib/companion-types';
 import { Plus, ChevronDown, Printer, CalendarDays, CalendarMinus, ArrowUpDown, ArrowUpRight, Info, Check, Pencil, Sparkles, ArrowRight, X, RotateCcw, Utensils, Map, List, MapPin } from 'lucide-react';
@@ -14,8 +15,10 @@ import {IdeaPhoto,categoryStyle} from './IdeaPhoto';
 import {useFormDraft} from './Workspace';
 import type { AppState, Day, DayItem, Idea } from '@/lib/types';
 
-export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay,onDayDeleted}:{state:AppState;act:Act;onOpen:(id:string)=>void;onDining:(intent?:DiningIntent)=>void;onPlanDay:(day?:Day)=>void;onDay:(id:string)=>void;onJob:(id:string)=>void;focusDay?:string;onDayDeleted?:()=>void}) {
- const [mapView,setMapView]=useState(false),[highlight,setHighlight]=useState('');
+export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay,onDayDeleted,arrange=false,onArrange,onAddIdea}:{state:AppState;act:Act;onOpen:(id:string)=>void;onDining:(intent?:DiningIntent)=>void;onPlanDay:(day?:Day)=>void;onDay:(id:string)=>void;onJob:(id:string)=>void;focusDay?:string;onDayDeleted?:()=>void;arrange?:boolean;onArrange?:(enabled:boolean)=>void;onAddIdea?:()=>void}) {
+ const [mapView,setMapView]=useState(false),[highlight,setHighlight]=useState(''),[desktop,setDesktop]=useState(false);
+ useEffect(()=>{const media=window.matchMedia('(min-width: 1050px) and (pointer: fine)');const update=()=>setDesktop(media.matches);update();media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
+ const arranging=Boolean(arrange&&desktop&&!focusDay&&onAddIdea);
  const viewKey=`${state.user.id}:plan:${state.trip!.id}`;
  const [openDays,setOpenDays]=useFormDraft<string[]>(`${viewKey}:days`,[]),[showUnscheduled,setShowUnscheduled]=useFormDraft(`${viewKey}:unscheduled`,false);
  function revealDay(id:string){setOpenDays(days=>days.includes(id)?days:[...days,id]);}
@@ -30,9 +33,10 @@ export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay,o
  const activeIdea=stop&&activeIdeas.find(i=>i.id===stop.id);
 
  return <section className="plan">
-  {!focusDay?<div className="section-heading"><h2>The plan. So far.</h2>{state.mapsReady?<div className="map-view-switch no-print" aria-label="Plan view"><button aria-pressed={!mapView} onClick={()=>setMapView(false)}><List size={19}/>List</button><button aria-pressed={mapView} onClick={()=>setMapView(true)}><Map size={19}/>Map</button></div>:null}<button className="secondary no-print" onClick={()=>window.print()}><Printer size={19}/>Print trip</button></div>:null}
+  {!focusDay?<div className="section-heading"><h2>The plan. So far.</h2>{!arranging&&state.mapsReady?<div className="map-view-switch no-print" aria-label="Plan view"><button aria-pressed={!mapView} onClick={()=>setMapView(false)}><List size={19}/>List</button><button aria-pressed={mapView} onClick={()=>setMapView(true)}><Map size={19}/>Map</button></div>:null}{desktop&&onArrange?<button className="secondary no-print" onClick={()=>{setMapView(false);onArrange(!arranging);}}>{arranging?<List size={19}/>:<ArrowUpDown size={19}/>}<span>{arranging?"Use current view":"Try drag & drop"}</span></button>:null}{!arranging?<button className="secondary no-print" onClick={()=>window.print()}><Printer size={19}/>Print trip</button>:null}</div>:null}
   {!focusDay&&stays.length?<section className="plan-stays" aria-label="Where we’re staying"><h3>Where we’re staying</h3><div>{stays.map(idea=><button className="plan-stay" key={idea.id} onClick={()=>onOpen(idea.id)}>{idea.media[0]?<img src={`/api/media/${idea.media[0].id}`} alt=""/>:<span className="stay-picture"><MapPin size={27}/></span>}<span className="stay-copy"><strong>{idea.title}</strong><span>{stayDates(idea)}</span>{idea.location?<span>{idea.location}</span>:null}</span><ArrowUpRight size={20}/></button>)}</div></section>:null}
-  {mapView&&state.mapsReady?<TripMap state={state} ideas={activeIdeas} act={act} onOpen={onOpen} onDining={onDining} planning/>:null}<div className={`${mapView?'print-plan ':''}plan-layout compact-plan${focusDay&&!unscheduled.length?' single-day':''}`}>
+  {arranging?<ArrangePlan key={state.trip!.id} state={state} act={act} onOpen={onOpen} onEdit={day=>setEdit({day,revision:state.trip!.revision})} onSchedule={(idea,item)=>setStop({id:idea.id,item})} onDay={onDay} onDining={onDining} onPlanDay={onPlanDay} onJob={onJob} onAddIdea={onAddIdea!}/>:null}
+  {mapView&&!arranging&&state.mapsReady?<TripMap state={state} ideas={activeIdeas} act={act} onOpen={onOpen} onDining={onDining} planning/>:null}<div className={`${mapView||arranging?'print-plan ':''}plan-layout compact-plan${focusDay&&!unscheduled.length?' single-day':''}`}>
    <MotionList className="days">
     {!focusDay&&!state.days.length&&!pending.length?<div className="first-day"><CalendarDays size={40}/><h3>Where should our first day take us?</h3><button className="primary" onClick={()=>onPlanDay()}>Plan our first day<ArrowRight size={19}/></button></div>:null}
     {!focusDay&&pending.length?<div className="plan-drafts no-print" aria-label="Day drafts">{pending.map(job=><article className="plan-draft-card" key={job.id}>
