@@ -715,7 +715,7 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 .plan-stop-description .idea-image{border-radius:12px}.plan-stop-description .idea-image-credit{font-size:12px;padding:24px 9px 8px}.plan-stop-description .google-photo-credit{font-size:12px}
 .plan-stop-description .stop-text p{font-size:17px;line-height:1.6}.plan-stop-description .plan-stop-location{display:flex;align-items:flex-start;gap:7px;margin-bottom:10px;color:var(--muted)}
 .plan-stop-location svg{flex-shrink:0;margin-top:5px}.plan-stop-description .plan-stop-note{white-space:pre-wrap;color:var(--ink)}
-.delete-day-button{color:var(--error)}.delete-day-confirm .primary{background:var(--error)}.delete-day-confirm p{margin:0 0 16px}.plan-stop-actions>.plan-remove{color:var(--muted)}
+.delete-day-button{color:var(--error)}.delete-day-confirm .primary{background:var(--error)}.delete-day-confirm p,.plan-removal-confirm p{margin:0 0 16px}.plan-stop-actions>.plan-remove{color:var(--muted)}
 .plan-stop-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 24px;margin-top:16px}.plan-stop-actions>.text-button{font-size:16px;gap:6px;min-height:44px;padding:8px 0}
 .plan-move{margin:0;font-size:16px;font-weight:600}.plan-move>summary{padding:8px 0;min-width:44px;justify-content:flex-start;color:var(--ink)}.plan-move[open]>summary{background:transparent}.plan-move .suggestion-menu-items{left:0;right:auto;top:auto;bottom:calc(100% + 5px);min-width:150px}
 .compact-unscheduled{margin:0;padding:0;background:var(--soft);border-radius:16px}.compact-unscheduled h3{font-size:20px}
