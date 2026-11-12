@@ -108,14 +108,13 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,o
        <div className={styles.stopSummary} data-arrange-handle-row>
        {canDrag?handle(idea,`from ${day.title}`):<span className={styles.locked} title="Use the booking details to change dates"><LockKeyhole size={17}/></span>}
        <button className={styles.stopToggle} aria-expanded={expanded} aria-controls={previewId} onClick={()=>setExpandedId(expanded?null:idea.id)}><span className={`${styles.stopIcon} category-${idea.category}`}><Icon size={21}/></span><span className={styles.stopName}>{idea.title}</span><ChevronDown className={styles.chevron} size={17}/></button>
-       <button className={styles.timing} aria-label={`Edit time and day for ${idea.title}`} onClick={()=>onSchedule(idea,item)}>{item.timing||'Set time'}<Pencil size={14}/></button>
+       <button className={styles.timing} aria-label={`Edit time or note for ${idea.title}`} onClick={()=>onSchedule(idea,item)}>{item.timing||'Time or note'}<Pencil size={14}/></button>
        </div>
        <div className={styles.preview} id={previewId} hidden={!expanded}>
         {expanded?<><div className={`${styles.previewContent} ${idea.category==='flight'?styles.flightPreview:''}`}>
          {idea.category==='flight'?idea.details._flight==='1'?<FlightVisual details={idea.details} booked={Boolean(idea.booked)}/>:null:<IdeaPhoto idea={idea}/>}
          {idea.location||idea.note?<div className={styles.previewText}>{idea.location?<p className={styles.location}><MapPin size={17}/><span>{idea.location}</span></p>:null}{idea.note?<p className={styles.description}>{idea.note}</p>:null}</div>:null}
         </div><div className={styles.previewActions} aria-label={`Actions for ${idea.title}`}>
-         <button disabled={busy} onClick={()=>onSchedule(idea,item)}><Pencil size={17}/>Time &amp; day</button>
          {canDrag?<button disabled={busy} onClick={()=>setRemoval(snapshot(idea))}><CalendarMinus size={17}/>Remove from plan</button>:null}
          <button onClick={()=>onOpen(idea.id)}><Info size={17}/>All details</button>
         </div></>:null}

@@ -74,7 +74,7 @@ export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay,o
   {removal?<Dialog title="Remove from this day?" onClose={()=>setRemoval(null)}><div className="plan-removal-confirm"><ActionForm label="Remove from plan" busyLabel="Removing…" secondary={<button type="button" className="text-button" data-autofocus onClick={()=>setRemoval(null)}>Keep in day</button>} onSubmit={async()=>{
    await act('schedule',{idea_id:removal.idea.id,day_id:null,expected:{day_id:removal.item.day_id,timing:removal.item.timing}});setRemoval(null);setShowUnscheduled(true);requestAnimationFrame(()=>document.querySelector<HTMLElement>('.unscheduled-toggle')?.focus({preventScroll:true}));
   }}><p><strong>{removal.idea.title}</strong></p><p>It’ll stay saved in Ideas.</p></ActionForm></div></Dialog>:null}
-  {stop&&activeIdea?<ScheduleIdea state={state} act={act} ideas={stop.item||!stop.day_id?[activeIdea]:unscheduled} ideaId={activeIdea.id} dayId={stop.day_id} onClose={()=>setStop(null)} onSaved={dayId=>{setStop(null);if(dayId){if(focusDay&&focusDay!==dayId){onDay(dayId);return;}revealDay(dayId);setHighlight(dayId);requestAnimationFrame(()=>scrollToDay(dayId));}else setShowUnscheduled(true);}}/>:null}
+  {stop&&activeIdea?<ScheduleIdea state={state} act={act} timingLabel={arranging?'Time or note':undefined} ideas={stop.item||!stop.day_id?[activeIdea]:unscheduled} ideaId={activeIdea.id} dayId={stop.day_id} onClose={()=>setStop(null)} onSaved={dayId=>{setStop(null);if(dayId){if(focusDay&&focusDay!==dayId){onDay(dayId);return;}revealDay(dayId);setHighlight(dayId);requestAnimationFrame(()=>scrollToDay(dayId));}else setShowUnscheduled(true);}}/>:null}
  </section>;
 }
 
