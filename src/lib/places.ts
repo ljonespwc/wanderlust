@@ -16,10 +16,10 @@ export function useMapsAllowance(kind:keyof typeof ceilings){
  const key=`maps-usage:${new Date().toISOString().slice(0,7)}:${kind}`;
  db().transaction(()=>{
   const row=db().prepare('SELECT value FROM app_settings WHERE key=?').get(key) as {value:string}|undefined;
-  const n=Number(row?.value||0);if(n>=ceilings[kind])throw new HttpError('We’ve reached this month’s map allowance. Your saved ideas are still here.',429);
+  const n=Number(row?.value||0);if(n>=ceilings[kind])throw new HttpError('This month’s Google lookup allowance is used up. Your saved photos and plans still work.',429);
   const budgetKey=`maps-budget:${new Date().toISOString().slice(0,7)}`;
   const spent=Number((db().prepare('SELECT value FROM app_settings WHERE key=?').get(budgetKey) as {value:string}|undefined)?.value||0);
-  if(spent+costCents[kind]>1000)throw new HttpError('We’ve reached this month’s map allowance. Your saved ideas are still here.',429);
+  if(spent+costCents[kind]>1000)throw new HttpError('This month’s Google lookup allowance is used up. Your saved photos and plans still work.',429);
   db().prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(budgetKey,String(spent+costCents[kind]));
   db().prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,String(n+1));
  })();
@@ -49,7 +49,7 @@ export async function searchPlaces(query:string,near?:Coordinates,food=false):Pr
  return (r.places||[]).map(normalizePlace);
 }
 export async function placeDetails(id:string,reviews=false):Promise<Place>{return normalizePlace(await google(`https://places.googleapis.com/v1/places/${validPlaceId(id)}`,basic+(reviews?',reviews':'')));}
-export async function placePhoto(id:string):Promise<Place>{return normalizePlace(await google(`https://places.googleapis.com/v1/places/${validPlaceId(id)}`,'id,displayName,googleMapsUri,photos'));}
+export async function placePhoto(id:string):Promise<Place>{return normalizePlace(await google(`https://places.googleapis.com/v1/places/${validPlaceId(id)}`,'id,photos'));}
 export function linkedPlace(tripId:string,entityId:string){
  getTrip(tripId);
  const row=db().prepare('SELECT details FROM ideas WHERE id=? AND trip_id=? UNION ALL SELECT details FROM ai_candidates WHERE id=? AND trip_id=? LIMIT 1').get(entityId,tripId,entityId,tripId) as {details:string}|undefined;

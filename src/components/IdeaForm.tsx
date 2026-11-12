@@ -16,7 +16,7 @@ export function IdeaCapture({open,flight=false,userId,tripId,state,act,onClose,o
  useEffect(()=>{if(open)setStarted(true);},[open]);
  useEffect(()=>{if(open)setFlightMode(flight);},[open,flight]);
  // Closing keeps the draft and staged file; saving removes them.
- return open||started?<Dialog title={flightMode?'Add a flight':'Add an idea'} open={open} onClose={onClose} wide><div hidden={flightMode}><IdeaForm active={!flightMode} draftKey={`${userId}:idea-capture:${tripId}`} tripId={tripId} state={state} act={act} onFlight={()=>setFlightMode(true)} onSaved={id=>{setStarted(false);onSaved(id);}}/></div>{flightMode?<FlightForm tripId={tripId} userId={userId} aiReady={state.aiReady} act={act} onSaved={(ids,plan)=>{setStarted(false);onFlightsSaved(ids,plan);}}/>:null}</Dialog>:null;
+ return open||started?<Dialog title={flightMode?'Add a flight':'Add an idea'} open={open} onClose={onClose} wide><div hidden={flightMode}><IdeaForm active={!flightMode} draftKey={`${userId}:idea-capture:${tripId}`} tripId={tripId} state={state} act={act} onSaved={id=>{setStarted(false);onSaved(id);}}/></div>{flightMode?<FlightForm tripId={tripId} userId={userId} aiReady={state.aiReady} act={act} onSaved={(ids,plan)=>{setStarted(false);onFlightsSaved(ids,plan);}}/>:null}</Dialog>:null;
 }
 type FormDraft=IdeaDraft&{booked:boolean;jobId:string;candidateId:string;saved?:{id:string;revision:number}};
 function initialDraft(idea:Idea|undefined,draftKey?:string):FormDraft{
@@ -37,7 +37,7 @@ function ideaValues(form:FormDraft,photo:boolean):IdeaDraft{
 }
 const fieldName=(key:string)=>key.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase());
 
-export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,onFlight,draftKey,active=true}:{active?:boolean;idea?:Idea;tripId:string;state?:AppState;act:Act;onSaved:(id:string)=>void;onCancel?:()=>void;onFlight?:()=>void;draftKey?:string}){
+export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,draftKey,active=true}:{active?:boolean;idea?:Idea;tripId:string;state?:AppState;act:Act;onSaved:(id:string)=>void;onCancel?:()=>void;draftKey?:string}){
  const [idea]=useState(()=>draftKey?readDraft<Idea|undefined>(draftKey+':base',currentIdea):currentIdea);
  const [flightSchedule]=useState(()=>state?.dayItems.find(i=>i.idea_id===currentIdea?.id));
  const [form,setForm]=useState(()=>initialDraft(idea,draftKey));
@@ -74,7 +74,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,onF
   clear();onSaved(ideaId);
  }}>
   <label>Name or link<input ref={titleInput} name="title" value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder="Serralves Museum, Porto" maxLength={3000} autoFocus={active} data-autofocus={active||undefined}/></label>
-  <div className="form-row"><label>Location <span>optional</span><input name="location" value={form.location} onChange={e=>setForm(f=>({...f,location:e.target.value}))} placeholder="Town, neighbourhood, or trail" maxLength={200}/></label><label>Kind of idea<select name="category" value={form.category} onChange={e=>{if(e.target.value==='flight'&&onFlight){onFlight();return;}setForm(f=>({...f,category:e.target.value as Idea['category']}));}}>{categories.map(c=><option key={c} value={c}>{categoryLabels[c]}</option>)}</select></label></div>
+  <div className="form-row"><label>Location <span>optional</span><input name="location" value={form.location} onChange={e=>setForm(f=>({...f,location:e.target.value}))} placeholder="Town, neighbourhood, or trail" maxLength={200}/></label><label>Kind of idea<select name="category" value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value as Idea['category']}))}>{categories.filter(c=>c!=='flight'||idea?.category==='flight').map(c=><option key={c} value={c}>{categoryLabels[c]}</option>)}</select></label></div>
   <label>Original link <span>optional</span><input name="url" type="url" value={form.url} onChange={e=>setForm(f=>({...f,url:e.target.value}))} placeholder="https://…" maxLength={3000}/></label>
   <LinkPreview tripId={tripId} url={form.url.trim()||(/^https?:\/\//i.test(form.title.trim())?form.title.trim():'')} onUse={preview=>{setForm(f=>({...f,title:!f.title.trim()||/^https?:\/\//i.test(f.title)?preview.title||f.title:f.title,url:f.url||preview.url,note:f.note||preview.description,category:f.category==='other'?preview.category||f.category:f.category}));if(preview.photo&&!photo&&!idea?.media.length)setPhoto({found:preview.photo});}}/>
   <div className={`capture-booking${form.booked?' is-booked':''}`}><label className="check-label"><input name="booked" type="checkbox" checked={form.booked} onChange={e=>setForm(f=>({...f,booked:e.target.checked}))}/>Already booked</label>

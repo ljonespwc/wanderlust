@@ -27,11 +27,11 @@ test('photo references must belong to the saved place and cannot inject paths or
  assert.equal(checkedPhotoName(id,photo),photo);
  for(const value of [`places/ChIJdifferent12345/photos/photo`,`${photo}/other`,`${photo}?key=bad`,`${photo}%2Fother`,'https://elsewhere.invalid/photo',`places/${id}/photos/`])assert.throws(()=>checkedPhotoName(id,value),/this place/);
 });
-test('cover photo metadata is minimal and the image fetch keeps that exact photo and author pairing',async()=>{
+test('photo metadata stays in the free ID-only field tier and the image fetch keeps that exact photo and author pairing',async()=>{
  const original=global.fetch,calls:string[]=[];
  try{
   global.fetch=async(input,init)=>{calls.push(String(input));const headers=init?.headers as Record<string,string>;assert.equal(headers['X-Goog-Api-Key'],'test-only-never-sent');assert.equal(String(input).includes('test-only'),false);assert.equal(init?.cache,'no-store');
-   if(calls.length===1){assert.equal(headers['X-Goog-FieldMask'],'id,displayName,googleMapsUri,photos');return Response.json({id,displayName:{text:'The correct place'},photos:[{name:photo,authorAttributions:[{displayName:'Actual photographer',uri:'https://example.com/photographer'}]}]});}
+   if(calls.length===1){assert.equal(headers['X-Goog-FieldMask'],'id,photos');return Response.json({id,photos:[{name:photo,authorAttributions:[{displayName:'Actual photographer',uri:'https://example.com/photographer'}]}]});}
    assert.equal(String(input),`https://places.googleapis.com/v1/${photo}/media?maxWidthPx=900`);return new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'image/jpeg'}});
   };
   const p=await placePhoto(id);assert.equal(p.photo!.authors[0].name,'Actual photographer');

@@ -58,6 +58,21 @@ rest of the draft. Each leg becomes an idea, optionally scheduled on its local
 departure date. Editing a scheduled flight updates Plan with a concurrent-change
 check. No flight subscription or live flight-status monitoring is involved.
 
+## Photos and Google usage
+
+Saved idea covers are private files on the app host, shared by Ideas, Plan, and
+full details. Browsing them never calls Google Places or Gemini. Missing photos
+use category artwork; Change photo offers Scout search or a personal upload.
+Publisher previews and chosen Scout photos are saved locally with their source;
+Google Places photos are never imported into permanent storage.
+
+Saved places load Google ratings and hours only when Reviews & hours is opened;
+review excerpts require another explicit click. Scout restaurant previews can
+still request live Google data and photos. Maps and routes remain on demand.
+All those requests retain the existing monthly app allowance. Its conservative
+pre-free-tier estimate is a usage guard, not a Google invoice or an account-wide
+spending guarantee. Google-side quotas and billing reports are managed separately.
+
 ## Scout inspiration
 
 Scout’s saved-idea checklists exclude flights, booked stays, and clear car-rental
