@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,type DragEvent} from 'react';
-import {CalendarCheck,Check,GripVertical,LockKeyhole,Pencil,Plus,Search,Sparkles,Undo2,Utensils,X} from 'lucide-react';
+import {CalendarCheck,Check,GripVertical,LockKeyhole,Pencil,Plus,Search,Sparkles,Undo2,Utensils} from 'lucide-react';
 import {ActionForm,Dialog,type Act} from './shared';
 import {categoryStyle} from './IdeaPhoto';
 import {MotionList} from './Delight';
@@ -35,7 +35,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,o
  }
  function start(e:DragEvent<HTMLButtonElement>,idea:Idea){
   if(saving.current||!movable(idea)){e.preventDefault();return;}
-  picked.current=snapshot(idea);setDragging(idea.id);setNotice(null);
+  picked.current=snapshot(idea);setDragging(idea.id);
   e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-wanderlust-idea',idea.id);
   const card=e.currentTarget.closest<HTMLElement>('[data-arrange-card]');if(card)e.dataTransfer.setDragImage(card,25,25);
  }
@@ -53,8 +53,8 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,o
   saving.current=true;setBusy(true);
   try{
    const result=await act('schedule',{idea_id:from.idea.id,day_id:to.dayId,expected:from.item?{day_id:from.item.day_id,timing:from.item.timing}:null,placement:{before_id:to.beforeId,revision:from.revision}});
-   const day=state.days.find(d=>d.id===to.dayId);
-   setNotice({text:day?`${from.item?'Moved':'Added'} to ${day.title}.`:'Back with your saved ideas.',undo:{picked:from,destination:to,revision:Number(result.revision)}});
+   const dayNumber=state.days.findIndex(d=>d.id===to.dayId)+1;
+   setNotice({text:dayNumber?`${from.item?'Moved':'Added'} to Day ${dayNumber}`:'Back in Ideas',undo:{picked:from,destination:to,revision:Number(result.revision)}});
   }finally{saving.current=false;setBusy(false);}
  }
  function drop(e:DragEvent<HTMLElement>,to:Destination){
@@ -79,13 +79,18 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,o
  }
  return <div className={styles.frame} aria-busy={busy}>
   <aside className={`${styles.sidebar} ${target?.dayId===null&&dragging?styles.returnTarget:''}`} aria-label="Ideas to arrange" data-drop-target="ideas" onDragOver={e=>{if(picked.current?.item&&!saving.current){e.preventDefault();e.dataTransfer.dropEffect='move';highlight({dayId:null,beforeId:null});}}} onDrop={e=>drop(e,{dayId:null,beforeId:null})}>
+   <div className={styles.sideTop}>
    <div className={styles.sideHeading}><h3>Your ideas</h3><button className="text-button" onClick={onAddIdea}><Plus size={18}/>Add an idea</button></div>
+   {notice?<div className={styles.notice} role="status"><span><Check size={17}/>{notice.text}</span>{notice.undo?<button disabled={busy||Boolean(dragging)} onClick={()=>void undo()}><Undo2 size={18}/>Undo last move</button>:null}</div>:null}
    <p className={styles.hint}>{dragging&&picked.current?.item?'Drop here to take it out of the day.':'Drag an idea into the plan.'}</p>
    <div className={styles.filters}><label><Search size={18}/><input aria-label="Find an idea to arrange" placeholder="Find an idea" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Type of idea to arrange" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All types</option>{Object.entries(categoryStyle).filter(([key])=>key!=='flight').map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div>
+   </div>
+   <div className={styles.ideaGroups}>
    {!filtered.length?<p className={styles.empty}>{search||category!=='all'?'No matching ideas.':'Add an idea whenever something catches your eye.'}</p>:<>
     <section aria-label="Ready to add"><h4 className={styles.groupTitle}>Ready to add <span>{unused.length}</span></h4>{unused.length?<MotionList className={styles.ideaList}>{unused.map(ideaRow)}</MotionList>:<p className={styles.empty}>Everything here has a day.</p>}</section>
     {used.length?<section aria-label="Already in the plan"><h4 className={styles.groupTitle}>In the plan <span>{used.length}</span></h4><MotionList className={styles.ideaList}>{used.map(ideaRow)}</MotionList></section>:null}
    </>}
+   </div>
   </aside>
   <div className={styles.days} aria-label="Drag-and-drop plan">
    {pending.length?<section className={styles.drafts} aria-label="Scout day drafts">{pending.map(job=><button key={job.id} className="text-button" onClick={()=>onJob(job.id)}><Sparkles size={19}/><span>{job.planning!.draft?.title||job.planning!.title}</span><span>{job.status==='ready'?'Review draft':job.status==='researching'?'Planning…':job.status==='queued'?'Up next':'Open draft'}</span></button>)}</section>:null}
@@ -109,7 +114,6 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,o
     </section>;
    })}
   </div>
-  {notice?<div className={styles.notice} role="status"><Check size={19}/><span>{notice.text}</span>{notice.undo?<button className="text-button" disabled={busy} onClick={()=>void undo()}><Undo2 size={17}/>Undo</button>:null}<button className={styles.dismiss} aria-label="Dismiss move confirmation" onClick={()=>setNotice(null)}><X size={16}/></button></div>:null}
   {removal?<Dialog title="Remove from this day?" onClose={()=>{if(!busy)setRemoval(null);}}><ActionForm label="Remove from plan" busyLabel="Removing…" secondary={<button className="text-button" type="button" disabled={busy} data-autofocus onClick={()=>setRemoval(null)}>Keep in day</button>} onSubmit={async()=>{await place(removal,{dayId:null,beforeId:null});setRemoval(null);}}><p><strong>{removal.idea.title}</strong></p><p>It’ll stay saved in Ideas.</p></ActionForm></Dialog>:null}
  </div>;
 }
