@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {CalendarDays,Check,Heart,MoreHorizontal,Plus,Star} from 'lucide-react';
 import type {AppState,Candidate} from '@/lib/types';
+import {isPassed} from '@/lib/companion-types';
 import type {Act} from './shared';
 import {useChangePulse} from './Delight';
 import {ScheduleSuggestion} from './ScheduleIdea';
@@ -18,6 +19,7 @@ export function SuggestionActions({candidate:c,state,act,onOpen,onDay,onEdit,onR
  async function save(extra:Record<string,unknown>={}){setBusy(true);setError('');try{preview(await act('acceptCandidate',{id:c.id,...extra}));}catch(e){setError(e instanceof Error?e.message:'That didn’t save. Try again.');}finally{setBusy(false);}}
  async function dismiss(){setBusy(true);setError('');try{await act('candidateStatus',{id:c.id,status:'dismissed'});}catch(e){setError(e instanceof Error?e.message:'That didn’t save. Try again.');}finally{setBusy(false);}}
  function choose(action:()=>void){if(menu.current){menu.current.open=false;menu.current.querySelector('summary')?.focus();}action();}
+ if(idea&&isPassed(idea))return <div className="suggestion-controls"><span className="muted">Passed</span><button className="text-button" onClick={()=>onOpen(idea.id)}>View passed idea</button></div>;
  return <div className="suggestion-controls">
   <div className="suggestion-primary-actions">
    {idea?<button className={`text-button suggestion-saved${savedPulse?' just-saved':''}`} onClick={()=>onOpen(idea.id)} title="Open saved idea"><Check size={19}/>Saved</button>:<button className="primary" disabled={busy} onClick={()=>void save()}><Plus size={19}/>{busy?'Saving…':'Save idea'}</button>}

@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import {isPassed} from '@/lib/companion-types';
 import { Plus, ChevronUp, ChevronDown, Printer, CalendarDays, ArrowUpRight, Check, Pencil, Sparkles, ArrowRight, X, RotateCcw, Utensils, Map, List, MapPin } from 'lucide-react';
 import { ActionForm, Dialog, field, type Act } from './shared';
 
@@ -18,14 +19,15 @@ export function Plan({state,act,onOpen,onDining,onPlanDay,onDay,onJob,focusDay}:
  function revealDay(id:string){setOpenDays(days=>days.includes(id)?days:[...days,id]);}
 
  const [edit,setEdit]=useState<{day:Day;revision:number}|null>(null),[stop,setStop]=useState<{id:string;item?:DayItem;day_id?:string}|null>(null);
- const unscheduled=state.ideas.filter(idea=>!state.dayItems.some(item=>item.idea_id===idea.id));
+ const activeIdeas=state.ideas.filter(i=>!isPassed(i));
+ const unscheduled=activeIdeas.filter(idea=>!state.dayItems.some(item=>item.idea_id===idea.id));
  const drafts=state.jobs.filter(j=>j.planning&&!j.planning.applied_day_id);
  const pending=drafts.filter(j=>!j.planning!.dismissed);
- const activeIdea=stop&&state.ideas.find(i=>i.id===stop.id);
+ const activeIdea=stop&&activeIdeas.find(i=>i.id===stop.id);
 
  return <section className="plan">
   {!focusDay?<div className="section-heading"><h2>The plan. So far.</h2>{state.mapsReady?<div className="map-view-switch no-print" aria-label="Plan view"><button aria-pressed={!mapView} onClick={()=>setMapView(false)}><List size={19}/>List</button><button aria-pressed={mapView} onClick={()=>setMapView(true)}><Map size={19}/>Map</button></div>:null}<button className="secondary no-print" onClick={()=>window.print()}><Printer size={19}/>Print trip</button></div>:null}
-  {mapView&&state.mapsReady?<TripMap state={state} ideas={state.ideas} act={act} onOpen={onOpen} onDining={onDining} planning/>:null}<div className={`${mapView?'print-plan ':''}plan-layout compact-plan${focusDay&&!unscheduled.length?' single-day':''}`}>
+  {mapView&&state.mapsReady?<TripMap state={state} ideas={activeIdeas} act={act} onOpen={onOpen} onDining={onDining} planning/>:null}<div className={`${mapView?'print-plan ':''}plan-layout compact-plan${focusDay&&!unscheduled.length?' single-day':''}`}>
    <MotionList className="days">
     {!focusDay&&!state.days.length&&!pending.length?<div className="first-day"><CalendarDays size={40}/><h3>Where should our first day take us?</h3><button className="primary" onClick={()=>onPlanDay()}>Plan our first day<ArrowRight size={19}/></button></div>:null}
     {!focusDay&&pending.length?<div className="plan-drafts no-print" aria-label="Day drafts">{pending.map(job=><article className="plan-draft-card" key={job.id}>

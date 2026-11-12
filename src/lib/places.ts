@@ -79,7 +79,7 @@ export function decodePolyline(value:string):Coordinates[]{
 }
 export async function dayRoute(tripId:string,dayId:string,mode:'WALK'|'DRIVE'):Promise<TripRoute>{
  getTrip(tripId);const day=db().prepare('SELECT id FROM trip_days WHERE id=? AND trip_id=?').get(dayId,tripId);if(!day)throw new HttpError('Choose a day from this trip.');
- const items=db().prepare('SELECT i.id,i.details FROM day_items di JOIN ideas i ON i.id=di.idea_id WHERE di.day_id=? ORDER BY di.position,di.id').all(dayId) as {id:string;details:string}[];
+ const items=db().prepare("SELECT i.id,i.details FROM day_items di JOIN ideas i ON i.id=di.idea_id WHERE di.day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass') ORDER BY di.position,di.id").all(dayId) as {id:string;details:string}[];
  if(items.length<2)return {path:[],legs:[]};if(items.length>12)throw new HttpError('Show a day with twelve stops or fewer.');
  if(items.some(i=>JSON.parse(i.details)._pinKind==='area'))throw new HttpError('Choose an exact starting point for each area pin before showing a route.');
  const places=items.map(i=>savedPlaceId(JSON.parse(i.details)));if(places.some(p=>!p))throw new HttpError('Locate each stop to see this day’s route.');

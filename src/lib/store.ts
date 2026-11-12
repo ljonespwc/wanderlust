@@ -5,6 +5,8 @@ import {sharedTravelStyle,saveTravelStyle} from './travel-style-store';
 import { db, now, maintenance } from './db';
 import { HttpError } from './auth';
 import { avatarFilename } from './profile';
+import {isPassed} from './companion-types';
+import {passedCandidateIdea} from './journeys';
 import { placesReady,mapsReady,validPlaceId } from './places';
 import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Trip, Details, Comment, Planning, DayDraft } from './types';
 
@@ -20,6 +22,8 @@ function row<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(
 function rows<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(sql).all(...args) as T[];}
 export function getTrip(tripId:string) {const t=row<Trip>('SELECT * FROM trips WHERE id=?',tripId);if(!t)throw new HttpError('This trip was not found.',404);return t;}
 export function getIdea(ideaId:string) {const i=row<Idea>('SELECT * FROM ideas WHERE id=?',ideaId);if(!i)throw new HttpError('This idea was not found.',404);return i;}
+function requireActiveIdea(ideaId:string){if(row('SELECT 1 FROM reactions WHERE idea_id=? AND response=?',ideaId,'pass'))throw new HttpError('This idea was passed. Bring it back from Passed in Ideas first.',409);}
+function scoutContext(state:AppState){return {ideas:state.ideas.filter(i=>!isPassed(i)),days:state.days,dayItems:state.dayItems,dismissed:[...state.candidates.filter(c=>c.status==='dismissed'),...state.ideas.filter(isPassed)].map(({title,url})=>({title,url}))};}
 function changed(tripId:string) {db().prepare('UPDATE trips SET revision=revision+1, updated_at=? WHERE id=?').run(now(),tripId);}
 function writable() {if(maintenance())throw new HttpError('A backup is in progress. Your input is safe; try saving again shortly.',503);}
 function normalizeDetails(input:Details):Details {
@@ -39,7 +43,7 @@ function normalizeDetails(input:Details):Details {
 }
 export function appState(user:Person,tripId?:string):AppState {
   const people=rows<Person>('SELECT id,name,image FROM user ORDER BY name').map(p=>({...p,image:avatarFilename(p.image)?p.image:null}));
-  const trips=rows<Trip>(`SELECT t.*, (SELECT count(*) FROM ideas i WHERE i.trip_id=t.id) idea_count FROM trips t ORDER BY archived, created_at DESC`);
+  const trips=rows<Trip>(`SELECT t.*, (SELECT count(*) FROM ideas i WHERE i.trip_id=t.id AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass')) idea_count FROM trips t ORDER BY archived, created_at DESC`);
   const trip=tripId?getTrip(tripId):null;
   const state:AppState={travelStyle:sharedTravelStyle(),user:people.find(p=>p.id===user.id)||user,people,trips,trip,ideas:[],comments:[],days:[],dayItems:[],jobs:[],candidates:[],aiReady:Boolean(process.env.GEMINI_API_KEY),placesReady:placesReady(),mapsReady:mapsReady(),companion:companionState(user.id)};
   if(!trip)return state;
@@ -48,7 +52,7 @@ export function appState(user:Person,tripId?:string):AppState {
   state.ideas=rows<Idea & {details:string;sources:string}>('SELECT * FROM ideas WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(i=>{const details=JSON.parse(i.details);return {...i,details,sources:JSON.parse(i.sources),media:media.filter(m=>m.idea_id===i.id).sort((a,b)=>Number(b.id===details._photoId)-Number(a.id===details._photoId)),reactions:reactions.filter(r=>r.idea_id===i.id)};});
   state.comments=rows<Comment>('SELECT c.* FROM comments c JOIN ideas i ON i.id=c.idea_id WHERE i.trip_id=? ORDER BY c.created_at',trip.id);
   state.days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',trip.id);
-  state.dayItems=rows<DayItem>('SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=? ORDER BY di.position,di.id',trip.id);
+  state.dayItems=rows<DayItem>("SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=di.idea_id AND r.response='pass') ORDER BY di.position,di.id",trip.id);
   state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>({...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning:JSON.parse(context).planning,dining:JSON.parse(context).dining,capture:JSON.parse(context).capture,scout:JSON.parse(context).scout}));
   state.candidates=rows<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE trip_id=? ORDER BY rowid',trip.id).map(c=>({...c,details:JSON.parse(c.details),sources:JSON.parse(c.sources)}));
   return state;
@@ -105,6 +109,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
     }
     case 'schedule':{
       const p=parse(z.object({idea_id:id,day_id:id.nullable(),timing:text(120).optional(),expected:z.object({day_id:id,timing:text(120)}).nullable().optional(),direction:z.enum(['up','down']).optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional()}),v);const idea=getIdea(p.idea_id);
+      if(p.day_id||p.new_day||p.direction)requireActiveIdea(idea.id);
       const prior=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',idea.id);
       if(p.expected!==undefined&&(p.expected?.day_id!==(prior?.day_id||undefined)||p.expected?.timing!==(prior?.timing??undefined))&&!(p.expected===null&&!prior))throw new HttpError('This stop moved while you were editing. Close and reopen it to see the latest plan.',409);
       if(p.new_day&&(p.day_id||p.direction))throw new HttpError('Choose an existing day or create one.');
@@ -113,7 +118,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       db().transaction(()=>{
         if(!p.day_id)db().prepare('DELETE FROM day_items WHERE idea_id=?').run(idea.id);
         else if(p.direction){
-          const all=rows<DayItem>('SELECT * FROM day_items WHERE day_id=? ORDER BY position,id',p.day_id);const a=all.findIndex(i=>i.idea_id===idea.id), b=a+(p.direction==='up'?-1:1);
+          const all=rows<DayItem>("SELECT * FROM day_items WHERE day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=day_items.idea_id AND r.response='pass') ORDER BY position,id",p.day_id);const a=all.findIndex(i=>i.idea_id===idea.id), b=a+(p.direction==='up'?-1:1);
           if(a>=0&&b>=0&&b<all.length){[all[a],all[b]]=[all[b],all[a]];all.forEach((item,index)=>db().prepare('UPDATE day_items SET position=? WHERE id=?').run(index+1,item.id));}
         }else{
           const n=row<{n:number}>('SELECT COALESCE(MAX(position),0)+1 n FROM day_items WHERE day_id=?',p.day_id)!.n;
@@ -133,6 +138,8 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       if(!process.env.GEMINI_API_KEY)throw new HttpError('The scout is not connected yet. You can keep planning together.');
       const p=parse(z.object({trip_id:id,kind:z.enum(['extract','similar','research','compare','day']),brief:text(4000).min(1),selected_ids:z.array(id).max(20).default([]),parent_id:id.optional(),capture:ideaFields.optional(),scout:z.object({category:z.enum(['all','stay','flight','activity','tour','hike','food','other']),area:text(200),origin:text(200).optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional(),planning:z.object({day_id:id.nullable(),title:text(120).min(1),date,draft:dayDraftSchema.optional()}).optional(),dining:z.object({area:text(200).min(1),day_id:id.optional(),idea_id:id.optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional()}),v);
       const state=appState(user,p.trip_id);const selected=state.ideas.filter(i=>p.selected_ids.includes(i.id));if(selected.length!==new Set(p.selected_ids).size)throw new HttpError('Selected ideas must belong to this trip.');
+      selected.forEach(i=>requireActiveIdea(i.id));
+      if(p.dining?.idea_id)requireActiveIdea(p.dining.idea_id);
       if(p.capture&&(p.kind!=='research'||p.selected_ids.length||p.planning||p.dining||p.scout))throw new HttpError('Use this request to fill in one new idea.');
       if(p.scout){
         if(!['research','compare'].includes(p.kind)||p.planning||p.dining)throw new HttpError('Use Scout to find or compare ideas.');
@@ -162,7 +169,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       const captureKey=JSON.stringify(p.capture||null);
       const duplicate=!p.planning&&!p.dining&&row<{id:string}>('SELECT id FROM ai_jobs WHERE trip_id=? AND kind=? AND brief=? AND selected_ids=? AND status IN (\'queued\',\'researching\') AND COALESCE(json_extract(context,\'$.travelStyle.version\'),0)=? AND COALESCE(json_extract(context,\'$.capture\'),\'null\')=? AND (?=\'null\' OR user_id=?) AND COALESCE(json_extract(context,\'$.scout\'),\'null\')=?',p.trip_id,p.kind,p.brief,JSON.stringify(p.selected_ids),state.travelStyle.version,captureKey,captureKey,user.id,JSON.stringify(p.scout||null));if(duplicate)return {jobId:duplicate.id};
       const jobId=randomUUID();
-      const context={scout:p.scout,capture:p.capture,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),ideas:state.ideas,days:state.days,dayItems:state.dayItems,dismissed:state.candidates.filter(c=>c.status==='dismissed').map(c=>({title:c.title,url:c.url})),parent:p.parent_id?{...state.jobs.find(j=>j.id===p.parent_id),candidates:state.candidates.filter(c=>c.job_id===p.parent_id)}:null,...(p.planning?{planning:{...p.planning,draft:undefined,version:1},refiningDraft:p.planning.draft}:{} )};
+      const context={scout:p.scout,capture:p.capture,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),...scoutContext(state),parent:p.parent_id?{...state.jobs.find(j=>j.id===p.parent_id),candidates:state.candidates.filter(c=>c.job_id===p.parent_id&&!passedCandidateIdea(c,state.ideas))}:null,...(p.planning?{planning:{...p.planning,draft:undefined,version:1},refiningDraft:p.planning.draft}:{} )};
       db().prepare('INSERT INTO ai_jobs (id,trip_id,user_id,kind,brief,selected_ids,parent_id,trip_revision,context,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,\'queued\',?,?)').run(jobId,p.trip_id,user.id,p.kind,p.brief,JSON.stringify(p.selected_ids),p.parent_id||null,state.trip!.revision,JSON.stringify({...context,...(p.dining?{dining:p.dining,previousRestaurants:state.candidates.filter(c=>c.category==='food').slice(-60).map(c=>({title:c.title,location:c.location}))}:{})}),now(),now());return {jobId};
     }
     case 'cancelJob':{
@@ -170,7 +177,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
     }
     case 'retryJob':{
       const p=parse(z.object({id}),v);const j=row<{trip_id:string;selected_ids:string;context:string}>('SELECT trip_id,selected_ids,context FROM ai_jobs WHERE id=? AND status IN (\'failed\',\'cancelled\')',p.id);if(!j)throw new HttpError('This request cannot be retried.');
-      const state=appState(user,j.trip_id);db().prepare("UPDATE ai_jobs SET status='queued',error='',claimed_at=NULL,trip_revision=?,context=?,updated_at=? WHERE id=?").run(state.trip!.revision,JSON.stringify({...JSON.parse(j.context),travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),ideas:state.ideas,days:state.days,dayItems:state.dayItems,dismissed:state.candidates.filter(c=>c.status==='dismissed').map(c=>({title:c.title,url:c.url}))}),now(),p.id);return {};
+      const state=appState(user,j.trip_id);(JSON.parse(j.selected_ids) as string[]).forEach(requireActiveIdea);const context=JSON.parse(j.context);if(context.dining?.idea_id)requireActiveIdea(context.dining.idea_id);db().prepare("UPDATE ai_jobs SET status='queued',error='',claimed_at=NULL,trip_revision=?,context=?,updated_at=? WHERE id=?").run(state.trip!.revision,JSON.stringify({...JSON.parse(j.context),travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),...scoutContext(state)}),now(),p.id);return {};
     }
     case 'candidateStatus':{
       const p=parse(z.object({id,status:z.enum(['pending','dismissed'])}),v);db().prepare("UPDATE ai_candidates SET status=? WHERE id=? AND status!='accepted'").run(p.status,p.id);return {};
@@ -206,7 +213,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       if(!dayId){dayId=randomUUID();const n=row<{n:number}>('SELECT COALESCE(MAX(position),0)+1 n FROM trip_days WHERE trip_id=?',job.trip_id)!.n;db().prepare('INSERT INTO trip_days VALUES (?,?,?,?,?)').run(dayId,job.trip_id,p.draft.title,p.draft.date,n);}
       else db().prepare('UPDATE trip_days SET title=?,date=? WHERE id=?').run(p.draft.title,p.draft.date,dayId);
       const previous=rows<DayItem>('SELECT * FROM day_items WHERE day_id=?',dayId);
-      db().prepare('DELETE FROM day_items WHERE day_id=?').run(dayId);
+      db().prepare("DELETE FROM day_items WHERE day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=day_items.idea_id AND r.response='pass')").run(dayId);
       resolved.forEach(({stop,ideaId},index)=>{
         if(!ideaId)ideaId=String(acceptCandidate(user,stop.candidate_id!,{title:stop.title}).ideaId);
         else if(stop.candidate_id)acceptCandidate(user,stop.candidate_id!,{});
@@ -236,6 +243,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
 }
 function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;category?:Idea['category'];url?:string;location?:string;note?:string;details?:Details;target_revision?:number}):Record<string,unknown>{
   const c=row<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE id=?',candidateId);if(!c)throw new HttpError('Suggestion not found.',404);
+  for(const ideaId of [c.idea_id,c.existing_idea_id,c.target_idea_id])if(ideaId)requireActiveIdea(ideaId);
   if(c.status==='accepted')return {ideaId:c.idea_id};
   if(c.status==='dismissed')throw new HttpError('Undo dismissal before adding this idea.');
   const candidateDetails={...edit.details||JSON.parse(c.details)};delete candidateDetails.planTime;delete candidateDetails.beforeBookedIdeaId;
@@ -275,7 +283,7 @@ function validateDraft(job:PlanJob,draft:DayDraft,checkSchedule=true){
    const ideaId=stop.idea_id||c?.existing_idea_id||c?.idea_id;
    const key=ideaId||stop.candidate_id!;if(seen.has(key))throw new HttpError('Each stop can appear only once in a day.');seen.add(key);
    if(ideaId){
-     const idea=getIdea(ideaId);if(idea.trip_id!==job.trip_id)throw new HttpError('Choose ideas from this trip.');
+     requireActiveIdea(ideaId);const idea=getIdea(ideaId);if(idea.trip_id!==job.trip_id)throw new HttpError('Choose ideas from this trip.');
      const scheduled=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',ideaId);
      if(checkSchedule&&scheduled&&scheduled.day_id!==job.planning.day_id)throw new HttpError('A stop is already on another day. Move it in Plan before asking Scout to use it.',409);
      if(checkSchedule&&idea.booked&&(!scheduled||scheduled.day_id!==job.planning.day_id||scheduled.timing!==stop.timing))throw new HttpError('Keep booked stops at their saved day and time.',409);
@@ -284,7 +292,7 @@ function validateDraft(job:PlanJob,draft:DayDraft,checkSchedule=true){
  });
  if(checkSchedule&&job.planning.day_id){
    const day=row<Day>('SELECT * FROM trip_days WHERE id=? AND trip_id=?',job.planning.day_id,job.trip_id);if(!day)throw new HttpError('This day was not found.',404);
-   const booked=rows<DayItem>('SELECT di.* FROM day_items di JOIN ideas i ON i.id=di.idea_id WHERE day_id=? AND i.booked=1 ORDER BY di.position,di.id',day.id);
+   const booked=rows<DayItem>("SELECT di.* FROM day_items di JOIN ideas i ON i.id=di.idea_id WHERE day_id=? AND i.booked=1 AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass') ORDER BY di.position,di.id",day.id);
    if(booked.length&&(draft.date!==day.date||booked.some(b=>!resolved.some(r=>r.ideaId===b.idea_id))))throw new HttpError('Keep booked stops at their saved day and time.',409);
    const kept=resolved.filter(r=>booked.some(b=>b.idea_id===r.ideaId)).map(r=>r.ideaId);
    if(kept.some((id,index)=>id!==booked[index].idea_id))throw new HttpError('Keep booked stops in their saved order.',409);

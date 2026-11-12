@@ -60,6 +60,13 @@ test('routing requires every saved stop to have a confirmed place, and follows s
   const r=await dayRoute(trip,day,'WALK');assert.equal(r.legs[0].minutes,13);assert.equal(r.legs[0].from,idea);assert.equal(r.legs[0].to,second);assert.equal(r.path.length,3);
  }finally{global.fetch=original;}
 });
+test('a passed stop is excluded from routing even though its saved plan record remains',async()=>{
+ const t=String(act('createTrip',{title:'Passed route'}).tripId),d=String(act('addDay',{trip_id:t,title:'A day'}).dayId);
+ const a=String(act('createIdea',{trip_id:t,title:'Active',category:'activity'}).ideaId),b=String(act('createIdea',{trip_id:t,title:'Passed',category:'activity'}).ideaId);
+ act('schedule',{idea_id:a,day_id:d});act('schedule',{idea_id:b,day_id:d});act('reaction',{idea_id:b,response:'pass',must_do:false});
+ assert.deepEqual(await dayRoute(t,d,'WALK'),{path:[],legs:[]});
+ assert.ok(db().prepare('SELECT id FROM day_items WHERE idea_id=?').get(b));
+});
 test('API allowances survive process-independent reads and stop at the cap',()=>{
  const key=`maps-usage:${new Date().toISOString().slice(0,7)}:search`;
  db().prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').run(key,'199');

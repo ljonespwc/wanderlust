@@ -5,6 +5,7 @@ import {ActionForm,type Act} from './shared';
 import {useFormDraft} from './Workspace';
 import {categoryStyle} from './IdeaPhoto';
 import {scoutActions,scoutBrief,scoutChoices,scoutExamples,scoutInitial,scoutLabels,scoutSelection,type ScoutForm} from '@/lib/scout';
+import {scoutHistory,scoutHistoryStatus} from '@/lib/journeys';
 import type {AppState} from '@/lib/types';
 export function Scout({state,act,onJob}:{state:AppState;act:Act;onJob:(id:string)=>void}){
  const [form,setForm,clear]=useFormDraft(`${state.user.id}:scout-category:${state.trip!.id}`,scoutInitial(state.trip!.destination));
@@ -12,6 +13,7 @@ export function Scout({state,act,onJob}:{state:AppState;act:Act;onJob:(id:string
  function locate(){setLocationError('');if(!navigator.geolocation){setLocationError('Enter a town or neighbourhood instead.');return;}setLocating(true);navigator.geolocation.getCurrentPosition(p=>{setForm(current=>current.category==='food'?{...current,area:'Near me',near:{lat:p.coords.latitude,lng:p.coords.longitude}}:current);setLocating(false);},()=>{setLocationError('Enter a town or neighbourhood instead.');setLocating(false);},{enableHighAccuracy:false,timeout:10000,maximumAge:60000});}
  const {category,area,origin,brief}=form,groups=scoutChoices(state.ideas,category),selected=scoutSelection(state.ideas,category,form.selected);
  const selectedIdeas=state.ideas.filter(i=>selected.includes(i.id)),compareProblem=selected.length>4?'Choose up to four ideas to compare.':new Set(selectedIdeas.map(i=>i.category)).size>1?'Choose ideas of one type to compare.':'';
+ const history=scoutHistory(state.jobs);
  const noun=category==='all'||category==='other'?'ideas':category==='food'?'places to eat':scoutLabels[category].toLowerCase();
  return <section className="scout"><div className="section-heading"><h2>What are we looking for?</h2><Sparkles size={30}/></div>
  <div className="scout-compose"><ActionForm label={scoutActions[category]} busyLabel="Sending Scout out…" disabled={!state.aiReady||locating} secondary={selected.length>=2?<button type="submit" name="scoutAction" value="compare" formNoValidate className="text-button" disabled={!state.aiReady||Boolean(compareProblem)||locating}>Compare selected</button>:undefined} onSubmit={async f=>{
@@ -28,6 +30,6 @@ export function Scout({state,act,onJob}:{state:AppState;act:Act;onJob:(id:string
  {([{title:'Favourites',ideas:groups.favourites},{title:`${groups.favourites.length?'Other saved':'Saved'} ${noun}`,ideas:groups.others}]).filter(g=>g.ideas.length).map(g=><fieldset key={g.title}><legend>{g.title}</legend>{g.ideas.map(i=>{const Icon=categoryStyle[i.category].Icon;return <label className="scout-choice" key={i.id}><input type="checkbox" checked={selected.includes(i.id)} disabled={selected.length>=20&&!selected.includes(i.id)} onChange={e=>setForm({...form,selected:e.target.checked?[...selected,i.id]:selected.filter(id=>id!==i.id)})}/><span className={`scout-choice-art category-${i.category}`} aria-hidden="true"><Icon size={25}/></span><span className="scout-choice-copy"><strong>{i.title}</strong>{i.location?<span>{i.location}</span>:null}</span></label>;})}</fieldset>)}
  {compareProblem?<p className="scout-selection-note" role="status">{compareProblem}</p>:null}</section>:null}
  </ActionForm>{!state.aiReady?<p className="form-error">Scout isn’t connected right now.</p>:null}</div>
- {state.jobs.length?<section className="research-history"><h3>What we’ve explored</h3>{state.jobs.map(job=><button className="research-history-item" key={job.id} onClick={()=>onJob(job.id)}><Search size={22}/><span><strong>{job.planning?.draft?.title||job.planning?.title|| (job.dining?`Places to eat in ${job.dining.area}`:job.kind==='extract'?`Details for ${state.ideas.find(i=>i.id===job.selected_ids[0])?.title||'an idea'}`:job.brief)}</strong><span>{job.status==='ready'?'Ready to explore':job.status==='researching'?'Scout is exploring…':job.status==='queued'?'Up next':job.status==='cancelled'?'Stopped':'Needs another try'}</span></span><ArrowRight size={21}/></button>)}</section>:null}
+ {history.length?<section className="research-history"><h3>What we’ve explored</h3>{history.map(job=><button className="research-history-item" key={job.id} onClick={()=>onJob(job.id)}><Search size={22}/><span><strong>{job.dining?`Places to eat in ${job.dining.area}`:job.brief}</strong><span>{scoutHistoryStatus(job,state)}</span></span><ArrowRight size={21}/></button>)}</section>:null}
  </section>;
 }

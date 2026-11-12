@@ -1,4 +1,4 @@
-import {categories,type Job,type Idea,type Person,type AppState} from './types';
+import {categories,type Job,type Idea,type Person,type AppState,type Candidate} from './types';
 import {isFavourite,isPassed} from './companion-types';
 export type TripView='ideas'|'plan'|'scout';
 export type IdeaBoard={filter:string;favourite:string;search:string;mapView:boolean};
@@ -31,4 +31,17 @@ export function jobUrl(job:Pick<Job,'id'|'trip_id'|'kind'|'selected_ids'|'planni
  if(job.kind==='extract')return tripUrl(job.trip_id,'ideas',{idea:job.selected_ids[0],job:job.id});
  if(job.planning)return tripUrl(job.trip_id,'plan',{day:job.planning.applied_day_id||job.planning.day_id||'new',job:job.id});
  return tripUrl(job.trip_id,job.dining?.day_id?'plan':job.dining?.idea_id?'ideas':'scout',{job:job.id});
+}
+export function passedCandidateIdea(candidate:Candidate,ideas:Idea[]){
+ return ideas.find(i=>[candidate.idea_id,candidate.existing_idea_id,candidate.target_idea_id].includes(i.id)&&isPassed(i));
+}
+export function scoutHistory(jobs:Job[]){return jobs.filter(j=>j.kind!=='extract'&&j.kind!=='day'&&!j.planning);}
+export function scoutHistoryStatus(job:Job,state:Pick<AppState,'ideas'|'candidates'>){
+ if(job.status!=='ready')return job.status==='researching'?'Scout is exploring…':job.status==='queued'?'Up next':job.status==='cancelled'?'Stopped':'Needs another try';
+ const candidates=state.candidates.filter(c=>c.job_id===job.id);
+ if(!candidates.length)return job.kind==='compare'?'Comparison ready':'No suggestions found';
+ const passed=candidates.filter(c=>c.status==='dismissed'||passedCandidateIdea(c,state.ideas)).length;
+ const saved=candidates.filter(c=>c.status==='accepted'&&!passedCandidateIdea(c,state.ideas)).length;
+ const remaining=candidates.length-passed-saved;
+ return [remaining?`${remaining} to explore`:'',saved?`${saved} saved`:'',passed?`${passed} passed`:''].filter(Boolean).join(' · ');
 }

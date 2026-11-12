@@ -4,11 +4,22 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard,matchesIdeaShow,reviewableScoutJob} from '../src/lib/journeys';
+import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard,matchesIdeaShow,reviewableScoutJob,scoutHistory,scoutHistoryStatus,passedCandidateIdea} from '../src/lib/journeys';
 import {activityLink} from '../src/lib/companion-types';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate} from '../src/lib/store';
-import type {Job,Candidate} from '../src/lib/types';
+import type {Job,Candidate,Idea} from '../src/lib/types';
+
+test('Scout history keeps searches with honest result counts; detail checks and day drafts stay in their own pages',()=>{
+ const job={id:'search',kind:'research',status:'ready',trip_id:'trip',selected_ids:[]} as unknown as Job;
+ assert.deepEqual(scoutHistory([job,{...job,id:'details',kind:'extract'},{...job,id:'draft',kind:'day'}]),[job]);
+ const idea={id:'passed',reactions:[{response:'pass'}]} as Idea;
+ const candidates=[{id:'one',job_id:'search',status:'accepted',idea_id:'passed'},{id:'two',job_id:'search',status:'dismissed'},{id:'three',job_id:'search',status:'pending'},{id:'four',job_id:'search',status:'accepted',idea_id:'active'}] as Candidate[];
+ assert.equal(passedCandidateIdea(candidates[0],[idea]),idea);
+ assert.equal(scoutHistoryStatus(job,{ideas:[idea],candidates}),'1 to explore · 1 saved · 2 passed');
+ assert.equal(scoutHistoryStatus(job,{ideas:[idea],candidates:candidates.slice(0,2)}),'2 passed');
+ assert.equal(new URL(jobUrl(scoutHistory([job])[0]),'https://example.com').searchParams.has('idea'),false);
+});
 
 test('Scout review shortcut opens the newest unreviewed results, never the search form or detail checks',()=>{
  const makeJob=(id:string,date:string):Job=>({id,trip_id:'trip',kind:'research',status:'ready',created_at:date,selected_ids:[],sources:[],brief:'Shop ideas',summary:'',error:'',trip_revision:1});

@@ -4,10 +4,13 @@ import {Check,RotateCcw,Sparkles,X} from 'lucide-react';
 import {ActionForm,field,SourceLinks,type Act} from './shared';
 import {ScoutWait} from './Delight';
 import {RestaurantCard} from './Dining';
+import {passedCandidateIdea} from '@/lib/journeys';
 import {SuggestionActions} from './SuggestionActions';
 import type {AppState,Candidate,Job,Idea} from '@/lib/types';
 export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine}:{job:Job;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onInspect:(id:string)=>void;onRefine:(brief?:string,kind?:string)=>void}){
  const candidates=state.candidates.filter(c=>c.job_id===job.id),pending=['queued','researching'].includes(job.status);
+ const passed=candidates.filter(c=>c.status==='dismissed'||passedCandidateIdea(c,state.ideas));
+ const active=candidates.filter(c=>!passed.includes(c));
  const researchSources=job.kind==='extract'?job.sources.filter(source=>!candidates.some(c=>c.status!=='dismissed'&&c.sources.some(s=>s.url===source.url))):job.sources;
  const detailsSaved=job.kind==='extract'&&candidates.length>0&&candidates.every(c=>c.target_idea_id&&c.status==='accepted');
  return <section className="job-results" aria-label={job.kind==='extract'?'Scout’s details':'Scout’s results'}>
@@ -19,10 +22,10 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine}:{job:
    {job.kind==='extract'?<h3 className="inline-scout-title"><Sparkles size={22}/>Here’s what Scout found</h3>:null}
    {job.summary&&job.kind!=='extract'?<p className="job-summary">{job.summary}</p>:null}
    {!candidates.length&&job.kind!=='compare'?<p>Scout didn’t find enough to suggest. Your saved ideas haven’t changed.</p>:null}
-   <div className={job.dining?'restaurant-results':'suggestions'}>{candidates.filter(c=>c.status!=='dismissed').map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
+   <div className={job.dining?'restaurant-results':'suggestions'}>{active.map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
    {job.kind==='day'&&!job.planning?<ApplyDay job={job} state={state} act={act}/>:null}
    {researchSources.length?<details className="job-sources"><summary>Research sources</summary><SourceLinks sources={researchSources}/></details>:null}
-   {candidates.some(c=>c.status==='dismissed')?<details className="dismissed"><summary>Set aside</summary>{candidates.filter(c=>c.status==='dismissed').map(c=><div key={c.id}><span>{c.title}</span><button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'pending'}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button></div>)}</details>:null}
+   {passed.length?<details className="dismissed"><summary>Passed · {passed.length}</summary>{passed.map(c=>{const idea=passedCandidateIdea(c,state.ideas);return <div key={c.id}><span>{c.title}</span>{idea?<button className="text-button" onClick={()=>onOpen(idea.id)}>View passed idea</button>:<button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'pending'}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button>}</div>;})}</details>:null}
    </>}
    <button className="text-button job-refine" onClick={()=>onRefine()}><Sparkles size={18}/>{job.kind==='extract'?'Check the sources again':'Ask Scout to adjust this'}</button>
   </>:null}
@@ -63,7 +66,7 @@ function NewSuggestion({candidate:c,state,act,onOpen,onDay,onRefine,onMore}:{can
 }
 
 export function ApplyDay({job,state,act}:{job:Job;state:AppState;act:Act}){
- const candidates=state.candidates.filter(c=>c.job_id===job.id&&c.status!=='dismissed'),[selected,setSelected]=useState<string[]>([]);
+ const candidates=state.candidates.filter(c=>c.job_id===job.id&&c.status!=='dismissed'&&!passedCandidateIdea(c,state.ideas)),[selected,setSelected]=useState<string[]>([]);
  const selectedIds=selected.filter(id=>candidates.some(c=>c.id===id));
  return <details className="apply-day"><summary>Keep parts of this day</summary><ActionForm disabled={!selectedIds.length} label={`Add ${selectedIds.length} selected to ideas`} onSubmit={async()=>{if(!selectedIds.length)throw new Error('Select the stops you want to keep.');for(const id of selectedIds)await act('acceptCandidate',{id});setSelected([]);}}>{candidates.map(c=><label key={c.id} className="check-label"><input type="checkbox" checked={selectedIds.includes(c.id)} onChange={e=>setSelected(e.target.checked?[...selectedIds,c.id]:selectedIds.filter(x=>x!==c.id))}/>{c.title}{c.status==='accepted'?' · Added':''}</label>)}</ActionForm>
  {state.days.length?<details><summary>Add selected stops to your plan</summary><p>These stops go at the end of the day. Your existing plan stays put.</p><ActionForm disabled={!selectedIds.length} label="Add to the plan" onSubmit={async f=>{if(!selectedIds.length)throw new Error('Select the stops you want to add.');await act('applyDay',{job_id:job.id,day_id:field(f,'day_id'),revision:state.trip!.revision,candidate_ids:selectedIds});setSelected([]);}}><label>Destination day<select name="day_id">{state.days.map(d=><option key={d.id} value={d.id}>{d.title}</option>)}</select></label></ActionForm></details>:null}</details>;

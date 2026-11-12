@@ -21,6 +21,55 @@ function fixture(){
  const idea=(title:string)=>String(act('createIdea',{trip_id:t,title,category:'activity'}).ideaId);
  return {t,a,b,idea};
 }
+test('Pass hides a scheduled idea for both people without deleting its saved place; each person controls their own Pass',()=>{
+ const {t,a,idea}=fixture(),i=idea('Keep my details');act('schedule',{idea_id:i,day_id:a,timing:'Lunch'});
+ const original=db().prepare('SELECT * FROM day_items WHERE idea_id=?').get(i);
+ act('reaction',{idea_id:i,response:'pass',must_do:false});
+ assert.equal(appState(lance,t).dayItems.length,0);assert.equal(appState(tina,t).dayItems.length,0);
+ assert.equal(appState(lance,t).trips.find(x=>x.id===t)?.idea_count,0);
+ assert.deepEqual(db().prepare('SELECT * FROM day_items WHERE idea_id=?').get(i),original);
+ assert.equal(appState(lance,t).ideas[0].title,'Keep my details');
+ mutate(tina,{action:'reaction',data:{idea_id:i,response:'pass',must_do:false}});
+ act('reaction',{idea_id:i,response:null,must_do:false});assert.equal(appState(lance,t).dayItems.length,0);
+ mutate(tina,{action:'reaction',data:{idea_id:i,response:null,must_do:false}});
+ assert.deepEqual(appState(lance,t).dayItems[0],original);
+});
+test('stale Scout and scheduling actions cannot re-add a passed idea',()=>{
+ const {t,a,idea}=fixture(),i=idea('Passed stop'),j=job(t,a),c=candidate(t,j,i);
+ act('acceptCandidate',{id:c});act('reaction',{idea_id:i,response:'pass',must_do:false});
+ assert.throws(()=>act('schedule',{idea_id:i,day_id:a}),/was passed/);
+ const count=appState(lance,t).days.length;
+ assert.throws(()=>act('schedule',{idea_id:i,day_id:null,new_day:{title:'No accidental day'}}),/was passed/);
+ assert.equal(appState(lance,t).days.length,count);
+ assert.throws(()=>act('acceptCandidate',{id:c,reaction:{response:'love'},day_id:a}),/was passed/);
+ assert.throws(()=>act('saveDayDraft',{job_id:j,version:1,draft:draft([stop(i)])}),/was passed/);
+ assert.throws(()=>act('createJob',{trip_id:t,kind:'research',brief:'Use this',selected_ids:[i]}),/was passed/);
+ assert.equal(appState(lance,t).ideas[0].reactions[0].response,'pass');
+});
+test('new and retried Scout requests exclude passed ideas and retain them only as suggestions to avoid',()=>{
+ const {t,a,idea}=fixture(),i=idea('Passed walk'),keep=idea('Keep this');act('schedule',{idea_id:i,day_id:a});
+ act('reaction',{idea_id:i,response:'pass',must_do:false});
+ const j=String(act('createJob',{trip_id:t,kind:'research',brief:'Some other ideas'}).jobId);
+ const context=()=>JSON.parse((db().prepare('SELECT context FROM ai_jobs WHERE id=?').get(j) as {context:string}).context);
+ assert.deepEqual(context().ideas.map((x:{id:string})=>x.id),[keep]);assert.deepEqual(context().dayItems,[]);
+ assert.equal(context().dismissed[0].title,'Passed walk');
+ act('reaction',{idea_id:keep,response:'pass',must_do:false});act('cancelJob',{id:j});act('retryJob',{id:j});
+ assert.deepEqual(context().ideas,[]);assert.equal(context().dismissed.length,2);
+});
+test('reordering active stops skips archived stops and a later day revision preserves the archive',()=>{
+ const {t,a,idea}=fixture(),first=idea('First'),hidden=idea('Hidden'),last=idea('Last');
+ for(const i of [first,hidden,last])act('schedule',{idea_id:i,day_id:a,timing:i===hidden?'14:00':''});
+ db().prepare('UPDATE ideas SET booked=1 WHERE id=?').run(hidden);
+ act('reaction',{idea_id:hidden,response:'pass',must_do:false});
+ act('schedule',{idea_id:last,day_id:a,direction:'up'});
+ assert.deepEqual(appState(lance,t).dayItems.map(s=>s.idea_id),[last,first]);
+ const archived=db().prepare('SELECT * FROM day_items WHERE idea_id=?').get(hidden);
+ const j=job(t,a);act('applyDayDraft',{job_id:j,version:1,draft:draft([stop(last),stop(first)])});
+ assert.deepEqual(db().prepare('SELECT * FROM day_items WHERE idea_id=?').get(hidden),archived);
+ act('reaction',{idea_id:hidden,response:null,must_do:false});
+ assert.equal(appState(lance,t).dayItems.find(s=>s.idea_id===hidden)?.timing,'14:00');
+ assert.equal(appState(lance,t).ideas.find(s=>s.id===hidden)?.booked,1);
+});
 function job(t:string,day:string|null){const id=String(act('createJob',{trip_id:t,kind:'day',brief:'An easy day',planning:{day_id:day,title:'A lovely day',date:'2027-04-02'}}).jobId);db().prepare("UPDATE ai_jobs SET status='ready' WHERE id=?").run(id);return id;}
 function candidate(t:string,j:string,existing:string|null=null){const id=randomUUID();db().prepare('INSERT INTO ai_candidates(id,job_id,trip_id,title,category,reason,details,sources,evidence_date,position,existing_idea_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,j,t,'River walk','activity','A riverside afternoon',JSON.stringify({planTime:'Afternoon'}),JSON.stringify([{title:'Source',url:'https://example.com/walk'}]),now(),1,existing);return id;}
 const draft=(stops:unknown[]=[])=>({title:'A lovely day',date:'2027-04-02',stops});
