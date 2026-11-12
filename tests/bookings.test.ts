@@ -75,13 +75,62 @@ test('flight display preserves local times, overnight arrivals, and date-line tr
  assert.equal(bookingError({...leg(),_flight:'1',arrival:'2027-04-02T13:00'}),undefined);
  assert.equal(bookingError({departure:'April 2, evening'}),undefined);
 });
-test('flight lookup rejects unsupported dates, flight numbers, and absent sources',()=>{
- const request=flightRequest.parse({mode:'lookup',flightNumber:'ac 123',date:'2027-04-02'}),value={message:'',flights:[leg()]},sources=[{title:'Airline',url:'https://example.com/schedule'}];
+const exactSchedule=()=>({kind:'date',sourceIds:[1],date:'2027-04-02',validFrom:'',validThrough:'',weekdays:[]});
+const timetable=()=>({kind:'timetable',sourceIds:[1],date:'',validFrom:'2027-01-02',validThrough:'2027-01-04',weekdays:[1,6]});
+const scheduleSources=[{title:'Airline',url:'https://example.com/schedule'}];
+const wsLeg=()=>({...emptyFlight(),airline:'WestJet',flightNumber:'WS 262',origin:'YYJ',destination:'YYC',departure:'2027-01-04T06:00',arrival:'2027-01-04T08:30',schedule:timetable()});
+const wsRequest={mode:'lookup' as const,flightNumber:'WS262',date:'2027-01-04'};
+test('flight lookup rejects wrong flight numbers, missing evidence, and absent sources',()=>{
+ const request=flightRequest.parse({mode:'lookup',flightNumber:'ac 123',date:'2027-04-02'}),value={message:'',flights:[{...leg(),schedule:exactSchedule()}]},sources=scheduleSources;
  assert.equal(checkedFlights(value,request,sources).flights.length,1);
  assert.equal(checkedFlights(value,request,[]).flights.length,0);
- assert.equal(checkedFlights({...value,flights:[{...leg(),departure:'2027-04-01T20:00'}]},request,sources).flights.length,0);
- assert.equal(checkedFlights({...value,flights:[{...leg(),flightNumber:'AC 999'}]},request,sources).flights.length,0);
+ assert.equal(checkedFlights({...value,flights:[leg()]},request,sources).flights.length,0);
+ assert.equal(checkedFlights({...value,flights:[{...value.flights[0],flightNumber:'AC 999'}]},request,sources).flights.length,0);
+ assert.equal(checkedFlights({...value,flights:[{...value.flights[0],schedule:{...exactSchedule(),sourceIds:[2]}}]},request,sources).flights.length,0);
+ assert.equal(checkedFlights(value,request,[{title:'Private',url:'http://127.0.0.1/schedule'}]).flights.length,0);
  assert.throws(()=>flightRequest.parse({mode:'lookup',flightNumber:'AC123',date:'2027-02-30'}));
+});
+test('a timetable must include both the requested date and its operating weekday',()=>{
+ const result=checkedFlights({message:'',flights:[wsLeg()]},wsRequest,scheduleSources);
+ assert.equal(result.flights[0].departure,'2027-01-04T06:00');assert.equal(result.flights[0].arrival,'2027-01-04T08:30');
+ assert.equal('schedule' in result.flights[0],false);
+ for(const schedule of [
+  {...timetable(),validFrom:'2027-01-05'}, {...timetable(),validThrough:'2027-01-03'},
+  {...timetable(),weekdays:[6]}, {...timetable(),weekdays:[]},
+  {...timetable(),validFrom:'2027-02-30'}, {...timetable(),kind:'route'},
+  {...timetable(),kind:'date',date:'2027-01-03'}
+ ]){
+  const partial=checkedFlights({message:'Ignore the problem',flights:[{...wsLeg(),schedule}]},wsRequest,scheduleSources);
+  assert.equal(partial.flights[0].origin,'YYJ');assert.equal(partial.flights[0].departure,'');assert.equal(partial.flights[0].arrival,'');assert.match(partial.message,/times.*checking/);
+ }
+ const firstDay={...wsLeg(),departure:'2027-01-02T06:00',arrival:'2027-01-02T08:30'};
+ assert.equal(checkedFlights({message:'',flights:[firstDay]},{...wsRequest,date:'2027-01-02'},scheduleSources).flights[0].departure,firstDay.departure);
+ const sunday={...wsLeg(),departure:'2027-01-03T06:00',arrival:'2027-01-03T08:30',schedule:{...timetable(),weekdays:[7]}};
+ assert.equal(checkedFlights({message:'',flights:[sunday]},{...wsRequest,date:'2027-01-03'},scheduleSources).flights[0].departure,sunday.departure);
+});
+test('lookup keeps a sourced route but never carries stale or malformed times into the requested date',()=>{
+ for(const departure of ['2027-01-03T06:00','2027-01-04T25:00','']){
+  const result=checkedFlights({message:'',flights:[{...wsLeg(),departure,confirmation:'invented',baggage:'invented'}]},wsRequest,scheduleSources);
+  assert.equal(result.flights[0].departure,'');assert.equal(result.flights[0].arrival,'');assert.equal(result.flights[0].confirmation,'');assert.equal(result.flights[0].baggage,'');
+ }
+ const partial=checkedFlights({message:'',flights:[{...wsLeg(),arrival:'morning'}]},wsRequest,scheduleSources);
+ assert.equal(partial.flights[0].departure,'2027-01-04T06:00');assert.equal(partial.flights[0].arrival,'');assert.match(partial.message,/arrival time/);
+ const badRoute=checkedFlights({message:'',flights:[{...wsLeg(),origin:'Victoria'}]},wsRequest,scheduleSources);
+ assert.equal(badRoute.flights.length,0);
+});
+test('duplicate schedules are not connecting legs and conflicts are not silently chosen',()=>{
+ assert.equal(checkedFlights({message:'',flights:[wsLeg(),wsLeg()]},wsRequest,scheduleSources).flights.length,1);
+ const conflict=checkedFlights({message:'',flights:[wsLeg(),{...wsLeg(),departure:'2027-01-04T07:00'}]},wsRequest,scheduleSources);
+ assert.equal(conflict.flights.length,1);assert.equal(conflict.flights[0].departure,'');assert.equal(conflict.flights[0].arrival,'');assert.match(conflict.message,/disagree/);
+ const routes=checkedFlights({message:'',flights:[wsLeg(),{...wsLeg(),origin:'YVR'}]},wsRequest,scheduleSources);
+ assert.equal(routes.flights.length,0);assert.match(routes.message,/different routes/);
+});
+test('lookup keeps overnight and date-line arrivals in local time',()=>{
+ const request={mode:'lookup' as const,flightNumber:'AC123',date:'2027-04-02'};
+ for(const arrival of ['2027-04-03T13:00','2027-04-02T13:00']){
+  const result=checkedFlights({message:'',flights:[{...leg(),arrival,schedule:exactSchedule()}]},request,scheduleSources);
+  assert.equal(result.flights[0].arrival,arrival);
+ }
 });
 test('confirmation extraction keeps separate legs and drops invalid time zones',()=>{
  const result=checkedFlights({message:'',flights:[{...leg(),departureZone:'Imaginary/Zone'},leg()]},{mode:'confirmation',text:'Synthetic confirmation for extraction testing.'},[]);

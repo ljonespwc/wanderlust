@@ -4,7 +4,7 @@ import {ArrowRight,Check,Plane,Plus,Sparkles,X} from 'lucide-react';
 import {ActionForm,type Act} from './shared';
 import {ScoutWait} from './Delight';
 import {useFormDraft,clearDraft} from './Workspace';
-import {emptyFlight,flightDetails,localClock,localDate,type FlightLeg} from '@/lib/bookings';
+import {emptyFlight,flightDetails,localClock,localDate,validLocalTime,type FlightLeg} from '@/lib/bookings';
 import type {FlightResult} from '@/lib/flight-search';
 import type {Details} from '@/lib/types';
 
@@ -50,7 +50,7 @@ export function FlightForm({tripId,userId,aiReady,act,onSaved}:{tripId:string;us
   <button type="button" className="secondary scout-button" disabled={busy||!aiReady||(mode==='lookup'?(!number.trim()||!date):text.trim().length<20)} onClick={()=>void search()}>{busy?<ScoutWait kind="research"/>:<Sparkles size={18}/>} {busy?'Scout is checking…':mode==='lookup'?'Find flight with Scout':'Read flight details'}</button>
   {busy?<button type="button" className="text-button" onClick={()=>abort.current?.abort()}>Cancel</button>:null}
   {error?<p role="alert" className="form-error">{error}</p>:null}
-  {result?<div className="flight-import-result" role="status">{result.message?<p>{result.message}</p>:null}{result.flights.map((f,n)=><FlightVisual key={n} details={f}/>)}{result.flights.length?<button type="button" className="secondary" onClick={()=>{setDraft(d=>({...d,flights:result.flights,sources:result.sources}));setResult(null);setText('');setImportOpen(false);}}>Use these details<ArrowRight size={17}/></button>:null}</div>:null}
+  {result?<div className="flight-import-result" role="status">{result.message?<p>{result.message}</p>:null}{result.flights.map((f,n)=><FlightVisual key={n} details={f}/>)}{result.flights.length?<button type="button" className="secondary" onClick={()=>{setDraft(d=>({...d,flights:result.flights,sources:result.sources,plan:d.plan&&result.flights.every(f=>validLocalTime(f.departure))}));setResult(null);setText('');setImportOpen(false);}}>Use these details<ArrowRight size={17}/></button>:null}</div>:null}
  </section>:<button className="text-button scout-button" onClick={()=>setImportOpen(true)}><Sparkles size={18}/>Look up different flight details</button>}
  <ActionForm label={draft.plan?'Add to the plan':'Save flights'} disabled={busy} onSubmit={async()=>{
   const entryId=draft.entryId||crypto.randomUUID();setDraft(d=>({...d,entryId}));

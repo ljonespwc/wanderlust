@@ -46,8 +46,11 @@ by Scout apply here. A preview never proves availability or booking status.
 People can mark an idea already booked and add check-in/check-out dates. Booked
 stays appear across their date range in Plan. Flight entry supports manual fields,
 confirmation text, or date-specific Scout lookup using the existing Gemini setup.
-Lookup can be unavailable for future dates; confirmation text is parsed without
-web search and its raw text is not stored on the server. Every result is reviewed
+Lookup searches published timetables as well as exact-date schedules. Timetable
+times require a matching validity range and operating weekday; unverified times
+stay blank while a sourced route can still be used. Conflicting routes are not
+silently selected. Confirmation text is parsed without web search and its raw
+text is not stored on the server. Every result is reviewed
 before saving. Each leg becomes an idea, optionally scheduled on its local
 departure date. Editing a scheduled flight updates Plan with a concurrent-change
 check. No flight subscription or live flight-status monitoring is involved.
