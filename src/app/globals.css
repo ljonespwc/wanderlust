@@ -220,7 +220,8 @@ blockquote{font-size:24px;line-height:1.5;margin:24px 0;white-space:pre-line;let
 .scout-compose{max-width:950px;margin-bottom:42px}
 .scout-compose select{font-weight:600;cursor:pointer}
 .scout-compose textarea{font-size:20px;line-height:1.6;padding:18px;min-height:125px}
-.scout-compose .primary{background:var(--violet);box-shadow:0 5px 14px #7545df20}
+.scout-compose .primary,.board-empty .explore-scout{background:var(--violet);box-shadow:0 5px 14px #7545df20}
+.board-empty .explore-scout:hover{background:#6334cb;box-shadow:0 8px 20px #7545df30}
 .choose-ideas{padding-top:7px}
 .idea-choices{display:grid;grid-template-columns:minmax(0,1fr)}
 .research{padding:32px 0 45px}
