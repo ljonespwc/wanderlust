@@ -10,6 +10,7 @@ import {isPassed} from './companion-types';
 import {passedCandidateIdea} from './journeys';
 import {scoutSelection} from './scout';
 import { placesReady,mapsReady,validPlaceId } from './places';
+import {isMapIdea} from './place-types';
 import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Trip, Details, Comment, Planning, DayDraft } from './types';
 
 const text = (max=2000) => z.string().trim().max(max);
@@ -139,7 +140,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       changed(day.trip_id);return {};
     }
     case 'schedule':{
-      const p=parse(z.object({idea_id:id,day_id:id.nullable(),timing:text(120).optional(),expected:z.object({day_id:id,timing:text(120)}).nullable().optional(),direction:z.enum(['up','down']).optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional()}),v);const idea=getIdea(p.idea_id);
+      const p=parse(z.object({idea_id:id,day_id:id.nullable(),timing:text(120).optional(),expected:z.object({day_id:id,timing:text(120)}).nullable().optional(),direction:z.enum(['up','down']).optional(),map_only:z.boolean().default(false),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional()}),v);const idea=getIdea(p.idea_id);
       if(p.day_id||p.new_day||p.direction)requireActiveIdea(idea.id);
       const prior=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',idea.id);
       if(p.expected!==undefined&&(p.expected?.day_id!==(prior?.day_id||undefined)||p.expected?.timing!==(prior?.timing??undefined))&&!(p.expected===null&&!prior))throw new HttpError('This stop moved while you were editing. Close and reopen it to see the latest plan.',409);
@@ -149,8 +150,10 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       db().transaction(()=>{
         if(!p.day_id)db().prepare('DELETE FROM day_items WHERE idea_id=?').run(idea.id);
         else if(p.direction){
-          const all=rows<DayItem>("SELECT * FROM day_items WHERE day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=day_items.idea_id AND r.response='pass') ORDER BY position,id",p.day_id);const a=all.findIndex(i=>i.idea_id===idea.id), b=a+(p.direction==='up'?-1:1);
-          if(a>=0&&b>=0&&b<all.length){[all[a],all[b]]=[all[b],all[a]];all.forEach((item,index)=>db().prepare('UPDATE day_items SET position=? WHERE id=?').run(index+1,item.id));}
+          const all=rows<DayItem&{category:string}>("SELECT di.*,i.category FROM day_items di JOIN ideas i ON i.id=di.idea_id WHERE di.day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=di.idea_id AND r.response='pass') ORDER BY di.position,di.id",p.day_id);
+          const a=all.findIndex(i=>i.idea_id===idea.id),step=p.direction==='up'?-1:1;let b=a+step;
+          if(p.map_only)while(b>=0&&b<all.length&&!isMapIdea(all[b]))b+=step;
+          if(a>=0&&b>=0&&b<all.length&&(!p.map_only||isMapIdea(all[a]))){[all[a],all[b]]=[all[b],all[a]];all.forEach((item,index)=>db().prepare('UPDATE day_items SET position=? WHERE id=?').run(index+1,item.id));}
         }else{
           const n=row<{n:number}>('SELECT COALESCE(MAX(position),0)+1 n FROM day_items WHERE day_id=?',p.day_id)!.n;
           const existing=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',idea.id);

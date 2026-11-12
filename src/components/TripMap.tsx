@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,ChevronUp,ChevronDown,MapPin,Utensils} from 'lucide-react';
 import {motionAllowed,MotionList} from './Delight';
 import {request,ActionForm,Dialog,type Act} from './shared';
-import {savedPlaceId,mapSearchQuery,type Place,type TripRoute} from '@/lib/place-types';
+import {savedPlaceId,mapSearchQuery,isMapIdea,type Place,type TripRoute} from '@/lib/place-types';
 import type {AppState,Idea} from '@/lib/types';
 import type {DiningIntent} from './Dining';
 
@@ -26,14 +26,18 @@ async function loadMaps(tripId:string){
 }
 export function TripMap({state,ideas,act,onOpen,onDining,planning=false}:{state:AppState;ideas:Idea[];act:Act;onOpen:(id:string)=>void;onDining:(intent?:DiningIntent)=>void;planning?:boolean}){
  const confirmedPin=useRef('');
- const [dayId,setDayId]=useState(planning?state.days[0]?.id||'':''),[selected,setSelected]=useState(''),[places,setPlaces]=useState<Record<string,Place>>({});
+ const mapIdeas=ideas.filter(isMapIdea),mapIdeaIds=new Set(mapIdeas.map(i=>i.id));
+ const mapStops=state.dayItems.filter(item=>mapIdeaIds.has(item.idea_id));
+ const mapDayIds=new Set(mapStops.map(item=>item.day_id)),mapDays=state.days.filter(day=>mapDayIds.has(day.id));
+ const [chosenDayId,setDayId]=useState(planning?mapDays[0]?.id||'':''),[selected,setSelected]=useState(''),[places,setPlaces]=useState<Record<string,Place>>({});
+ const dayId=chosenDayId&&mapDayIds.has(chosenDayId)?chosenDayId:'';
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[retry,setRetry]=useState(0),[ready,setReady]=useState(false);
  const [locating,setLocating]=useState<Idea|null>(null),[query,setQuery]=useState(''),[matches,setMatches]=useState<Place[]|null>(null),[linking,setLinking]=useState(false),[chosen,setChosen]=useState<Place|null>(null),[pinError,setPinError]=useState('');
  const [mode,setMode]=useState<'WALK'|'DRIVE'>('WALK'),[showRoute,setShowRoute]=useState(false),[route,setRoute]=useState<TripRoute|null>(null),[routeError,setRouteError]=useState('');
  const canvas=useRef<HTMLDivElement>(null),api=useRef<GoogleMaps|null>(null),map=useRef<any>(null),markers=useRef<any[]>([]),line=useRef<any>(null);
  const tripId=state.trip!.id;
- const stops=dayId?state.dayItems.filter(i=>i.day_id===dayId):[];
- const visible=dayId?stops.map(s=>ideas.find(i=>i.id===s.idea_id)).filter((i):i is Idea=>Boolean(i)):ideas;
+ const stops=dayId?mapStops.filter(i=>i.day_id===dayId):[];
+ const visible=dayId?stops.map(s=>mapIdeas.find(i=>i.id===s.idea_id)).filter((i):i is Idea=>Boolean(i)):mapIdeas;
  const hasPins=visible.some(i=>savedPlaceId(i.details));
  const entities=visible.map(i=>`${i.id}:${savedPlaceId(i.details)||''}`).join('|');
  const order=stops.map(s=>`${s.idea_id}:${s.position}`).join('|');
@@ -63,8 +67,8 @@ export function TripMap({state,ideas,act,onOpen,onDining,planning=false}:{state:
  function chooseLocation(idea:Idea){setLocating(idea);setQuery(mapSearchQuery(idea));setMatches(null);setChosen(null);setPinError('');}
  const active=visible.find(i=>i.id===selected),place=places[selected];
  return <section className="trip-map">
-  {planning?<div className="map-tools"><label><span className="sr-only">Map day</span><select value={dayId} onChange={e=>{setDayId(e.target.value);setLocating(null);setShowRoute(false);}}><option value="">All these ideas</option>{state.days.map(d=><option key={d.id} value={d.id}>{d.title}</option>)}</select></label>
-   {dayId&&stops.length>1?<><select aria-label="Travel mode" value={mode} onChange={e=>setMode(e.target.value as 'WALK'|'DRIVE')}><option value="WALK">Walking</option><option value="DRIVE">Driving</option></select><button className="secondary" onClick={()=>setShowRoute(!showRoute)}>{showRoute?'Hide route':'Show route'}</button></>:null}
+  {planning&&mapDays.length?<div className="map-tools"><label><span className="sr-only">Map day</span><select value={dayId} onChange={e=>{setDayId(e.target.value);setLocating(null);setShowRoute(false);}}><option value="">All these ideas</option>{mapDays.map(d=><option key={d.id} value={d.id}>{d.title}</option>)}</select></label>
+   {dayId&&visible.length>1?<><select aria-label="Travel mode" value={mode} onChange={e=>setMode(e.target.value as 'WALK'|'DRIVE')}><option value="WALK">Walking</option><option value="DRIVE">Driving</option></select><button className="secondary" onClick={()=>setShowRoute(!showRoute)}>{showRoute?'Hide route':'Show route'}</button></>:null}
   </div>:null}
   <div className="map-layout"><div className="map-canvas-wrap"><div ref={canvas} className="map-canvas" aria-label="Map of trip ideas" style={{visibility:hasPins&&ready&&Object.keys(places).length?'visible':'hidden'}}/>{!hasPins?<div className="map-empty"><MapPin size={38}/><h3>{visible.length?'Where should we put these?':'A little room for plans.'}</h3><p>{visible.length?'Choose a map pin beside an idea to get started.':dayId?'Add an idea to this day, or choose another view.':'Save an idea, then choose its place on the map.'}</p></div>:!Object.keys(places).length||!ready?<div className="map-loading" role="status">{error||'Finding your places…'}</div>:null}
    {active&&place?<div className="map-place-card"><h3>{active.title}</h3><p>{place.address}</p><div><button className="text-button" onClick={()=>onOpen(active.id)}>Open idea<ArrowRight size={17}/></button><button className="text-button" onClick={()=>onDining({idea_id:active.id,area:[active.title,active.location].filter(Boolean).join(', ').slice(0,200),day_id:dayId||undefined})}><Utensils size={17}/>Food nearby</button></div><a href={place.mapsUrl} target="_blank" rel="noreferrer">Google Maps ↗</a></div>:null}
@@ -77,7 +81,7 @@ export function TripMap({state,ideas,act,onOpen,onDining,planning=false}:{state:
    {!visible.length?<p>No ideas in this view yet.</p>:null}
    {visible.map((idea,index)=>{const p=places[idea.id],item=stops.find(s=>s.idea_id===idea.id),leg=route?.legs.find(l=>l.from===idea.id);return <div data-motion-key={idea.id} key={idea.id} className={`map-idea ${selected===idea.id?'selected':''}`}>
     <div className="map-idea-main"><button className="map-idea-title" onClick={()=>p?setSelected(idea.id):chooseLocation(idea)}>{dayId?<span className="map-stop-number">{index+1}</span>:<MapPin size={20}/>}<span><strong>{idea.title}</strong><span>{p?p.address:idea.location||'Choose its place on the map'}</span></span></button>
-     {item?<div className="reorder"><button className="icon-button" disabled={index===0} aria-label={`Move ${idea.title} earlier`} onClick={()=>void act('schedule',{idea_id:idea.id,day_id:dayId,direction:'up',expected:{day_id:dayId,timing:item.timing}}).catch(()=>{})}><ChevronUp size={19}/></button><button className="icon-button" disabled={index===visible.length-1} aria-label={`Move ${idea.title} later`} onClick={()=>void act('schedule',{idea_id:idea.id,day_id:dayId,direction:'down',expected:{day_id:dayId,timing:item.timing}}).catch(()=>{})}><ChevronDown size={19}/></button></div>:null}
+     {item?<div className="reorder"><button className="icon-button" disabled={index===0} aria-label={`Move ${idea.title} earlier`} onClick={()=>void act('schedule',{idea_id:idea.id,day_id:dayId,direction:'up',map_only:true,expected:{day_id:dayId,timing:item.timing}}).catch(()=>{})}><ChevronUp size={19}/></button><button className="icon-button" disabled={index===visible.length-1} aria-label={`Move ${idea.title} later`} onClick={()=>void act('schedule',{idea_id:idea.id,day_id:dayId,direction:'down',map_only:true,expected:{day_id:dayId,timing:item.timing}}).catch(()=>{})}><ChevronDown size={19}/></button></div>:null}
     </div>
     <button className="text-button map-locate-link" onClick={()=>chooseLocation(idea)}>{p?(idea.details._pinKind==='area'?'Choose an exact spot':'Change map pin'):'Choose a map pin'}</button>
     {leg?<p className="map-leg">{leg.minutes} min {mode==='WALK'?'walk':'drive'} · {(leg.metres/1000).toFixed(1)} km to the next stop</p>:null}

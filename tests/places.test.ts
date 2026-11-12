@@ -67,6 +67,49 @@ test('a passed stop is excluded from routing even though its saved plan record r
  assert.deepEqual(await dayRoute(t,d,'WALK'),{path:[],legs:[]});
  assert.ok(db().prepare('SELECT id FROM day_items WHERE idea_id=?').get(b));
 });
+test('day routes skip flights, including old pins, without changing the itinerary',async()=>{
+ const t=String(act('createTrip',{title:'Mixed arrival day'}).tripId),d=String(act('addDay',{trip_id:t,title:'Arrival'}).dayId);
+ const create=(title:string,category:string)=>String(act('createIdea',{trip_id:t,title,category}).ideaId);
+ const first=create('Hotel','stay'),last=create('Dinner','food');
+ act('linkPlace',{id:first,revision:1,place_id:placeId});act('linkPlace',{id:last,revision:1,place_id:'ChIJsecondplace12345'});
+ act('schedule',{idea_id:first,day_id:d});
+ // Flights must not consume the route-stop allowance or require a location.
+ for(let n=0;n<13;n++){
+  const flight=create(`Flight ${n}`,'flight');
+  if(n===0)act('linkPlace',{id:flight,revision:1,place_id:'ChIJoldflightpin12345',pin_kind:'area'});
+  act('schedule',{idea_id:flight,day_id:d});
+ }
+ act('schedule',{idea_id:last,day_id:d});
+ const before=appState(person,t),original=global.fetch;let calls=0;
+ try{
+  global.fetch=async(_,init)=>{calls++;const p=JSON.parse(String(init?.body));assert.equal(p.origin.placeId,placeId);assert.equal(p.destination.placeId,'ChIJsecondplace12345');assert.deepEqual(p.intermediates,[]);assert.equal(p.travelMode,'DRIVE');return Response.json({routes:[{polyline:{encodedPolyline:'_p~iF~ps|U_ulLnnqC_mqNvxq`@'},legs:[{duration:'600s',distanceMeters:5000}]}]});};
+  const route=await dayRoute(t,d,'DRIVE');assert.equal(calls,1);assert.deepEqual(route.legs,[{from:first,to:last,minutes:10,metres:5000}]);
+  assert.deepEqual(appState(person,t).dayItems,before.dayItems);assert.deepEqual(appState(person,t).ideas,before.ideas);
+ }finally{global.fetch=original;}
+});
+test('flight-only days and one place plus flights never request a route',async()=>{
+ const t=String(act('createTrip',{title:'Flying home'}).tripId),d=String(act('addDay',{trip_id:t,title:'Flight day'}).dayId);
+ const flight=String(act('createIdea',{trip_id:t,title:'Return flight',category:'flight'}).ideaId);
+ act('schedule',{idea_id:flight,day_id:d});const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async()=>{calls++;throw new Error('No provider call expected');};
+  assert.deepEqual(await dayRoute(t,d,'WALK'),{path:[],legs:[]});
+  const hotel=String(act('createIdea',{trip_id:t,title:'Hotel',category:'stay'}).ideaId);act('schedule',{idea_id:hotel,day_id:d});
+  assert.deepEqual(await dayRoute(t,d,'DRIVE'),{path:[],legs:[]});assert.equal(calls,0);
+ }finally{global.fetch=original;}
+});
+test('map reordering skips flights while Plan reordering still includes them',()=>{
+ const t=String(act('createTrip',{title:'Map ordering'}).tripId),d=String(act('addDay',{trip_id:t,title:'Mixed day'}).dayId);
+ const ids=['flight','food','flight','activity','flight'].map((category,index)=>{
+  const id=String(act('createIdea',{trip_id:t,title:`Stop ${index}`,category}).ideaId);act('schedule',{idea_id:id,day_id:d,timing:`Time ${index}`});return id;
+ });
+ const order=()=>appState(person,t).dayItems.map(i=>i.idea_id),before=appState(person,t).dayItems;
+ act('schedule',{idea_id:ids[3],day_id:d,direction:'up',map_only:true});assert.deepEqual(order(),[ids[0],ids[3],ids[2],ids[1],ids[4]]);
+ for(const flight of [ids[0],ids[2],ids[4]])assert.deepEqual(appState(person,t).dayItems.find(i=>i.idea_id===flight),before.find(i=>i.idea_id===flight));
+ act('schedule',{idea_id:ids[3],day_id:d,direction:'down',map_only:true});assert.deepEqual(order(),ids);
+ act('schedule',{idea_id:ids[1],day_id:d,direction:'up',map_only:true});assert.deepEqual(order(),ids);
+ act('schedule',{idea_id:ids[1],day_id:d,direction:'up'});assert.deepEqual(order(),[ids[1],ids[0],ids[2],ids[3],ids[4]]);
+});
 test('API allowances survive process-independent reads and stop at the cap',()=>{
  const key=`maps-usage:${new Date().toISOString().slice(0,7)}:search`;
  db().prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').run(key,'199');
