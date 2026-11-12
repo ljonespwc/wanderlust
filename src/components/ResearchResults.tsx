@@ -11,7 +11,6 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine}:{job:
  const candidates=state.candidates.filter(c=>c.job_id===job.id),pending=['queued','researching'].includes(job.status);
  const passed=candidates.filter(c=>c.status==='dismissed'||passedCandidateIdea(c,state.ideas));
  const active=candidates.filter(c=>!passed.includes(c));
- const researchSources=job.kind==='extract'?job.sources.filter(source=>!candidates.some(c=>c.status!=='dismissed'&&c.sources.some(s=>s.url===source.url))):job.sources;
  const detailsSaved=job.kind==='extract'&&candidates.length>0&&candidates.every(c=>c.target_idea_id&&c.status==='accepted');
  return <section className="job-results" aria-label={job.kind==='extract'?'Scout’s details':'Scout’s results'}>
   {pending?<div className="job-progress" role="status"><ScoutWait kind={job.planning?'day':'research'}/><div><h3>{job.status==='queued'?'Scout is up next…':job.kind==='extract'?'Looking up the practical details…':job.planning?'Putting a day together…':job.kind==='compare'?'Comparing your ideas…':'Finding a few possibilities…'}</h3><p>You can carry on. We’ll keep this here.</p></div><button className="text-button" onClick={()=>void act('cancelJob',{id:job.id}).catch(()=>{})}>Cancel<X size={17}/></button></div>:null}
@@ -24,7 +23,6 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine}:{job:
    {!candidates.length&&job.kind!=='compare'?<p>Scout didn’t find enough to suggest. Your saved ideas haven’t changed.</p>:null}
    <div className={job.dining?'restaurant-results':'suggestions'}>{active.map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
    {job.kind==='day'&&!job.planning?<ApplyDay job={job} state={state} act={act}/>:null}
-   {researchSources.length?<details className="job-sources"><summary>Research sources</summary><SourceLinks sources={researchSources}/></details>:null}
    {passed.length?<details className="dismissed"><summary>Passed · {passed.length}</summary>{passed.map(c=>{const idea=passedCandidateIdea(c,state.ideas);return <div key={c.id}><span>{c.title}</span>{idea?<button className="text-button" onClick={()=>onOpen(idea.id)}>View passed idea</button>:<button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'pending'}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button>}</div>;})}</details>:null}
    </>}
    <button className="text-button job-refine" onClick={()=>onRefine()}><Sparkles size={18}/>{job.kind==='extract'?'Check the sources again':'Ask Scout to adjust this'}</button>
