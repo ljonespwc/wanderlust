@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {scoutChoices,scoutInitial,scoutSelection,scoutBrief,filterScoutCandidates} from '../src/lib/scout';
+import {scoutChoices,scoutInitial,scoutSelection,scoutArrangements,scoutInstructions,scoutBrief,filterScoutCandidates} from '../src/lib/scout';
 import {db,closeDb} from '../src/lib/db';
 import {appState,mutate} from '../src/lib/store';
 import type {Idea} from '../src/lib/types';
@@ -77,4 +77,56 @@ test('Scout rejects wrong-category and already-saved suggestions without inventi
  assert.deepEqual(filterScoutCandidates(candidates,undefined,'compare',saved),[]);
  assert.equal(filterScoutCandidates(candidates,undefined,'research',saved),candidates);
 });
+
+test('Scout separates arrangements from inspiration without excluding booked experiences',()=>{
+ const base=appState(people[0],trip).ideas[0];
+ const idea=(id:string,category:Idea['category'],booked=0):Idea=>({...base,id,title:id,category,booked,reactions:[{idea_id:id,user_id:people[0].id,response:'love',must_do:1}]});
+ const excluded=[idea('Outbound','flight'),idea('Return','flight',1),idea('Our condo','stay',1),idea('Avis car rental','other'),idea('Airport transfer to condo','activity',1)];
+ const included=[idea('Possible condo','stay'),idea('Dinner','food',1),idea('Museum','activity',1),idea('Scenic train ride','tour',1),idea('A walk','hike',1),idea('A guidebook','other'),idea('Desert driving tour','activity'),idea('Tour with airport transfer','tour')];
+ const passed={...idea('Passed condo','stay'),reactions:[{idea_id:'Passed condo',user_id:people[1].id,response:'pass' as const,must_do:0}]};
+ const ideas=[...excluded,...included,passed],groups=scoutChoices(ideas,'all');
+ assert.deepEqual(groups.favourites.map(i=>i.id),included.map(i=>i.id));assert.deepEqual(groups.others,[]);
+ const plain=ideas.map(i=>({...i,reactions:i.id===passed.id?i.reactions:[]}));
+ assert.deepEqual(scoutChoices(plain,'all').others.map(i=>i.id),included.map(i=>i.id));
+ assert.deepEqual(scoutChoices(ideas,'stay').favourites.map(i=>i.id),['Possible condo']);
+ assert.deepEqual(scoutChoices(ideas,'flight'),{favourites:[],others:[]});
+ assert.deepEqual(scoutSelection(ideas,'all',ideas.map(i=>i.id)),included.map(i=>i.id));
+});
+test('background arrangements keep location and timing but not private booking data or passed ideas',()=>{
+ const base=appState(people[0],trip).ideas[0];
+ const flight:Idea={...base,id:'flight-context',category:'flight',booked:0,details:{flightNumber:'WS 262',origin:'YVR',destination:'PSP',departure:'2027-01-04T09:00',arrival:'2027-01-04T12:00',departureZone:'America/Vancouver',confirmation:'PRIVATE123',baggage:'private notes'},note:'Private confirmation notes'};
+ const stay:Idea={...base,id:'stay-context',category:'stay',booked:1,location:'Movie Colony',details:{checkInDate:'2027-01-04',checkOutDate:'2027-01-15',address:'A condo address',confirmation:'PRIVATE456',doorCode:'1234'}};
+ const passed:Idea={...flight,id:'passed-context',reactions:[{idea_id:'passed-context',user_id:people[0].id,response:'pass',must_do:0}]};
+ const result=scoutArrangements([flight,stay,passed], [{id:'stop',day_id:'arrival-day',idea_id:flight.id,timing:'Morning arrival',position:1}]);
+ assert.equal(result.length,2);assert.equal(result[0].booked,false);assert.equal(result[1].booked,true);
+ assert.equal(result[0].details.departure,flight.details.departure);assert.equal(result[0].details.destination,'PSP');
+ assert.equal(result[1].location,'Movie Colony');assert.equal(result[1].details.checkOutDate,'2027-01-15');
+ assert.deepEqual(result[0].planned,[{day_id:'arrival-day',timing:'Morning arrival'}]);
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE|baggage|confirmation|doorCode|Private confirmation/);
+ assert.match(scoutInstructions({category:'all',area:'Palm Springs'},'research'),/Unbooked arrangements are tentative/);
+});
+test('submitted stale arrangements are cleared from inspiration but retained in trip context',()=>{
+ const flight=make('Outbound flight','flight'),stay=make('Booked condo','stay');
+ act('editIdea',{...appState(people[0],trip).ideas.find(i=>i.id===stay)!,booked:true});
+ const id=String(act('createJob',{trip_id:trip,kind:'research',brief:'Find interesting places',selected_ids:[flight,stay,restaurant],scout:{category:'all',area:'Porto'}}).jobId);
+ const state=appState(people[0],trip),job=state.jobs.find(j=>j.id===id)!;
+ assert.deepEqual(job.selected_ids,[restaurant]);
+ const context=JSON.parse((db().prepare('SELECT context FROM ai_jobs WHERE id=?').get(id) as {context:string}).context);
+ assert.ok(context.ideas.some((i:Idea)=>i.id===flight));assert.ok(context.ideas.some((i:Idea)=>i.id===stay));
+ assert.ok(state.ideas.some(i=>i.id===flight));
+ const extract=String(act('createJob',{trip_id:trip,kind:'extract',brief:'Check flight details',selected_ids:[flight]}).jobId);
+ assert.deepEqual(appState(people[0],trip).jobs.find(j=>j.id===extract)?.selected_ids,[flight]);
+});
+test('retry and refinement recheck newly booked stays without changing the saved ideas',()=>{
+ const stay1=make('Retry hotel one','stay'),stay2=make('Retry hotel two','stay');
+ const request={trip_id:trip,kind:'research',brief:'Quiet stays',selected_ids:[stay1,stay2],scout:{category:'stay',area:'Porto'}};
+ const id=String(act('createJob',request).jobId),compare=String(act('createJob',{...request,kind:'compare'}).jobId);
+ act('cancelJob',{id});act('cancelJob',{id:compare});act('editIdea',{...appState(people[0],trip).ideas.find(i=>i.id===stay1)!,booked:true});
+ act('retryJob',{id});assert.deepEqual(appState(people[0],trip).jobs.find(j=>j.id===id)?.selected_ids,[stay2]);
+ assert.throws(()=>act('retryJob',{id:compare}),/two to four/);
+ const refined=String(act('createJob',{...request,brief:'Closer to the water',parent_id:id}).jobId);
+ assert.deepEqual(appState(people[0],trip).jobs.find(j=>j.id===refined)?.selected_ids,[stay2]);
+ assert.equal(appState(people[0],trip).ideas.find(i=>i.id===stay1)?.booked,1);
+});
+
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

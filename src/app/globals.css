@@ -551,7 +551,7 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 .job-refine{margin-top:24px}.previous-checks,.context-history{margin-top:30px}.previous-checks button,.context-history button{display:flex;margin-top:10px}
 .research-history{margin-top:35px}.research-history h3{margin-bottom:24px}
 .research-history-item{display:flex;align-items:center;gap:22px;text-align:left;background:#f5f6fc;border:0;border-radius:18px;padding:24px;width:100%;margin:14px 0}
-.research-history-item>span{flex:1;min-width:0}.research-history-item strong{display:block;font-size:20px;overflow-wrap:anywhere}.research-history-item span span{display:block;color:var(--muted);font-size:17px;margin-top:6px}.research-history-item>svg:first-child{color:var(--violet)}
+.research-history-item>span{flex:1;min-width:0}.research-history-title{display:block;font-size:18px;font-weight:400;line-height:1.45;overflow-wrap:anywhere}.research-history-status{display:block;color:var(--muted);font-size:17px;margin-top:6px}.research-history-item>svg:first-child{color:var(--violet)}
 .inline-refine{background:#f3f0ff;padding:28px;border-radius:22px;margin:28px 0}
 .scout-invitation{display:flex;align-items:center;gap:18px;width:100%;text-align:left;margin:30px 0;padding:28px;border:0;border-radius:22px;background:#eee9ff;color:#6035c6;font-weight:600}.scout-invitation span{flex:1}
 .day-draft-workspace{max-width:960px}.day-draft-workspace .draft-fields{margin-top:27px}.workspace .plan{margin-top:30px}.workspace .plan-layout{grid-template-columns:minmax(0,1fr) 310px;gap:40px}.workspace .days{min-width:0}

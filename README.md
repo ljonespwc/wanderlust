@@ -58,6 +58,15 @@ rest of the draft. Each leg becomes an idea, optionally scheduled on its local
 departure date. Editing a scheduled flight updates Plan with a concurrent-change
 check. No flight subscription or live flight-status monitoring is involved.
 
+## Scout inspiration
+
+Scout’s saved-idea checklists exclude flights, booked stays, and clear car-rental
+or airport-transfer arrangements. Unbooked stays and experiences remain selectable,
+including booked meals, tours, and activities. Saved selections are rechecked on
+submission and retry. The excluded arrangements still supply background location
+and timing context, without confirmation references. This does not change Ideas,
+favourites, or Plan.
+
 ## Verify changes
 
 ```sh

@@ -8,6 +8,7 @@ import { HttpError } from './auth';
 import { avatarFilename } from './profile';
 import {isPassed} from './companion-types';
 import {passedCandidateIdea} from './journeys';
+import {scoutSelection} from './scout';
 import { placesReady,mapsReady,validPlaceId } from './places';
 import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Trip, Details, Comment, Planning, DayDraft } from './types';
 
@@ -167,13 +168,15 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
     case 'createJob':{
       if(!process.env.GEMINI_API_KEY)throw new HttpError('The scout is not connected yet. You can keep planning together.');
       const p=parse(z.object({trip_id:id,kind:z.enum(['extract','similar','research','compare','day']),brief:text(4000).min(1),selected_ids:z.array(id).max(20).default([]),parent_id:id.optional(),capture:ideaFields.optional(),scout:z.object({category:z.enum(['all','stay','flight','activity','tour','hike','food','other']),area:text(200),origin:text(200).optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional(),planning:z.object({day_id:id.nullable(),title:text(120).min(1),date,draft:dayDraftSchema.optional()}).optional(),dining:z.object({area:text(200).min(1),day_id:id.optional(),idea_id:id.optional(),near:z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional()}).optional()}),v);
-      const state=appState(user,p.trip_id);const selected=state.ideas.filter(i=>p.selected_ids.includes(i.id));if(selected.length!==new Set(p.selected_ids).size)throw new HttpError('Selected ideas must belong to this trip.');
+      const state=appState(user,p.trip_id);let selected=state.ideas.filter(i=>p.selected_ids.includes(i.id));if(selected.length!==new Set(p.selected_ids).size)throw new HttpError('Selected ideas must belong to this trip.');
       selected.forEach(i=>requireActiveIdea(i.id));
       if(p.dining?.idea_id)requireActiveIdea(p.dining.idea_id);
       if(p.capture&&(p.kind!=='research'||p.selected_ids.length||p.planning||p.dining||p.scout))throw new HttpError('Use this request to fill in one new idea.');
       if(p.scout){
         if(!['research','compare'].includes(p.kind)||p.planning||p.dining)throw new HttpError('Use Scout to find or compare ideas.');
         if(p.scout.category!=='all'&&selected.some(i=>i.category!==p.scout!.category))throw new HttpError('Choose saved ideas of this type.');
+        p.selected_ids=scoutSelection(state.ideas,p.scout.category,p.selected_ids);
+        selected=selected.filter(i=>p.selected_ids.includes(i.id));
         if(p.kind!=='compare'&&!p.scout.area)throw new HttpError('Add a town, region, or destination.');
         if(p.kind!=='compare'&&p.scout.category==='flight'&&!p.scout.origin)throw new HttpError('Add the city or airport you are flying from.');
         if(p.scout.category!=='flight')delete p.scout.origin;
@@ -206,8 +209,15 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       const p=parse(z.object({id}),v);db().prepare("UPDATE ai_jobs SET status='cancelled',updated_at=? WHERE id=? AND status IN ('queued','researching')").run(now(),p.id);return {};
     }
     case 'retryJob':{
-      const p=parse(z.object({id}),v);const j=row<{trip_id:string;selected_ids:string;context:string}>('SELECT trip_id,selected_ids,context FROM ai_jobs WHERE id=? AND status IN (\'failed\',\'cancelled\')',p.id);if(!j)throw new HttpError('This request cannot be retried.');
-      const state=appState(user,j.trip_id);(JSON.parse(j.selected_ids) as string[]).forEach(requireActiveIdea);const context=JSON.parse(j.context);if(context.dining?.idea_id)requireActiveIdea(context.dining.idea_id);db().prepare("UPDATE ai_jobs SET status='queued',error='',claimed_at=NULL,trip_revision=?,context=?,updated_at=? WHERE id=?").run(state.trip!.revision,JSON.stringify({...JSON.parse(j.context),travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),...scoutContext(state)}),now(),p.id);return {};
+      const p=parse(z.object({id}),v);const j=row<{trip_id:string;kind:string;selected_ids:string;context:string}>('SELECT trip_id,kind,selected_ids,context FROM ai_jobs WHERE id=? AND status IN (\'failed\',\'cancelled\')',p.id);if(!j)throw new HttpError('This request cannot be retried.');
+      const state=appState(user,j.trip_id),context=JSON.parse(j.context);let selectedIds=JSON.parse(j.selected_ids) as string[];selectedIds.forEach(requireActiveIdea);
+      if(context.scout){
+        selectedIds=scoutSelection(state.ideas,context.scout.category,selectedIds);
+        const selected=state.ideas.filter(i=>selectedIds.includes(i.id));
+        if(j.kind==='compare'&&(selected.length<2||selected.length>4||new Set(selected.map(i=>i.category)).size!==1))throw new HttpError('Choose two to four ideas of the same type to compare.');
+      }
+      if(context.dining?.idea_id)requireActiveIdea(context.dining.idea_id);
+      db().prepare("UPDATE ai_jobs SET status='queued',error='',claimed_at=NULL,trip_revision=?,selected_ids=?,context=?,updated_at=? WHERE id=?").run(state.trip!.revision,JSON.stringify(selectedIds),JSON.stringify({...context,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),...scoutContext(state)}),now(),p.id);return {};
     }
     case 'candidateStatus':{
       const p=parse(z.object({id,status:z.enum(['pending','dismissed'])}),v);db().prepare("UPDATE ai_candidates SET status=? WHERE id=? AND status!='accepted'").run(p.status,p.id);return {};
