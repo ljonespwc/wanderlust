@@ -28,7 +28,7 @@ export function FlightFields({value,onChange,prefix='flight'}:{value:FlightLeg;o
  </div>;
 }
 type Draft={entryId:string;flights:FlightLeg[];booked:boolean;plan:boolean;sources:FlightResult['sources']};
-export function FlightForm({tripId,userId,aiReady,act,onSaved,onBack}:{tripId:string;userId:string;aiReady:boolean;act:Act;onSaved:(ids:string[],plan:boolean)=>void;onBack:()=>void}){
+export function FlightForm({tripId,userId,aiReady,act,onSaved}:{tripId:string;userId:string;aiReady:boolean;act:Act;onSaved:(ids:string[],plan:boolean)=>void}){
  const key=`${userId}:flights:${tripId}`;
  const [draft,setDraft]=useFormDraft<Draft>(key,{entryId:'',flights:[emptyFlight()],booked:false,plan:true,sources:[]});
  const [mode,setMode]=useState<'lookup'|'confirmation'>('lookup'),[number,setNumber]=useState(''),[date,setDate]=useState(''),[text,setText]=useState('');
@@ -52,7 +52,7 @@ export function FlightForm({tripId,userId,aiReady,act,onSaved,onBack}:{tripId:st
   {error?<p role="alert" className="form-error">{error}</p>:null}
   {result?<div className="flight-import-result" role="status">{result.message?<p>{result.message}</p>:null}{result.flights.map((f,n)=><FlightVisual key={n} details={f}/>)}{result.flights.length?<button type="button" className="secondary" onClick={()=>{setDraft(d=>({...d,flights:result.flights,sources:result.sources}));setResult(null);setText('');setImportOpen(false);}}>Use these details<ArrowRight size={17}/></button>:null}</div>:null}
  </section>:<button className="text-button scout-button" onClick={()=>setImportOpen(true)}><Sparkles size={18}/>Look up different flight details</button>}
- <ActionForm label={draft.plan?'Add to the plan':'Save flights'} disabled={busy} secondary={<button type="button" className="text-button" onClick={onBack}>Back to idea</button>} onSubmit={async()=>{
+ <ActionForm label={draft.plan?'Add to the plan':'Save flights'} disabled={busy} onSubmit={async()=>{
   const entryId=draft.entryId||crypto.randomUUID();setDraft(d=>({...d,entryId}));
   const r=await act('saveFlights',{trip_id:tripId,entry_id:entryId,flights:draft.flights,booked:draft.booked,add_to_plan:draft.plan,sources:draft.sources});clearDraft(key);onSaved(r.ideaIds as string[],draft.plan);
  }}>

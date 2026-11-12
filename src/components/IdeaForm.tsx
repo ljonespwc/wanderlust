@@ -15,8 +15,8 @@ export function IdeaCapture({open,flight=false,userId,tripId,state,act,onClose,o
  const [started,setStarted]=useState(open),[flightMode,setFlightMode]=useState(flight);
  useEffect(()=>{if(open)setStarted(true);},[open]);
  useEffect(()=>{if(open)setFlightMode(flight);},[open,flight]);
- // Closing keeps the draft and staged file; discarding or saving removes them.
- return open||started?<Dialog title={flightMode?'Add a flight':'Add an idea'} open={open} onClose={onClose} wide><div hidden={flightMode}><IdeaForm active={!flightMode} draftKey={`${userId}:idea-capture:${tripId}`} tripId={tripId} state={state} act={act} onFlight={()=>setFlightMode(true)} onCancel={()=>{setStarted(false);onClose();}} onSaved={id=>{setStarted(false);onSaved(id);}}/></div>{flightMode?<FlightForm tripId={tripId} userId={userId} aiReady={state.aiReady} act={act} onBack={()=>setFlightMode(false)} onSaved={(ids,plan)=>{setStarted(false);onFlightsSaved(ids,plan);}}/>:null}</Dialog>:null;
+ // Closing keeps the draft and staged file; saving removes them.
+ return open||started?<Dialog title={flightMode?'Add a flight':'Add an idea'} open={open} onClose={onClose} wide><div hidden={flightMode}><IdeaForm active={!flightMode} draftKey={`${userId}:idea-capture:${tripId}`} tripId={tripId} state={state} act={act} onFlight={()=>setFlightMode(true)} onSaved={id=>{setStarted(false);onSaved(id);}}/></div>{flightMode?<FlightForm tripId={tripId} userId={userId} aiReady={state.aiReady} act={act} onSaved={(ids,plan)=>{setStarted(false);onFlightsSaved(ids,plan);}}/>:null}</Dialog>:null;
 }
 type FormDraft=IdeaDraft&{booked:boolean;jobId:string;candidateId:string;saved?:{id:string;revision:number}};
 function initialDraft(idea:Idea|undefined,draftKey?:string):FormDraft{
@@ -65,7 +65,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,onF
  const structuredFlight=form.category==='flight'&&details._flight==='1';
  const syncFlight=Boolean(structuredFlight&&flightSchedule&&details.departure!==idea?.details.departure);
  const namedFields=structuredFlight?[]:detailFields[form.category].filter(([k])=>k!=='dates'||Boolean(details.dates&&!details.checkInDate&&!details.checkOutDate)),extraFields=Object.keys(details).filter(k=>!k.startsWith('_')&&!namedFields.some(([name])=>name===k)&&!(structuredFlight&&k in flightDetails(details))&&!['checkInDate','checkOutDate','price','currency','priceBasis','checkedAt','partySize','amount_minor','currency_digits','evidenceDate','evidenceNotes','photoCredit'].includes(k));
- return <div className="idea-capture-form"><ActionForm disabled={photoBusy||scoutBusy} label={idea?'Save changes':'Save idea'} secondary={onCancel?<button className="text-button" type="button" onClick={()=>{requestId.current++;if(pending)void act('cancelJob',{id:job!.id}).catch(()=>{});clear();onCancel();}}>{idea?'Discard changes':'Discard'}</button>:undefined} onSubmit={async()=>{
+ return <div className="idea-capture-form"><ActionForm disabled={photoBusy||scoutBusy} label={idea?'Save changes':'Save idea'} secondary={idea&&onCancel?<button className="text-button" type="button" onClick={()=>{requestId.current++;if(pending)void act('cancelJob',{id:job!.id}).catch(()=>{});clear();onCancel();}}>Discard changes</button>:undefined} onSubmit={async()=>{
   const values=ideaValues(form,Boolean(photo)),current=form.saved||(idea?{id:idea.id,revision:idea.revision}:null);
   const result=current?await act('editIdea',{...values,id:current.id,revision:current.revision,booked:form.booked,...(syncFlight?{flight_schedule:{day_id:flightSchedule!.day_id,timing:flightSchedule!.timing}}:{})}):form.candidateId?await act('acceptCandidate',{id:form.candidateId,...values,booked:form.booked}):await act('createIdea',{...values,trip_id:tripId,booked:form.booked});
   const ideaId=current?.id||String(result.ideaId);setForm(f=>({...f,saved:{id:ideaId,revision:current?current.revision+1:1}}));
