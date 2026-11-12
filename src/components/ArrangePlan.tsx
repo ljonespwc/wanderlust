@@ -1,8 +1,9 @@
 'use client';
 import {useEffect,useRef,useState,type DragEvent} from 'react';
-import {CalendarCheck,Check,GripVertical,LockKeyhole,Pencil,Plus,Search,Sparkles,Undo2,Utensils} from 'lucide-react';
+import {CalendarCheck,CalendarMinus,Check,ChevronDown,GripVertical,Info,LockKeyhole,MapPin,Pencil,Plus,Search,Sparkles,Undo2,Utensils} from 'lucide-react';
 import {ActionForm,Dialog,type Act} from './shared';
-import {categoryStyle} from './IdeaPhoto';
+import {IdeaPhoto,categoryStyle} from './IdeaPhoto';
+import {FlightVisual} from './Flights';
 import {MotionList} from './Delight';
 import {isPassed} from '@/lib/companion-types';
 import type {AppState,Day,DayItem,Idea} from '@/lib/types';
@@ -19,6 +20,7 @@ const movable=(idea:Idea)=>idea.category!=='flight'&&!(idea.category==='stay'&&i
 // All drag state is temporary; nothing is saved until a valid drop is accepted.
 export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,onPlanDay,onJob,onAddIdea}:Props){
  const [search,setSearch]=useState(''),[category,setCategory]=useState('all');
+ const [expandedId,setExpandedId]=useState<string|null>(null);
  const [dragging,setDragging]=useState(''),[target,setTarget]=useState<Destination|null>(null),[busy,setBusy]=useState(false);
  const [removal,setRemoval]=useState<Picked|null>(null),[notice,setNotice]=useState<Notice|null>(null);
  const picked=useRef<Picked|null>(null),saving=useRef(false);
@@ -35,9 +37,9 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,o
  }
  function start(e:DragEvent<HTMLButtonElement>,idea:Idea){
   if(saving.current||!movable(idea)){e.preventDefault();return;}
-  picked.current=snapshot(idea);setDragging(idea.id);
+  picked.current=snapshot(idea);setDragging(idea.id);setExpandedId(null);
   e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-wanderlust-idea',idea.id);
-  const card=e.currentTarget.closest<HTMLElement>('[data-arrange-card]');if(card)e.dataTransfer.setDragImage(card,25,25);
+  const card=e.currentTarget.closest<HTMLElement>('[data-arrange-handle-row]')||e.currentTarget.closest<HTMLElement>('[data-arrange-card]');if(card)e.dataTransfer.setDragImage(card,25,25);
  }
  function highlight(destination:Destination){setTarget(current=>current?.dayId===destination.dayId&&current?.beforeId===destination.beforeId?current:destination);}
  function overDay(e:DragEvent<HTMLElement>,dayId:string){
@@ -101,11 +103,23 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDay,onDining,o
     return <section key={day.id} className={`${styles.day} ${active?styles.dropDay:''}`} aria-label={`Day ${index+1}: ${day.title}`} data-drop-day={day.id} onDragOver={e=>overDay(e,day.id)} onDrop={e=>drop(e,target?.dayId===day.id?target:{dayId:day.id,beforeId:null})}>
      <header className={styles.dayHeading}><span className={styles.dayNumber}>{String(index+1).padStart(2,'0')}</span><h3><button onClick={()=>onDay(day.id)}>{day.title}</button></h3><span className={styles.date}>{day.date?new Date(day.date+'T12:00:00').toLocaleDateString('en-CA',{month:'short',day:'numeric'}):'Date flexible'}</span><button className={styles.editDay} aria-label={`Edit ${day.title}`} title="Edit day" onClick={()=>onEdit(day)}><Pencil size={17}/></button></header>
      <div className={styles.dayBody}><MotionList className={styles.stops}>{items.map(item=>{
-      const idea=byId.get(item.idea_id)!,canDrag=movable(idea),Icon=categoryStyle[idea.category].Icon;
+      const idea=byId.get(item.idea_id)!,canDrag=movable(idea),Icon=categoryStyle[idea.category].Icon,expanded=expandedId===idea.id,previewId=`arrange-preview-${idea.id}`;
       return <article key={item.id} data-motion-key={item.id} data-arrange-card data-drop-stop={item.id} data-idea={idea.id} className={`${styles.stop} ${dragging===idea.id?styles.dragging:''} ${active&&target?.beforeId===item.id?styles.before:''}`}>
+       <div className={styles.stopSummary} data-arrange-handle-row>
        {canDrag?handle(idea,`from ${day.title}`):<span className={styles.locked} title="Use the booking details to change dates"><LockKeyhole size={17}/></span>}
-       <span className={`${styles.stopIcon} category-${idea.category}`}><Icon size={21}/></span><button className={styles.stopName} onClick={()=>onOpen(idea.id)}>{idea.title}</button>
+       <button className={styles.stopToggle} aria-expanded={expanded} aria-controls={previewId} onClick={()=>setExpandedId(expanded?null:idea.id)}><span className={`${styles.stopIcon} category-${idea.category}`}><Icon size={21}/></span><span className={styles.stopName}>{idea.title}</span><ChevronDown className={styles.chevron} size={17}/></button>
        <button className={styles.timing} aria-label={`Edit time and day for ${idea.title}`} onClick={()=>onSchedule(idea,item)}>{item.timing||'Set time'}<Pencil size={14}/></button>
+       </div>
+       <div className={styles.preview} id={previewId} hidden={!expanded}>
+        {expanded?<><div className={`${styles.previewContent} ${idea.category==='flight'?styles.flightPreview:''}`}>
+         {idea.category==='flight'?idea.details._flight==='1'?<FlightVisual details={idea.details} booked={Boolean(idea.booked)}/>:null:<IdeaPhoto idea={idea}/>}
+         {idea.location||idea.note?<div className={styles.previewText}>{idea.location?<p className={styles.location}><MapPin size={17}/><span>{idea.location}</span></p>:null}{idea.note?<p className={styles.description}>{idea.note}</p>:null}</div>:null}
+        </div><div className={styles.previewActions} aria-label={`Actions for ${idea.title}`}>
+         <button disabled={busy} onClick={()=>onSchedule(idea,item)}><Pencil size={17}/>Time &amp; day</button>
+         {canDrag?<button disabled={busy} onClick={()=>setRemoval(snapshot(idea))}><CalendarMinus size={17}/>Remove from plan</button>:null}
+         <button onClick={()=>onOpen(idea.id)}><Info size={17}/>All details</button>
+        </div></>:null}
+       </div>
       </article>;
      })}</MotionList>
      <div className={`${styles.landing} ${active&&!target?.beforeId?styles.landingActive:''}`} aria-hidden={items.length>0&&!dragging}>{!items.length?'Drop an idea here':active&&!target?.beforeId?'Drop here':''}</div>
