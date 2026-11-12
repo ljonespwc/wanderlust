@@ -69,7 +69,7 @@ export function FlightForm({tripId,userId,aiReady,act,onSaved}:{tripId:string;us
   <button type="button" className="secondary scout-button" disabled={!canSearch} onClick={()=>void search()}>{busy?<ScoutWait kind="research"/>:<Sparkles size={18}/>} {busy?'Scout is checking…':mode==='lookup'?'Find flight with Scout':'Read flight details'}</button>
   {busy?<button type="button" className="text-button" onClick={()=>abort.current?.abort()}>Cancel</button>:null}
   {error?<p role="alert" className="form-error">{error}</p>:null}
-  {result?<div className="flight-import-result" role="status">{result.message?<p>{result.message}</p>:null}{result.flights.map((f,n)=><FlightVisual key={n} details={f}/>)}{result.flights.length?<button type="button" className="secondary" onClick={useResult}>Use these details<ArrowRight size={17}/></button>:null}</div>:null}
+  {result?<div className="flight-import-result" role="status">{result.message?<p>{result.message}</p>:null}{result.flights.map((f,n)=><FlightVisual key={n} details={f}/>)}{result.flights.length?<button type="button" className="primary" onClick={useResult}>Use these details<ArrowRight size={17}/></button>:null}</div>:null}
    </section>:null}
    <FlightFields value={flight} prefix={`flight${index}`} onChange={flight=>{if(scoutIndex===index)resetResult();setDraft(d=>({...d,flights:d.flights.map((f,n)=>n===index?flight:f)}));}}/>
   </section>)}
