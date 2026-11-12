@@ -96,6 +96,22 @@ test('selective detail review keeps the human title, unchecked details and stale
  assert.throws(()=>act('acceptCandidate',{id:stale,target_revision:after.revision,title:after.title,details:{duration:'Stale'}}),/changed/i);
  assert.equal(appState(person,t).ideas.find(i=>i.id===idea)?.details.duration,'Two hours');
 });
+test('saving all Scout details enriches the existing idea without duplicating it or replacing personal context',()=>{
+ const t=String(act('createTrip',{title:'Portugal'}).tripId),idea=String(act('createIdea',{trip_id:t,title:'Our port shop',category:'activity',location:'Porto',note:'Pick a bottle for dinner.',details:{duration:'One hour',personalTip:'Go after lunch'}}).ideaId);
+ const original=appState(person,t).ideas.find(i=>i.id===idea)!;
+ const j=String(act('createJob',{trip_id:t,kind:'extract',brief:'Check its details',selected_ids:[idea]}).jobId),c=randomUUID();
+ const details={duration:'30–60 minutes',address:'A shop in Porto',phone:'+351 000 000 000',openingHours:'Published hours; check holidays.'},sources=[{title:'Shop website',url:'https://example.com/shop'}];
+ db().prepare("UPDATE ai_jobs SET status='ready' WHERE id=?").run(j);
+ db().prepare('INSERT INTO ai_candidates(id,job_id,trip_id,title,category,reason,details,sources,gaps,evidence_date,position,target_idea_id,target_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(c,j,t,'Scout’s proposed title','activity','A specialist shop',JSON.stringify(details),JSON.stringify(sources),'Holiday hours unconfirmed.',now(),1,idea,original.revision);
+ const data={id:c,target_revision:original.revision,title:original.title,details};
+ assert.equal(act('acceptCandidate',data).ideaId,idea);
+ assert.equal(act('acceptCandidate',data).ideaId,idea);
+ const state=appState(person,t),saved=state.ideas.find(i=>i.id===idea)!;
+ assert.equal(state.ideas.length,1);assert.equal(saved.title,original.title);assert.equal(saved.note,original.note);assert.equal(saved.location,original.location);
+ for(const [key,value] of Object.entries(details))assert.equal(saved.details[key],value);
+ assert.equal(saved.details.personalTip,'Go after lunch');assert.equal(saved.details.evidenceNotes,'Holiday hours unconfirmed.');assert.deepEqual(saved.sources,sources);
+ assert.equal(saved.revision,original.revision+1);assert.equal(state.candidates.find(i=>i.id===c)?.status,'accepted');
+});
 test('editing a suggestion saves the explanation and location without losing AI attribution',()=>{
  const t=String(act('createTrip',{title:'Palm Springs'}).tripId);
  const j=String(act('createJob',{trip_id:t,kind:'research',brief:'Find a condo'}).jobId),c=randomUUID();
