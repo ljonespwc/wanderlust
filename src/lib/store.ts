@@ -128,6 +128,15 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       days.forEach((d,index)=>db().prepare('UPDATE trip_days SET position=? WHERE id=?').run(index+1,d.id));
       db().prepare('UPDATE trip_days SET title=?,date=? WHERE id=?').run(p.title,p.date,day.id);changed(day.trip_id);return {};
     }
+    case 'deleteDay':{
+      const p=parse(z.object({id,revision:z.number().int()}),v);
+      const day=row<Day>('SELECT * FROM trip_days WHERE id=?',p.id);if(!day)throw new HttpError('This day was not found.',404);
+      if(getTrip(day.trip_id).revision!==p.revision)throw new HttpError('The trip changed while you were editing. Close and reopen this day before deleting it.',409);
+      db().prepare('DELETE FROM day_items WHERE day_id=?').run(day.id);
+      db().prepare('DELETE FROM trip_days WHERE id=?').run(day.id);
+      rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',day.trip_id).forEach((d,index)=>db().prepare('UPDATE trip_days SET position=? WHERE id=?').run(index+1,d.id));
+      changed(day.trip_id);return {};
+    }
     case 'schedule':{
       const p=parse(z.object({idea_id:id,day_id:id.nullable(),timing:text(120).optional(),expected:z.object({day_id:id,timing:text(120)}).nullable().optional(),direction:z.enum(['up','down']).optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional()}),v);const idea=getIdea(p.idea_id);
       if(p.day_id||p.new_day||p.direction)requireActiveIdea(idea.id);

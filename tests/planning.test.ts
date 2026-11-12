@@ -98,6 +98,53 @@ test('planning metadata is exposed without leaking the stored AI context',()=>{
  assert.throws(()=>act('createJob',{trip_id:t,kind:'research',brief:'x',planning:{day_id:a,title:'x',date:null}}),/day request/);
  const foreign=fixture();assert.throws(()=>act('createJob',{trip_id:t,kind:'day',brief:'x',planning:{day_id:foreign.a,title:'x',date:null}}),/this trip/);
 });
+test('removing a stop preserves the saved idea and refuses to unschedule a concurrent move',()=>{
+ const {t,a,b,idea}=fixture(),i=idea('Keep this walk');
+ act('reaction',{idea_id:i,response:'love',must_do:true});act('comment',{idea_id:i,body:'Keep this for another afternoon.'});
+ act('schedule',{idea_id:i,day_id:a,timing:'Lunch'});
+ const saved=appState(lance,t);
+ act('schedule',{idea_id:i,day_id:null,expected:{day_id:a,timing:'Lunch'}});
+ assert.equal(appState(lance,t).dayItems.length,0);
+ assert.deepEqual(appState(lance,t).ideas,saved.ideas);assert.deepEqual(appState(lance,t).comments,saved.comments);
+ act('schedule',{idea_id:i,day_id:b,timing:'Dinner',expected:null});
+ assert.throws(()=>act('schedule',{idea_id:i,day_id:null,expected:{day_id:a,timing:'Lunch'}}),/stop moved/);
+ assert.equal(appState(lance,t).dayItems[0].day_id,b);
+});
+test('deleting a day keeps every idea, booking, reaction and comment, and only removes its placements',()=>{
+ const {t,a,b,idea}=fixture(),keep=idea('Booked tour'),passed=idea('Passed idea'),elsewhere=idea('Another day');
+ for(const i of [keep,passed])act('schedule',{idea_id:i,day_id:a,timing:'Morning'});
+ act('schedule',{idea_id:elsewhere,day_id:b,timing:'Afternoon'});
+ db().prepare('UPDATE ideas SET booked=1,details=? WHERE id=?').run(JSON.stringify({bookingReference:'QA-only',address:'A saved address'}),keep);
+ act('reaction',{idea_id:keep,response:'love',must_do:true});act('reaction',{idea_id:passed,response:'pass',must_do:false});
+ act('comment',{idea_id:keep,body:'Keep the booking.'});
+ db().prepare('INSERT INTO media (id,trip_id,idea_id,filename,thumbnail,mime,alt,source_url,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(randomUUID(),t,keep,'qa.jpg','qa-thumb.jpg','image/jpeg','Saved photo','https://example.com/photo',now());
+ const before=appState(lance,t),revision=getTrip(t).revision;
+ act('deleteDay',{id:a,revision});const after=appState(lance,t);
+ assert.deepEqual(after.ideas,before.ideas);assert.deepEqual(after.comments,before.comments);
+ assert.deepEqual(after.dayItems,before.dayItems.filter(item=>item.day_id===b));
+ assert.equal((db().prepare('SELECT count(*) n FROM day_items WHERE day_id=?').get(a) as {n:number}).n,0);
+ assert.deepEqual(after.days.map(d=>[d.id,d.position]),[[b,1]]);assert.equal(getTrip(t).revision,revision+1);
+ assert.equal(appState(tina,t).days.length,1);assert.equal(appState(tina,t).ideas.length,3);
+ act('reaction',{idea_id:passed,response:null,must_do:false});assert.ok(!appState(lance,t).dayItems.some(item=>item.idea_id===passed));
+ assert.deepEqual(db().pragma('foreign_key_check'),[]);
+});
+test('stale or repeated day deletion cannot remove current plans',()=>{
+ const {t,a,b,idea}=fixture(),i=idea('Someone added this'),revision=getTrip(t).revision;
+ mutate(tina,{action:'schedule',data:{idea_id:i,day_id:a,timing:'10:00'}});
+ const before=appState(lance,t);
+ assert.throws(()=>act('deleteDay',{id:a,revision}),/trip changed/);
+ assert.deepEqual(appState(lance,t).days,before.days);assert.deepEqual(appState(lance,t).dayItems,before.dayItems);
+ act('deleteDay',{id:a,revision:getTrip(t).revision});
+ const current=getTrip(t).revision;
+ assert.throws(()=>act('deleteDay',{id:a,revision:current}),/not found/);
+ assert.equal(getTrip(t).revision,current);assert.equal(appState(lance,t).days[0].id,b);
+});
+test('deleting the last empty day leaves the trip and its unscheduled ideas intact',()=>{
+ const {t,a,b,idea}=fixture(),i=idea('Still an idea'),foreign=fixture();
+ act('deleteDay',{id:a,revision:getTrip(t).revision});act('deleteDay',{id:b,revision:getTrip(t).revision});
+ const state=appState(lance,t);assert.equal(state.days.length,0);assert.equal(state.ideas[0].id,i);assert.equal(state.trip?.id,t);
+ assert.equal(appState(lance,foreign.t).days.length,2);
+});
 test('new AI days save atomically, keep provenance, and cannot be applied twice',()=>{
  const {t,idea}=fixture(),i=idea('A human find'),j=job(t,null),c=candidate(t,j);
  const d=draft([suggestion(c),stop(i,'Evening')]);const before=getTrip(t).revision;
