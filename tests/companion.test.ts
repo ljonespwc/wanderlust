@@ -97,9 +97,20 @@ test('sign-out and expired subscriptions remove pending deliveries; provider exp
 test('untrusted push endpoints cannot make the server fetch private or arbitrary URLs',()=>{
  const s=subscribe().sub;for(const endpoint of ['http://127.0.0.1','https://localhost','https://web.push.apple.com.attacker.invalid/send','https://fcm.googleapis.com:7100/send','https://u:p@fcm.googleapis.com/send'])assert.throws(()=>validateSubscription({...s,endpoint}));
 });
-test('guide progress follows saved actions and dismissal stays personal',()=>{
- const t=setup();companionMutate(lance,'guide',{mode:'active',step:1});assert.equal(preferences(lance.id).guide.added,false);companionMutate(lance,'guide',{mode:'paused'});assert.equal(preferences(tina.id).guide.mode,'new');
- companionMutate(lance,'guide',{mode:'active',step:1});idea(t);assert.equal(preferences(lance.id).guide.step,2);assert.equal(preferences(lance.id).guide.added,true);assert.equal(preferences(tina.id).guide.added,false);
+test('welcome and hint dismissal stay personal without inventing contributions',()=>{
+ const t=setup();companionMutate(lance,'guide',{mode:'done',travelStyleAsked:true,reactionsSeen:true,planSeen:true,scoutSeen:true,added:true,reacted:true});
+ const guide=preferences(lance.id).guide;
+ assert.equal(guide.mode,'done');assert.equal(guide.reactionsSeen,true);assert.equal(guide.planSeen,true);assert.equal(guide.scoutSeen,true);
+ assert.equal(guide.added,false);assert.equal(guide.reacted,false);
+ assert.equal(preferences(tina.id).guide.mode,'new');assert.equal(preferences(tina.id).guide.travelStyleAsked,false);assert.equal(preferences(tina.id).guide.reactionsSeen,false);
+ idea(t);assert.equal(preferences(lance.id).guide.added,true);assert.equal(preferences(tina.id).guide.added,false);
+ companionMutate(lance,'guide',{mode:'active'});assert.equal(preferences(lance.id).guide.mode,'active');assert.equal(preferences(lance.id).guide.planSeen,true);
+});
+test('older guide records keep their progress and receive the new hint default',()=>{
+ setup();companionMutate(lance,'guide',{mode:'paused',step:2,travelStyleAsked:true});
+ const previous=preferences(lance.id).guide;const {reactionsSeen,...legacy}=previous;assert.equal(reactionsSeen,false);
+ db().prepare('UPDATE companion_preferences SET guide=? WHERE user_id=?').run(JSON.stringify(legacy),lance.id);
+ assert.deepEqual(preferences(lance.id).guide,previous);
 });
 test('older activity remains reachable and mark-all-read respects its captured cutoff',()=>{
  const t=setup(),i=idea(t);db().prepare('DELETE FROM activity').run();

@@ -12,6 +12,7 @@ import {activityLink,activityText} from '../src/lib/companion-types';
 import {emptyTravelStyle,styleValues,travelContext,styleQuestions,type TravelStyle} from '../src/lib/travel-style';
 import {sharedTravelStyle,resetTravelStyle} from '../src/lib/travel-style-store';
 import {runResearch,type Work} from '../src/lib/ai';
+import {emptyTaste,tasteValues} from '../src/lib/travel-taste';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-style-'));
 process.env.WANDERLUST_DATA_DIR=directory;process.env.BETTER_AUTH_SECRET='isolated-style-test-secret-never-used-live';process.env.GEMINI_API_KEY='isolated-style-test';
 await import('../scripts/migrate');
@@ -85,6 +86,57 @@ test('both actual Gemini request stages receive preferences, while extraction ha
   calls.length=0;await runResearch({...work,kind:'extract'},new AbortController().signal);assert.equal(calls.length,2);
   assert.ok(JSON.parse(calls[0]).tools.some((tool:{googleSearch?:unknown})=>tool.googleSearch));
   for(const body of calls){assert.ok(!body.includes('Step-free access'));assert.ok(!body.includes('Shared by Lance and Tina'));assert.match(body,/Fill in the ONE selected saved idea/);assert.match(body,/opening hours/);}
+ }finally{globalThis.fetch=original;}
+});
+test('visual survey choices persist for both people and distinguish preferred from required amenities',()=>{
+ const taste={...emptyTaste(),priorities:['food','value','location'] as const,interests:['markets','coast','art'] as const,stayTypes:['apartment'] as const,stayQualities:['character','comfort'] as const,stayFeatures:{kitchen:'require',pool:'prefer'},walkDuration:'medium',walkTerrain:'hills'};
+ const s=save(lance,{taste});assert.deepEqual(s.taste,taste);assert.deepEqual(appState(tina,otherTrip).travelStyle.taste,taste);
+ const stay=travelContext(s,'research',false,'stay')!;
+ assert.ok(stay.priorities.some(p=>p.preference==='A kitchen'&&p.value.startsWith('Required')));
+ assert.ok(stay.priorities.some(p=>p.preference==='A pool'&&p.value.includes('optional')));
+ assert.ok(stay.priorities.some(p=>p.value.includes('Apartments and condos')));
+ assert.ok(!stay.priorities.some(p=>p.preference==='Walking time'||p.preference==='Restaurant atmosphere'));
+ const food=travelContext(s,'research',false,'food')!;
+ assert.ok(food.priorities.some(p=>p.preference==='Really good food'));
+ assert.ok(!food.priorities.some(p=>p.preference==='A kitchen'||p.preference==='Places we like to stay'||p.preference==='Walking time'));
+ const day=travelContext(s,'day')!;
+ assert.ok(day.priorities.some(p=>p.value.includes('one to three hours')));
+ assert.ok(day.priorities.some(p=>p.value.includes('Some hills')));
+ assert.ok(!day.priorities.some(p=>p.preference==='Places we like to stay'));
+ assert.equal(day.requirements.access,s.access);
+});
+test('new survey validation rejects unknown, repeated, excessive and invalid importance choices',()=>{
+ const before=sharedTravelStyle(),base=tasteValues(before);
+ for(const taste of [{...base,interests:['made-up']},{...base,interests:['art','art']},{...base,priorities:['food','value','location','comfort']},{...base,stayFeatures:{kitchen:'maybe'}},{...base,walkDuration:'all week'},{...base,walkTerrain:'technical'},{...base,extra:'unknown'}])assert.throws(()=>save(tina,{taste}));
+ assert.deepEqual(sharedTravelStyle(),before);
+});
+test('old clients preserve richer choices and a newer revision protects them against stale saves',()=>{
+ const before=sharedTravelStyle();const oldInput={version:before.version,...styleValues(before)};delete oldInput.taste;
+ const result=call(tina,'saveTravelStyle',oldInput).travelStyle as TravelStyle;
+ assert.deepEqual(result.taste,before.taste);assert.equal(result.version,before.version);
+ const updated=save(tina,{taste:{...tasteValues(before),stayFeatures:{kitchen:'prefer'}}});
+ assert.throws(()=>call(lance,'saveTravelStyle',oldInput),/shared preferences changed/);
+ assert.deepEqual(sharedTravelStyle(),updated);
+});
+test('cleared interests are unknown and no detailed choices are invented for an older profile',()=>{
+ const s=save(lance,{choices:{},taste:emptyTaste()});
+ assert.deepEqual(travelContext(s,'research')!.priorities,[]);
+ const legacy={...s,choices:{interests:'left' as const,hotelStyle:'right' as const,walking:'left' as const}};delete legacy.taste;
+ assert.deepEqual(tasteValues(legacy),emptyTaste());
+ assert.equal(travelContext(legacy,'research')!.priorities.length,3);
+ const explicit={...legacy,taste:{...emptyTaste(),interests:['art' as const],stayTypes:['apartment' as const],walkDuration:'medium' as const}};
+ const relevant=travelContext(explicit,'research')!.priorities;
+ assert.ok(!relevant.some(p=>['Things to explore','Hotel style','Walks & hikes'].includes(p.preference)));
+ assert.ok(relevant.some(p=>p.value.includes('Art, galleries')));
+});
+test('category-specific visual preferences reach both Gemini stages without provider calls',async()=>{
+ save(lance,{taste:{...emptyTaste(),stayTypes:['apartment'],stayFeatures:{kitchen:'require'},interests:['art'],walkDuration:'long'}});
+ const original=globalThis.fetch,calls:string[]=[];
+ globalThis.fetch=async(input,init)=>{const body=await new Request(input,init).text();calls.push(body);const structured=JSON.parse(body).generationConfig?.responseMimeType==='application/json';return new Response(JSON.stringify({candidates:[{content:{role:'model',parts:[{text:structured?JSON.stringify({summary:'Fixture',candidates:[]}):'Fixture research'}]},finishReason:'STOP'}]}),{headers:{'content-type':'application/json'}});};
+ try{
+  const context={...appState(lance,trip),ideas:[],scout:{category:'stay',area:'Porto'}};
+  await runResearch({id:'visual-style',trip_id:trip,user_id:'l',kind:'research',brief:'A place to stay',selected_ids:'[]',context:JSON.stringify(context),attempt:0},new AbortController().signal);
+  assert.equal(calls.length,2);for(const body of calls){assert.match(body,/Apartments and condos/);assert.match(body,/Required for accommodation/);assert.ok(!body.includes('Walking time'));assert.ok(!body.includes('Art, galleries, and museums'));}
  }finally{globalThis.fetch=original;}
 });
 test('the ordinary database backup retains the shared travel profile',async()=>{

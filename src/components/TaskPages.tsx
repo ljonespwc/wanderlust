@@ -6,6 +6,8 @@ import {Workspace,useFormDraft} from './Workspace';
 import {DayRequest,DayDraftEditor} from './DayPlanner';
 import {Plan} from './Plan';
 import {JobResults} from './ResearchResults';
+import {ContextGuide} from './Companion';
+import {passedCandidateIdea} from '@/lib/journeys';
 import {DiningRequest,RestaurantCard,type DiningIntent} from './Dining';
 import type {AppState,Job} from '@/lib/types';
 
@@ -44,6 +46,7 @@ export function ResearchPage({job,state,act,onBack,onOpen,onDay,onJob,onInspect,
  {idea||day?<p className="workspace-context">{idea?.title||day?.title}</p>:null}
  {refine?<div className="inline-refine page-form"><ActionForm label="Try that" disabled={!state.aiReady} onSubmit={async()=>{const r=await act('createJob',{trip_id:job.trip_id,kind:form.kind,brief:form.brief,selected_ids:form.kind==='research'&&!job.scout?[]:job.selected_ids,parent_id:job.id,...(job.scout?{scout:job.scout}:{}),...(refineCapture&&job.capture?{capture:job.capture}:{})});clear();onJob(String(r.jobId));}}><label htmlFor="refine-request">What would you change?</label><textarea id="refine-request" value={form.brief} onChange={e=>setForm({...form,brief:e.target.value})} rows={3} required maxLength={4000} placeholder="A quieter spot, a different neighbourhood, a little less walking…"/></ActionForm></div>:null}
  {candidate?<RestaurantCard candidate={candidate} state={state} act={async(action,data)=>{const r=await act(action,data);if(action==='candidateStatus'||action==='reaction'&&(data as {response?:string}).response==='pass')onBack();return r;}} onOpen={onOpen} onDay={onDay} onRefine={()=>adjust()} detail/>:<>
+ {!refine&&job.status==='ready'&&!state.companion.preferences.guide.scoutSeen&&!job.capture&&!job.planning&&job.kind!=='extract'&&job.kind!=='compare'&&state.candidates.some(c=>c.job_id===job.id&&c.status==='pending'&&!c.target_idea_id&&!passedCandidateIdea(c,state.ideas))?<ContextGuide kind="scout" act={act}/>:null}
  <details className="research-request"><summary>Your request</summary><p>{job.brief}</p></details>
  <JobResults job={job} state={state} act={act} onOpen={onOpen} onDay={onDay} onInspect={onInspect} onRefine={adjust}/>
  </>}

@@ -8,6 +8,7 @@ import {FlightVisual} from './Flights';
 import {MomentBurst,MotionList,scrollToDay} from './Delight';
 import {isPassed} from '@/lib/companion-types';
 import {stayingOn} from '@/lib/bookings';
+import {readPlanView} from '@/lib/journeys';
 import type {AppState,Day,DayItem,Idea} from '@/lib/types';
 import type {DiningIntent} from './Dining';
 import styles from './ArrangePlan.module.css';
@@ -15,15 +16,21 @@ import styles from './ArrangePlan.module.css';
 type Destination={dayId:string|null;beforeId:string|null};
 type Picked={idea:Idea;item?:DayItem;nextId:string|null;revision:number};
 type Notice={dayId:string;text:string;undo?:{picked:Picked;destination:Destination;revision:number}};
-type Props={state:AppState;act:Act;onOpen:(id:string)=>void;onEdit:(day:Day)=>void;onSchedule:(idea:Idea,item?:DayItem)=>void;onDining:(intent:DiningIntent)=>void;onPlanDay:(day?:Day)=>void;onAddIdea?:()=>void;onAddSaved?:(dayId:string)=>void;focusDay?:string;revealDay?:{id:string;stamp:number}};
+type Props={state:AppState;act:Act;onOpen:(id:string)=>void;onEdit:(day:Day)=>void;onSchedule:(idea:Idea,item?:DayItem)=>void;onDining:(intent:DiningIntent)=>void;onPlanDay:(day?:Day)=>void;onAddIdea?:()=>void;onScout?:()=>void;onAddSaved?:(dayId:string)=>void;focusDay?:string;revealDay?:{id:string;stamp:number}};
 const movable=(idea:Idea)=>idea.category!=='flight'&&!(idea.category==='stay'&&idea.booked);
 
 // Desktop dragging and smaller-screen actions share the same saved plan.
 // All drag state is temporary; nothing is saved until a valid drop is accepted.
-export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanDay,onAddIdea,onAddSaved,focusDay,revealDay}:Props){
- const [search,setSearch]=useState(''),[category,setCategory]=useState('all');
- const [expandedId,setExpandedId]=useState<string|null>(null);
- const [openDays,setOpenDays]=useState<Set<string>>(()=>new Set()),[peekDay,setPeekDay]=useState<string|null>(null),[arrivedId,setArrivedId]=useState<string|null>(null);
+export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanDay,onAddIdea,onScout,onAddSaved,focusDay,revealDay}:Props){
+ const scope=JSON.stringify([state.user.id,state.trip!.id,focusDay||null]);
+ const entryUrl=useRef(typeof window==='undefined'?'':location.pathname+location.search);
+ const [view,setView]=useState(()=>readPlanView(scope,typeof window==='undefined'?undefined:history.state?.plan));
+ const {search,category,expandedId}=view,openDays=new Set(view.openDays);
+ const setSearch=(search:string)=>setView(current=>({...current,search}));
+ const setCategory=(category:string)=>setView(current=>({...current,category}));
+ const setExpandedId=(expandedId:string|null)=>setView(current=>({...current,expandedId}));
+ const setOpenDays=(update:(days:Set<string>)=>Set<string>)=>setView(current=>({...current,openDays:[...update(new Set(current.openDays))]}));
+ const [peekDay,setPeekDay]=useState<string|null>(null),[arrivedId,setArrivedId]=useState<string|null>(null);
  const [dragging,setDragging]=useState(''),[target,setTarget]=useState<Destination|null>(null),[busy,setBusy]=useState(false);
  const [removal,setRemoval]=useState<Picked|null>(null),[notice,setNotice]=useState<Notice|null>(null);
  const picked=useRef<Picked|null>(null),saving=useRef(false),didDrag=useRef(false);
@@ -32,6 +39,15 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  const stops=new Map(state.dayItems.map(item=>[item.idea_id,item]));
  const available=ideas.filter(movable),filtered=available.filter(i=>(category==='all'||i.category===category)&&`${i.title} ${i.location}`.toLowerCase().includes(search.trim().toLowerCase()));
  const unused=filtered.filter(i=>!stops.has(i.id)),used=filtered.filter(i=>stops.has(i.id));
+ useEffect(()=>{
+  // A navigation changes the URL before this component unmounts. Never write
+  // the departing Plan's state into the destination's history entry.
+  if(location.pathname+location.search===entryUrl.current)history.replaceState({...history.state,plan:{scope,...view}},'');
+ },[scope,view]);
+ useEffect(()=>{
+  const restore=()=>{if(location.pathname+location.search===entryUrl.current)setView(readPlanView(scope,history.state?.plan));};
+  window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
+ },[scope]);
  useEffect(()=>{if(!revealDay)return;setOpenDays(current=>new Set(current).add(revealDay.id));const frame=requestAnimationFrame(()=>scrollToDay(revealDay.id));return()=>cancelAnimationFrame(frame);},[revealDay]);
  useEffect(()=>{if(!notice||notice.undo)return;const timer=setTimeout(()=>setNotice(current=>current===notice?null:current),3000);return()=>clearTimeout(timer);},[notice]);
  function clearHover(){if(hover.current?.timer)clearTimeout(hover.current.timer);hover.current=null;setPeekDay(null);}
@@ -113,11 +129,11 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   <aside className={`${styles.sidebar} ${target?.dayId===null&&dragging?styles.returnTarget:''}`} aria-label="Ideas to arrange" data-drop-target="ideas" onDragOver={e=>{e.stopPropagation();if(picked.current){clearHover();if(picked.current.item&&!saving.current){e.preventDefault();e.dataTransfer.dropEffect='move';highlight({dayId:null,beforeId:null});}else setTarget(null);}}} onDrop={e=>drop(e,{dayId:null,beforeId:null})}>
    <div className={styles.sideTop}>
    <div className={styles.sideHeading}><h3>Your ideas</h3>{onAddIdea?<button className="text-button" onClick={onAddIdea}><Plus size={18}/>Add an idea</button>:null}</div>
-   <p className={styles.hint}>{dragging&&picked.current?.item?'Drop here to take it out of the day.':'Drag an idea into the plan.'}</p>
-   <div className={styles.filters}><label><Search size={18}/><input aria-label="Find an idea to arrange" placeholder="Find an idea" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Type of idea to arrange" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All types</option>{Object.entries(categoryStyle).filter(([key])=>key!=='flight').map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div>
+   {available.length&&state.days.length?<p className={styles.hint}>{dragging&&picked.current?.item?'Drop here to take it out of the day.':'Drag an idea into the plan.'}</p>:null}
+   {available.length||search||category!=='all'?<div className={styles.filters}><label><Search size={18}/><input aria-label="Find an idea to arrange" placeholder="Find an idea" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Type of idea to arrange" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All types</option>{Object.entries(categoryStyle).filter(([key])=>key!=='flight').map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div>:null}
    </div>
    <div className={styles.ideaGroups}>
-   {!filtered.length?<p className={styles.empty}>{search||category!=='all'?'No matching ideas.':'Add an idea whenever something catches your eye.'}</p>:<>
+   {!filtered.length?<div className={styles.empty}><p>{search||category!=='all'?'No matching ideas.':'Save a few ideas, then bring them into the plan.'}</p>{!available.length&&!search&&category==='all'&&onScout?<button className="text-button scout-button" onClick={onScout}><Sparkles size={19}/>Explore with Scout</button>:null}</div>:<>
     <section aria-label="Ready to add"><h4 className={styles.groupTitle}>Ready to add <span>{unused.length}</span></h4>{unused.length?<MotionList className={styles.ideaList}>{unused.map(ideaRow)}</MotionList>:<p className={styles.empty}>Everything here has a day.</p>}</section>
     {used.length?<section aria-label="Already in the plan"><h4 className={styles.groupTitle}>In the plan <span>{used.length}</span></h4><MotionList className={styles.ideaList}>{used.map(ideaRow)}</MotionList></section>:null}
    </>}

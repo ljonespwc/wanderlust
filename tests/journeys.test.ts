@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard,matchesIdeaShow,reviewableScoutJob,scoutHistory,scoutHistoryStatus,passedCandidateIdea,ideaDetailResearch} from '../src/lib/journeys';
+import {jobUrl,tripUrl,readPlanView,readIdeaBoard,writeIdeaBoard,matchesIdeaShow,reviewableScoutJob,scoutHistory,scoutHistoryStatus,passedCandidateIdea,ideaDetailResearch} from '../src/lib/journeys';
 import {activityLink} from '../src/lib/companion-types';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate} from '../src/lib/store';
@@ -92,6 +92,21 @@ test('former Favourites links reopen filtered Ideas and retain an opened idea',(
  assert.equal(tripUrl('portugal','favourites'),tripUrl('portugal','ideas',{show:'favourites'}));
  const legacy=readIdeaBoard(new URLSearchParams('view=favourites'),{favourite:'tina',filter:'food',search:'Porto'});
  assert.equal(legacy.favourite,'person:tina');assert.equal(legacy.filter,'all');assert.equal(legacy.search,'Porto');
+});
+
+test('Plan history restores open days, the idea preview, and sidebar filters only in the same account and trip view',()=>{
+ const scope=JSON.stringify(['lance','portugal',null]);
+ const saved={scope,openDays:['day-1','day-3'],expandedId:'river-walk',search:'river',category:'activity'};
+ assert.deepEqual(readPlanView(scope,saved),{openDays:['day-1','day-3'],expandedId:'river-walk',search:'river',category:'activity'});
+ const empty={openDays:[],expandedId:null,search:'',category:'all'};
+ for(const other of [JSON.stringify(['tina','portugal',null]),JSON.stringify(['lance','japan',null]),JSON.stringify(['lance','portugal','day-1'])])assert.deepEqual(readPlanView(other,saved),empty);
+ assert.deepEqual(readPlanView(scope),empty);
+ assert.deepEqual(readPlanView(scope,{scope,openDays:[],expandedId:null,search:'',category:'all'}),empty);
+});
+test('older or incomplete Plan history safely restores supported presentation fields',()=>{
+ const scope='plan';
+ assert.deepEqual(readPlanView(scope,{scope,openDays:['day-1','day-1'],category:'retired'}),{openDays:['day-1'],expandedId:null,search:'',category:'all'});
+ assert.deepEqual(readPlanView(scope,{scope,category:'flight'}),{openDays:[],expandedId:null,search:'',category:'all'});
 });
 test('combined Ideas filters survive reload, detail links, and history restoration',()=>{
  const board={filter:'food',favourite:'person:tina',search:'lunch & wine',mapView:true};

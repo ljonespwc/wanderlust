@@ -1,5 +1,5 @@
 import type { Idea, Person } from './types';
-export type Guide = {mode:'new'|'active'|'paused'|'done';step:number;reacted:boolean;added:boolean;starSeen:boolean;planSeen:boolean;scoutSeen:boolean;notificationsAsked:boolean;travelStyleAsked:boolean};
+export type Guide = {mode:'new'|'active'|'paused'|'done';step:number;reacted:boolean;added:boolean;reactionsSeen:boolean;starSeen:boolean;planSeen:boolean;scoutSeen:boolean;notificationsAsked:boolean;travelStyleAsked:boolean};
 export type Preferences = {timezone:string;quietStart:string;quietEnd:string;categories:string[];mutedTrips:string[];dismissedCards:Record<string,number>;guide:Guide};
 export type Activity = {id:number;trip_id:string;trip_title:string;actor_id:string|null;actor_name:string|null;kind:string;entity_id:string;title:string;detail:string;created_at:number;updated_at:number;read_at:number|null;media_id:string|null};
 export type CompanionState = {activity:Activity[];activityMore:boolean;unread:number;preferences:Preferences};

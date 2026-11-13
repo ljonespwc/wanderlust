@@ -2,6 +2,18 @@ import {categories,type Job,type Idea,type Person,type AppState,type Candidate,t
 import {isFavourite,isPassed} from './companion-types';
 export type TripView='ideas'|'plan'|'scout';
 export type IdeaBoard={filter:string;favourite:string;search:string;mapView:boolean};
+export type PlanView={openDays:string[];expandedId:string|null;search:string;category:string};
+// Presentation state belongs to a browser history entry, not to the shared trip.
+export function readPlanView(scope:string,saved?:Partial<PlanView>&{scope?:string}):PlanView{
+ const empty:PlanView={openDays:[],expandedId:null,search:'',category:'all'};
+ if(saved?.scope!==scope)return empty;
+ return {
+  openDays:Array.isArray(saved.openDays)?[...new Set(saved.openDays.filter((id):id is string=>typeof id==='string'))]:[],
+  expandedId:typeof saved.expandedId==='string'?saved.expandedId:null,
+  search:typeof saved.search==='string'?saved.search:'',
+  category:categories.some(c=>c!=='flight'&&c===saved.category)?saved.category!:'all',
+ };
+}
 export function readIdeaBoard(p:URLSearchParams,saved?:Partial<IdeaBoard>):IdeaBoard{
  const legacy=p.get('view')==='favourites',old=saved?.favourite||'all';
  const legacyShow=old==='all'?'favourites':['favourites','both','must'].includes(old)?old:old.startsWith('person:')?old:`person:${old}`;

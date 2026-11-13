@@ -3,7 +3,7 @@ import { db, maintenance } from './db';
 import { HttpError } from './auth';
 import { notificationCategories, type Preferences, type Guide, type Activity, type CompanionState } from './companion-types';
 import type { Person } from './types';
-const defaultGuide:Guide={mode:'new',step:0,reacted:false,added:false,starSeen:false,planSeen:false,scoutSeen:false,notificationsAsked:false,travelStyleAsked:false};
+const defaultGuide:Guide={mode:'new',step:0,reacted:false,added:false,reactionsSeen:false,starSeen:false,planSeen:false,scoutSeen:false,notificationsAsked:false,travelStyleAsked:false};
 export function preferences(userId:string):Preferences{
  const r=db().prepare('SELECT * FROM companion_preferences WHERE user_id=?').get(userId) as Record<string,string>|undefined;
  return r?{timezone:r.timezone,quietStart:r.quiet_start,quietEnd:r.quiet_end,categories:JSON.parse(r.categories),mutedTrips:JSON.parse(r.muted_trips),dismissedCards:JSON.parse(r.dismissed_cards),guide:{...defaultGuide,...JSON.parse(r.guide)}}:{timezone:'America/Vancouver',quietStart:'22:00',quietEnd:'08:00',categories:['ideas','comments','priorities','plan'],mutedTrips:[],dismissedCards:{},guide:{...defaultGuide}};
@@ -34,7 +34,7 @@ export function companionMutate(user:Person,action:string,data:unknown){
   db().prepare('UPDATE companion_preferences SET timezone=?,quiet_start=?,quiet_end=?,categories=?,muted_trips=? WHERE user_id=?').run(p.timezone,p.quietStart,p.quietEnd,JSON.stringify([...new Set(p.categories)]),JSON.stringify(p.mutedTrips),user.id);
  }else if(action==='guide'){
   // Completion flags for contributions are written by successful mutations, never by opening forms.
-  const p=parsed(z.object({mode:z.enum(['active','paused','done']).optional(),step:z.number().int().min(0).max(2).optional(),starSeen:z.literal(true).optional(),planSeen:z.literal(true).optional(),scoutSeen:z.literal(true).optional(),notificationsAsked:z.literal(true).optional(),travelStyleAsked:z.literal(true).optional()}),data);updateGuide(user.id,p);
+  const p=parsed(z.object({mode:z.enum(['active','paused','done']).optional(),step:z.number().int().min(0).max(2).optional(),reactionsSeen:z.literal(true).optional(),starSeen:z.literal(true).optional(),planSeen:z.literal(true).optional(),scoutSeen:z.literal(true).optional(),notificationsAsked:z.literal(true).optional(),travelStyleAsked:z.literal(true).optional()}),data);updateGuide(user.id,p);
  }else if(action==='readActivity'){
   const p=parsed(z.object({items:z.array(z.object({id:z.number().int().positive(),version:z.number().int().nonnegative()})).max(200).optional(),through:z.number().int().nonnegative().optional()}),data);
   if(p.through!==undefined)db().prepare('UPDATE activity SET read_at=? WHERE recipient_id=? AND updated_at<=? AND read_at IS NULL').run(Date.now(),user.id,p.through);
@@ -72,7 +72,7 @@ export function recordContentChanges(user:Person,before:ReturnType<typeof captur
  for(const t of after.trips){const old=before.trips.find(x=>x.id===t.id);if(!old||!equal(fields(old,['title','destination','description','start_date','end_date','archived']),fields(t,['title','destination','description','start_date','end_date','archived'])))event(t.id,'trip',t.id,t.title);}
  for(const i of after.ideas){
   const old=before.ideas.find(x=>x.id===i.id);
-  if(!old){event(i.trip_id,'idea',i.id,i.title);const g=preferences(user.id).guide;updateGuide(user.id,{added:true,...(g.mode==='active'&&g.step===1?{step:2}:{})});}
+  if(!old){event(i.trip_id,'idea',i.id,i.title);updateGuide(user.id,{added:true});}
   else if(!equal(fields(old,['title','category','url','location','note','details','booked','sources']),fields(i,['title','category','url','location','note','details','booked','sources'])))event(i.trip_id,old.booked!==i.booked?'booking':'edit',i.id,i.title,old.booked!==i.booked?(i.booked?'recorded a booking for':'removed the booking from'):'');
  }
  for(const c of after.comments.filter(c=>!before.comments.some(x=>x.id===c.id))){const i=after.ideas.find(i=>i.id===c.idea_id)!;event(i.trip_id,'comment',i.id,i.title);}
@@ -86,7 +86,7 @@ export function recordContentChanges(user:Person,before:ReturnType<typeof captur
   const detail=r.response==='love'?'loves':r.response==='interested'?'is interested in':r.response==='pass'?'would pass on':!r.must_do&&old?.must_do?'removed their must-do from':'cleared a reaction to';
   recordActivity({tripId:String(i.trip_id),actorId:user.id,kind,entityId:String(i.id),title:String(i.title),detail,baseline:JSON.stringify(baseline),latest:JSON.stringify(latest)});
   if(r.must_do&&!old?.must_do)updateGuide(user.id,{starSeen:true});
-  const g=preferences(user.id).guide;if(r.response)updateGuide(user.id,{reacted:true,...(g.mode==='active'&&g.step===0?{step:g.added?2:1}:{})});
+  if(r.response)updateGuide(user.id,{reacted:true});
  }
  for(const d of after.trip_days){const old=before.trip_days.find(x=>x.id===d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,d.title,old?'updated':'added a day:');}
  const ids=new Set([...before.day_items,...after.day_items].map(x=>x.idea_id));
