@@ -7,28 +7,19 @@ export const mapsReady=()=>placesReady()&&Boolean(process.env.GOOGLE_MAPS_BROWSE
 function getTrip(id:string){if(!db().prepare('SELECT id FROM trips WHERE id=?').get(id))throw new HttpError('Trip not found.',404);}
 const idSchema=z.string().regex(placeIdPattern);
 export function validPlaceId(value:unknown){const parsed=idSchema.safeParse(value);if(!parsed.success)throw new HttpError('Choose a place from the results.');return parsed.data;}
-// Counters contain no locations, searches, or provider content. They bound this app's calls.
-const ceilings={search:200,details:700,photo:500,route:200,map:500};
-// Conservative cents at the current highest applicable list prices, before free allowances.
-const costCents={search:4,details:3,photo:1,route:1,map:1};
-export function useMapsAllowance(kind:keyof typeof ceilings){
+// Diagnostic request counts, not charges or an allowance. Google Cloud enforces
+// the configured daily quotas; historical pre-free-tier estimates never block use.
+function recordMapsRequest(kind:'search'|'details'|'photo'|'route'){
  if(maintenance())throw new HttpError('A backup is in progress. Try again shortly.',503);
  const key=`maps-usage:${new Date().toISOString().slice(0,7)}:${kind}`;
- db().transaction(()=>{
-  const row=db().prepare('SELECT value FROM app_settings WHERE key=?').get(key) as {value:string}|undefined;
-  const n=Number(row?.value||0);if(n>=ceilings[kind])throw new HttpError('This month’s Google lookup allowance is used up. Your saved photos and plans still work.',429);
-  const budgetKey=`maps-budget:${new Date().toISOString().slice(0,7)}`;
-  const spent=Number((db().prepare('SELECT value FROM app_settings WHERE key=?').get(budgetKey) as {value:string}|undefined)?.value||0);
-  if(spent+costCents[kind]>1000)throw new HttpError('This month’s Google lookup allowance is used up. Your saved photos and plans still work.',429);
-  db().prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(budgetKey,String(spent+costCents[kind]));
-  db().prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key,String(n+1));
- })();
+ db().prepare("INSERT INTO app_settings(key,value) VALUES(?,'1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1").run(key);
 }
+const googleLimitMessage='Google’s request limit has been reached. Try again later. Your saved photos and plans still work.';
 async function google(path:string,fields:string,body?:unknown,kind:'search'|'details'|'route'='details'){
  if(!placesReady())throw new HttpError('Restaurant details and maps aren’t connected yet.',503);
- useMapsAllowance(kind);
+ recordMapsRequest(kind);
  const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Goog-Api-Key':process.env.GOOGLE_MAPS_SERVER_KEY!,'X-Goog-FieldMask':fields},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(18000)});
- if(!r.ok)throw new HttpError(r.status===429?'Google Maps is busy. Try again in a moment.':'Google Maps couldn’t load this place. Try again shortly.',502);
+ if(!r.ok)throw new HttpError(r.status===429?googleLimitMessage:'Google Maps couldn’t load this place. Try again shortly.',r.status===429?429:502);
  return r.json();
 }
 function https(value:unknown){try{const u=new URL(String(value));return u.protocol==='https:'?u.href:undefined;}catch{return undefined;}}
@@ -50,6 +41,31 @@ export async function searchPlaces(query:string,near?:Coordinates,food=false):Pr
 }
 export async function placeDetails(id:string,reviews=false):Promise<Place>{return normalizePlace(await google(`https://places.googleapis.com/v1/places/${validPlaceId(id)}`,basic+(reviews?',reviews':'')));}
 export async function placePhoto(id:string):Promise<Place>{return normalizePlace(await google(`https://places.googleapis.com/v1/places/${validPlaceId(id)}`,'id,photos'));}
+// Cache only coordinates, for one day (Google permits up to 30 days). Keep
+// provider descriptions, reviews, hours, and photos out of this bounded cache.
+const pinTtl=24*60*60*1000,pinLimit=256;
+const pins=new Map<string,{location:Coordinates;expires:number;timer:ReturnType<typeof setTimeout>}>();
+const pendingPins=new Map<string,Promise<Coordinates|undefined>>();
+function forgetPin(id:string){const pin=pins.get(id);if(pin)clearTimeout(pin.timer);pins.delete(id);}
+export async function placeLocation(id:string):Promise<Coordinates|undefined>{
+ const key=validPlaceId(id),saved=pins.get(key);
+ if(saved&&saved.expires>Date.now())return {...saved.location};
+ if(saved)forgetPin(key);
+ let pending=pendingPins.get(key);
+ if(!pending){
+  pending=(async()=>{
+   const result=await google(`https://places.googleapis.com/v1/places/${key}`,'id,location');
+   const lat=result.location?.latitude,lng=result.location?.longitude;
+   if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return undefined;
+   const location={lat,lng};
+   if(pins.size>=pinLimit)forgetPin(pins.keys().next().value!);
+   const timer=setTimeout(()=>forgetPin(key),pinTtl);timer.unref();
+   pins.set(key,{location,expires:Date.now()+pinTtl,timer});return location;
+  })().finally(()=>pendingPins.delete(key));
+  pendingPins.set(key,pending);
+ }
+ const location=await pending;return location?{...location}:undefined;
+}
 export function linkedPlace(tripId:string,entityId:string){
  getTrip(tripId);
  const row=db().prepare('SELECT details FROM ideas WHERE id=? AND trip_id=? UNION ALL SELECT details FROM ai_candidates WHERE id=? AND trip_id=? LIMIT 1').get(entityId,tripId,entityId,tripId) as {details:string}|undefined;
@@ -66,8 +82,9 @@ export async function photoBytes(id:string,photoName?:string){
  // which could pick a different photo. Old callers can still request the first.
  const name=photoName?checkedPhotoName(id,photoName):(await placePhoto(id)).photo?.name;
  if(!name)throw new HttpError('No photo available.',404);
- useMapsAllowance('photo');
+ recordMapsRequest('photo');
  const r=await fetch(`https://places.googleapis.com/v1/${checkedPhotoName(id,name)}/media?maxWidthPx=900`,{headers:{'X-Goog-Api-Key':process.env.GOOGLE_MAPS_SERVER_KEY!},cache:'no-store',signal:AbortSignal.timeout(18000)});
+ if(r.status===429)throw new HttpError(googleLimitMessage,429);
  if(!r.ok||!r.headers.get('content-type')?.startsWith('image/'))throw new HttpError('The photo couldn’t load.',502);
  const bytes=await r.arrayBuffer();if(bytes.byteLength>12_000_000)throw new HttpError('The photo is too large.',502);
  return {bytes,type:r.headers.get('content-type')!};

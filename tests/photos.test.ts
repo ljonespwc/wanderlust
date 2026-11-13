@@ -14,7 +14,6 @@ import {searchContext,photoBrief,photoSourceUrl,chosenPhotos} from '../src/lib/p
 import {POST as search} from '../src/app/api/photos/route';
 import {POST as upload} from '../src/app/api/media/route';
 import {GET as readMedia} from '../src/app/api/media/[id]/route';
-import {useMapsAllowance} from '../src/lib/places';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-photo-picker-'));
 process.env.WANDERLUST_DATA_DIR=directory;process.env.BETTER_AUTH_SECRET='isolated-photo-picker-test-secret';
 process.env.BETTER_AUTH_URL='http://localhost:3426';process.env.WANDERLUST_ORIGINS='http://localhost:3426';
@@ -91,11 +90,10 @@ test('photo routes authenticate, enforce origin, preserve invalid selections, an
  const manual=new FormData();manual.set('trip_id',trip);manual.set('idea_id',idea);manual.set('make_cover','1');manual.set('file',new File([bytes],'manual.jpg',{type:'image/jpeg'}));
  const response=await upload(new Request('http://localhost:3426/api/media',{method:'POST',headers,body:manual}));assert.equal(response.status,200);const {mediaId}=await response.json();assert.equal(appState(user,trip).ideas[0].media[0].id,mediaId);
 });
-test('saved cover and full photo survive a database reopen and an exhausted Google allowance',async()=>{
+test('saved cover and full photo survive a database reopen without any Google request',async()=>{
  const before=appState(user,trip).ideas.find(i=>i.id===idea)!;
  const mediaId=before.media[0].id;
  db().prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').run(`maps-budget:${new Date().toISOString().slice(0,7)}`,'1000');
- assert.throws(()=>useMapsAllowance('photo'),/allowance/);
  const saved=appState(user,trip).ideas.find(i=>i.id===idea)!;assert.equal(saved.media[0].id,mediaId);assert.equal(saved.note,before.note);
  const login=await auth().handler(new Request('http://localhost:3426/api/auth/sign-in/email',{method:'POST',headers:{Origin:'http://localhost:3426','Content-Type':'application/json'},body:JSON.stringify({email:'lance@wanderlust.local',password})}));assert.equal(login.status,200);
  const cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; '),original=global.fetch;let calls=0;
@@ -109,6 +107,6 @@ test('saved cover and full photo survive a database reopen and an exhausted Goog
   assert.equal(calls,0);
  }finally{global.fetch=original;}
  assert.equal((await readMedia(new Request(`http://localhost:3426/api/media/${mediaId}`),{params:Promise.resolve({id:mediaId})})).status,401);
- closeDb();assert.equal(appState(user,trip).ideas.find(i=>i.id===idea)!.media[0].id,mediaId);assert.throws(()=>useMapsAllowance('photo'),/allowance/);
+ closeDb();assert.equal(appState(user,trip).ideas.find(i=>i.id===idea)!.media[0].id,mediaId);
 });
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

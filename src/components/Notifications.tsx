@@ -3,7 +3,17 @@ import { useEffect,useState } from 'react';
 import { Bell,BellOff,Check } from 'lucide-react';
 import { ActionForm,field,request,type Act } from './shared';
 import type { AppState } from '@/lib/types';
-function messageWorker(worker:ServiceWorker|null,message:unknown){return new Promise<void>(resolve=>{if(!worker){resolve();return}const channel=new MessageChannel();const timer=setTimeout(resolve,2000);channel.port1.onmessage=()=>{clearTimeout(timer);resolve()};worker.postMessage(message,[channel.port2]);});}
+export function messageWorker(worker:ServiceWorker|null,message:unknown){
+ return new Promise<void>((resolve,reject)=>{
+  if(!worker){resolve();return;}
+  const channel=new MessageChannel();
+  const clean=()=>{clearTimeout(timer);channel.port1.onmessage=null;channel.port1.close();channel.port2.close();};
+  const finish=()=>{clean();resolve();};
+  const timer=setTimeout(finish,2000);
+  channel.port1.onmessage=finish;
+  try{worker.postMessage(message,[channel.port2]);}catch(error){clean();reject(error);}
+ });
+}
 export async function clearDeviceOwner(){if(!('serviceWorker' in navigator))return;const r=await navigator.serviceWorker.getRegistration();if(r)await messageWorker(r.active,{type:'clear-owner'});}
 export function NotificationSettings({state,act}:{state:AppState;act:Act}){
  const [status,setStatus]=useState('Checking this device…'),[ready,setReady]=useState(false),[enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[key,setKey]=useState<string|null>(null);

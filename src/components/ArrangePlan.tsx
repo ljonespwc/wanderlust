@@ -5,7 +5,7 @@ import {ArrowDown,ArrowRightLeft,ArrowUp,CalendarCheck,CalendarMinus,Check,Chevr
 import {Dialog,type Act} from './shared';
 import {IdeaPhoto,categoryStyle} from './IdeaPhoto';
 import {FlightVisual} from './Flights';
-import {MotionList,scrollToDay} from './Delight';
+import {MomentBurst,MotionList,scrollToDay} from './Delight';
 import {isPassed} from '@/lib/companion-types';
 import {stayingOn} from '@/lib/bookings';
 import type {AppState,Day,DayItem,Idea} from '@/lib/types';
@@ -139,6 +139,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
      <MotionList className={styles.stops}>{items.map((item,itemIndex)=>{
       const idea=byId.get(item.idea_id)!,canDrag=movable(idea),Icon=categoryStyle[idea.category].Icon,expanded=expandedId===idea.id,previewId=`arrange-preview-${idea.id}`;
       return <article key={item.id} data-motion-key={item.id} data-arrange-card data-drop-stop={item.id} data-idea={idea.id} className={`${styles.stop} ${dragging===idea.id?styles.dragging:''} ${active&&target?.beforeId===item.id?styles.before:''} ${arrivedId===idea.id?styles.arrived:''}`}>
+       {arrivedId===idea.id?<span className={styles.arrivalBurst}><MomentBurst/></span>:null}
        <div className={styles.stopSummary} data-arrange-handle-row>
        {canDrag?handle(idea,`from ${day.title}`):<span className={styles.locked} title="Use the booking details to change dates"><LockKeyhole size={17}/></span>}
        <button className={styles.stopToggle} aria-expanded={expanded} aria-controls={previewId} onClick={()=>setExpandedId(expanded?null:idea.id)}><span className={`${styles.stopIcon} category-${idea.category}`}><Icon size={21}/></span><span className={styles.stopName}>{idea.title}</span><ChevronDown className={styles.chevron} size={17}/></button>
@@ -163,7 +164,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
     </section>;
    })}
   </div>
-  {removal?<Dialog title="Remove from this day?" onClose={()=>{if(!busy)setRemoval(null);}}><RemoveFromPlanForm title={removal.idea.title} busy={busy} onCancel={()=>setRemoval(null)} onRemove={async()=>{await place(removal,{dayId:null,beforeId:null});setRemoval(null);}}/></Dialog>:null}
+  {removal?<Dialog title="Remove from this day?" onClose={()=>{if(!busy)setRemoval(null);}}><RemoveFromPlanForm title={removal.idea.title} busy={busy} onRemove={async()=>{await place(removal,{dayId:null,beforeId:null});setRemoval(null);}}/></Dialog>:null}
  </div>;
 }
 

@@ -41,7 +41,7 @@ function initialDraft(job:Job,state:AppState):DayDraft {
  ordered.push(...stops.filter(s=>!ordered.includes(s)));
  return {title:planning.title,date:planning.date,stops:ordered};
 }
-export function DayDraftEditor({job,state,act,onClose,onSaved,onStarted}:{job:Job;state:AppState;act:Act;onClose:()=>void;onSaved:(id:string)=>void;onStarted:(id:string)=>void}) {
+export function DayDraftEditor({job,state,act,onSaved,onStarted}:{job:Job;state:AppState;act:Act;onSaved:(id:string)=>void;onStarted:(id:string)=>void}) {
  const draftKey=`${state.user.id}:day-draft:${job.id}`;
  const [recovery]=useState(()=>readDraft<{version:number;draft:DayDraft}|null>(draftKey,null));
  const [storedDraft,setDraft]=useState(()=>recovery?.draft||initialDraft(job,state));
@@ -83,7 +83,6 @@ export function DayDraftEditor({job,state,act,onClose,onSaved,onStarted}:{job:Jo
  function patch(index:number,fields:Partial<PlanStop>){setDraft({...draft,stops:draft.stops.map((s,i)=>i===index?{...s,...fields}:s)});}
  function move(index:number,direction:number,button:HTMLButtonElement){retainMoveFocus(button);const stops=[...draft.stops];[stops[index],stops[index+direction]]=[stops[index+direction],stops[index]];setDraft({...draft,stops});}
  async function run(action:()=>Promise<void>){setBusy(true);setError('');try{await action();}catch(e){setError(e instanceof Error?e.message:'That didn’t save. Please try again.');}finally{if(mounted.current)setBusy(false);}}
- function finish(){if(!busy)void run(async()=>{await flush();onClose();});}
  return <section className="day-draft-workspace">
   <div className="draft-credit"><Sparkles size={19}/><span>A draft from Scout</span></div>
   {job.summary?<p className="draft-summary">{job.summary}</p>:null}
@@ -107,9 +106,9 @@ export function DayDraftEditor({job,state,act,onClose,onSaved,onStarted}:{job:Jo
   </fieldset>
   {stale?<p className="form-error">The trip has changed. Ask Scout to refresh this draft before adding it.</p>:null}
   {error?<p className="form-error" role="alert">{error}</p>:null}
-  <div className="draft-footer"><button className="primary" disabled={busy||stale||!draft.title.trim()||draft.stops.some(s=>!s.title.trim())} onClick={()=>void run(async()=>{await flush();const result=await act('applyDayDraft',{job_id:job.id,version:version.current,draft:latest.current});clearDraft(draftKey);onSaved(String(result.dayId));})}><Check size={19}/>{busy?'Saving…':job.planning!.day_id?'Save these changes':'Add to the plan'}</button><button className="text-button" disabled={busy} onClick={finish}>Done for now</button></div>
+  <div className="draft-footer"><button className="primary" disabled={busy||stale||!draft.title.trim()||draft.stops.some(s=>!s.title.trim())} onClick={()=>void run(async()=>{await flush();const result=await act('applyDayDraft',{job_id:job.id,version:version.current,draft:latest.current});clearDraft(draftKey);onSaved(String(result.dayId));})}><Check size={19}/>{busy?'Saving…':job.planning!.day_id?'Save these changes':'Add to the plan'}</button></div>
   <p className="draft-save-state" role="status">{saveState==='saving'?'Saving draft…':saveState==='saved'?'Draft saved':'Unsaved changes'}</p>
-  {saveState==='unsaved'&&error?<div className="draft-save-recovery"><button className="text-button" disabled={busy} onClick={()=>void flush().catch(()=>{})}>Try saving again</button><button className="text-button" disabled={busy} onClick={()=>{latest.current=initialDraft(job,state);saved.current=JSON.stringify(latest.current);version.current=job.planning!.version;setDraft(latest.current);clearDraft(draftKey);setError('');setSaveState('saved');}}>Discard unsaved edits</button></div>:null}
+  {saveState==='unsaved'&&error?<div className="draft-save-recovery"><button className="text-button" disabled={busy} onClick={()=>void flush().catch(()=>{})}>Try saving again</button><button className="text-button" disabled={busy} onClick={()=>{latest.current=initialDraft(job,state);saved.current=JSON.stringify(latest.current);version.current=job.planning!.version;setDraft(latest.current);clearDraft(draftKey);setError('');setSaveState('saved');}}>Reset to saved draft</button></div>:null}
   <div className="draft-refine"><button className="text-button" disabled={busy} onClick={()=>setRefine(!refine)}><Sparkles size={18}/>{stale?'Refresh with Scout':'Ask Scout to change something'}</button>{refine?<ActionForm label="Try that" disabled={busy||!state.aiReady} onSubmit={async()=>{setBusy(true);try{await flush();const r=await act('createJob',{trip_id:state.trip!.id,kind:'day',brief:brief||'Refresh this draft using the latest trip. Keep my edits where possible.',selected_ids:job.selected_ids.filter(id=>state.ideas.some(i=>i.id===id&&!isPassed(i))),parent_id:job.id,planning:{day_id:job.planning!.day_id,title:latest.current.title,date:latest.current.date,draft:latest.current}});clearBrief();onStarted(String(r.jobId));}finally{if(mounted.current)setBusy(false);}}}><label className="sr-only" htmlFor="refine-day">What would you change?</label><textarea id="refine-day" value={brief} onChange={e=>setBrief(e.target.value)} maxLength={4000} placeholder="Less walking. A different lunch spot. More time by the water." rows={2}/></ActionForm>:null}</div>
  </section>;
 }

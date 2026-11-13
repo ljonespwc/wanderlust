@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {Check,Sparkles} from 'lucide-react';
+import {Check,Sparkles,X} from 'lucide-react';
 import {PhotoPicker,uploadPhoto,type PhotoSelection} from './PhotoPicker';
 import {ActionForm,Dialog,type Act} from './shared';
 import {ScoutWait} from './Delight';
@@ -37,7 +37,7 @@ function ideaValues(form:FormDraft,photo:boolean):IdeaDraft{
 }
 const fieldName=(key:string)=>key.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase());
 
-export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,draftKey,active=true}:{active?:boolean;idea?:Idea;tripId:string;state?:AppState;act:Act;onSaved:(id:string)=>void;onCancel?:()=>void;draftKey?:string}){
+export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,draftKey,active=true}:{active?:boolean;idea?:Idea;tripId:string;state?:AppState;act:Act;onSaved:(id:string)=>void;draftKey?:string}){
  const [idea]=useState(()=>draftKey?readDraft<Idea|undefined>(draftKey+':base',currentIdea):currentIdea);
  const [flightSchedule]=useState(()=>state?.dayItems.find(i=>i.idea_id===currentIdea?.id));
  const [form,setForm]=useState(()=>initialDraft(idea,draftKey));
@@ -65,7 +65,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,dra
  const structuredFlight=form.category==='flight'&&details._flight==='1';
  const syncFlight=Boolean(structuredFlight&&flightSchedule&&details.departure!==idea?.details.departure);
  const namedFields=structuredFlight?[]:detailFields[form.category].filter(([k])=>k!=='dates'||Boolean(details.dates&&!details.checkInDate&&!details.checkOutDate)),extraFields=Object.keys(details).filter(k=>!k.startsWith('_')&&!namedFields.some(([name])=>name===k)&&!(structuredFlight&&k in flightDetails(details))&&!['checkInDate','checkOutDate','price','currency','priceBasis','checkedAt','partySize','amount_minor','currency_digits','evidenceDate','evidenceNotes','photoCredit'].includes(k));
- return <div className="idea-capture-form"><ActionForm disabled={photoBusy||scoutBusy} label={idea?'Save changes':'Save idea'} secondary={idea&&onCancel?<button className="text-button" type="button" onClick={()=>{requestId.current++;if(pending)void act('cancelJob',{id:job!.id}).catch(()=>{});clear();onCancel();}}>Discard changes</button>:undefined} onSubmit={async()=>{
+ return <div className="idea-capture-form"><ActionForm disabled={photoBusy||scoutBusy} label={idea?'Save changes':'Save idea'} onSubmit={async()=>{
   const values=ideaValues(form,Boolean(photo)),current=form.saved||(idea?{id:idea.id,revision:idea.revision}:null);
   const result=current?await act('editIdea',{...values,id:current.id,revision:current.revision,booked:form.booked,...(syncFlight?{flight_schedule:{day_id:flightSchedule!.day_id,timing:flightSchedule!.timing}}:{})}):form.candidateId?await act('acceptCandidate',{id:form.candidateId,...values,booked:form.booked}):await act('createIdea',{...values,trip_id:tripId,booked:form.booked});
   const ideaId=current?.id||String(result.ideaId);setForm(f=>({...f,saved:{id:ideaId,revision:current?current.revision+1:1}}));
@@ -83,14 +83,14 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,dra
   <label>A note about it <span>optional</span><textarea name="note" value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))} placeholder="What appeals, or what you’d like to know." rows={2} maxLength={8000}/></label>
   {syncFlight?<p className="capture-status">Saving updates this flight’s date and time in Plan.</p>:null}
   {!idea&&state?<section className="capture-scout" aria-label="Scout’s help">
-   {pending||scoutBusy?<div className="capture-scout-wait" role="status"><ScoutWait kind="research"/><span>Scout is filling in the details…</span>{pending?<button type="button" className="text-button" onClick={()=>void act('cancelJob',{id:job!.id}).catch(e=>setScoutError(e.message))}>Cancel</button>:null}</div>:<button type="button" className="secondary scout-button" disabled={!state.aiReady||(!form.title.trim()&&!form.url.trim())} onClick={()=>void scout()}><Sparkles size={19}/>{job?'Ask Scout again':'Let Scout fill in the details'}</button>}
+   {pending||scoutBusy?<div className="capture-scout-wait" role="status"><ScoutWait kind="research"/><span>Scout is filling in the details…</span>{pending?<button type="button" className="text-button" onClick={()=>void act('cancelJob',{id:job!.id}).catch(e=>setScoutError(e.message))}>Stop search</button>:null}</div>:<button type="button" className="secondary scout-button" disabled={!state.aiReady||(!form.title.trim()&&!form.url.trim())} onClick={()=>void scout()}><Sparkles size={19}/>{job?'Ask Scout again':'Let Scout fill in the details'}</button>}
    {scoutError||job?.error?<p className="form-error" role="alert">{scoutError||job?.error}</p>:null}
    {job?.status==='cancelled'?<p className="capture-status" role="status">Stopped. Your idea is still here.</p>:null}
    {job?.status==='ready'&&!candidate?<p className="capture-status" role="status">{job.summary||'Add a more specific name, location, or link for Scout to work with.'}</p>:null}
    {job?.status==='ready'&&candidate?(used?<p className="capture-status kept" role="status"><Check size={18}/>Details added. Edit anything you like.</p>:changedSubject?<p className="capture-status" role="status">The idea changed. Ask Scout again for matching details.</p>:<div className="capture-proposal">
-    <h3>{candidate.title}</h3>{candidate.location?<p className="location">{candidate.location}</p>:null}<p>{candidate.reason}</p>
+    <div className="inline-editor-heading"><h3>{candidate.title}</h3><button type="button" className="icon-button" aria-label="Dismiss Scout’s suggested details" onClick={()=>setForm(f=>({...f,jobId:''}))}><X size={20}/></button></div>{candidate.location?<p className="location">{candidate.location}</p>:null}<p>{candidate.reason}</p>
     <details><summary>Practical details</summary>{Object.entries(candidate.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><div className="fact" key={k}><span>{fieldName(k)}</span><strong>{String(v)}</strong></div>)}{candidate.gaps?<p className="evidence-gap">{candidate.gaps}</p>:null}</details>
-    <div className="capture-proposal-actions"><button type="button" className="secondary" onClick={()=>useDetails(candidate)}>Use these details</button><button type="button" className="text-button" onClick={()=>setForm(f=>({...f,jobId:''}))}>Keep mine</button></div>
+    <div className="capture-proposal-actions"><button type="button" className="secondary" onClick={()=>useDetails(candidate)}>Use these details</button></div>
    </div>):null}
   </section>:null}
   <section className="capture-photo" aria-label="Idea photo"><h3>Photo <span>optional</span></h3><PhotoPicker compact context={{kind:'idea',tripId,title:form.title,category:form.category}} fromForm searchDisabled={!hasPhotoSubject({title:form.title,url:form.url})} value={photo} onChange={setPhoto} onBusy={setPhotoBusy}/></section>

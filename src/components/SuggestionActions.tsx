@@ -4,7 +4,7 @@ import {CalendarDays,Check,Heart,MoreHorizontal,Plus,Star} from 'lucide-react';
 import type {AppState,Candidate} from '@/lib/types';
 import {isPassed} from '@/lib/companion-types';
 import type {Act} from './shared';
-import {useChangePulse} from './Delight';
+import {MomentBurst,useChangePulse} from './Delight';
 import {ScheduleSuggestion} from './ScheduleIdea';
 
 export function SuggestionActions({candidate:c,state,act,onOpen,onDay,onEdit,onRefine,onMore,dayId}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onEdit?:()=>void;onRefine:()=>void;onMore?:()=>void;dayId?:string}){
@@ -22,12 +22,12 @@ export function SuggestionActions({candidate:c,state,act,onOpen,onDay,onEdit,onR
  if(idea&&isPassed(idea))return <div className="suggestion-controls"><span className="muted">Passed</span><button className="text-button" onClick={()=>onOpen(idea.id)}>View passed idea</button></div>;
  return <div className="suggestion-controls">
   <div className="suggestion-primary-actions">
-   {idea?<button className={`text-button suggestion-saved${savedPulse?' just-saved':''}`} onClick={()=>onOpen(idea.id)} title="Open saved idea"><Check size={19}/>Open idea</button>:<button className="primary" disabled={busy} onClick={()=>void save()}><Plus size={19}/>{busy?'Saving…':'Save idea'}</button>}
+   {idea?<button className={`text-button suggestion-saved${savedPulse?' just-saved':''}`} onClick={()=>onOpen(idea.id)} title="Open saved idea"><Check size={19}/>{savedPulse?<MomentBurst/>:null}Open idea</button>:<button className="primary" disabled={busy} onClick={()=>void save()}><Plus size={19}/>{busy?'Saving…':'Save idea'}</button>}
    {day?<button className="text-button suggestion-planned" onClick={()=>onDay(day.id)}><Check size={18}/>Day {state.days.findIndex(d=>d.id===day.id)+1}</button>:<button className="text-button" disabled={busy} onClick={()=>{setError('');setScheduling(true);}}><CalendarDays size={19}/>Add to the plan</button>}
   </div>
   <div className="suggestion-secondary-actions">
-   <button className={`text-button suggestion-love${lovePulse?' reaction-moment':''}`} disabled={busy} aria-pressed={loved} aria-label={loved?'Remove my Love':'Love this idea'} onClick={()=>void save({reaction:{response:loved?null:'love'}})}><Heart size={20} fill={loved?'currentColor':'none'}/>{loved?'Loved':'Love'}</button>
-   <button className={`text-button suggestion-must${starPulse?' star-moment':''}`} disabled={busy} aria-pressed={must} aria-label={must?'Remove my must-do':'Mark my must-do'} onClick={()=>void save({reaction:{must_do:!must}})}><Star size={20} fill={must?'currentColor':'none'}/>Must-do</button>
+   <button className={`text-button suggestion-love${lovePulse?' reaction-moment':''}`} disabled={busy} aria-pressed={loved} aria-label={loved?'Remove my Love':'Love this idea'} onClick={()=>void save({reaction:{response:loved?null:'love'}})}><Heart size={20} fill={loved?'currentColor':'none'}/>{lovePulse?<MomentBurst kind="love"/>:null}{loved?'Loved':'Love'}</button>
+   <button className={`text-button suggestion-must${starPulse?' star-moment':''}`} disabled={busy} aria-pressed={must} aria-label={must?'Remove my must-do':'Mark my must-do'} onClick={()=>void save({reaction:{must_do:!must}})}><Star size={20} fill={must?'currentColor':'none'}/>{starPulse?<MomentBurst kind="star"/>:null}Must-do</button>
    <button className="text-button suggestion-pass" disabled={busy} onClick={()=>void dismiss()}>Pass</button>
    <details ref={menu} className="suggestion-menu" onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();choose(()=>{});}}}><summary aria-label={`More options for ${c.title}`} title="More options"><MoreHorizontal size={23}/></summary><div className="suggestion-menu-items">
     {onEdit&&!idea?<button disabled={busy} onClick={()=>choose(onEdit)}>Edit first</button>:null}

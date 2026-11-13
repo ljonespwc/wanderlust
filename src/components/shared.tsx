@@ -12,11 +12,15 @@ export function Avatar({person}:{person:Person}){
  const image=person.image&&/^\/api\/avatar\/[a-f0-9-]{36}$/.test(person.image)?person.image:'';
  return <span className="avatar" aria-hidden="true">{image&&image!==failed?<img key={image} src={image} alt="" onError={()=>setFailed(image)}/>:person.name.slice(0,1)}</span>;
 }
+function focusDialog(element:HTMLDialogElement|null){
+ const target=Array.from(element?.querySelectorAll<HTMLElement>('[data-autofocus]')||[]).find(el=>el.getClientRects().length>0)||element?.querySelector<HTMLElement>('.dialog-head button[aria-label="Close"]');
+ target?.focus();
+}
 export function Dialog({title,children,onClose,onBack,backLabel='Back to idea',wide=false,side=false,open=true}:{title:string;children:ReactNode;onClose:()=>void;onBack?:()=>void;backLabel?:string;wide?:boolean;side?:boolean;open?:boolean}){
  const titleId=useId(),ref=useRef<HTMLDialogElement>(null);
  const opener=useRef<HTMLElement|null>(typeof document==='undefined'?null:document.activeElement as HTMLElement);
- useEffect(()=>{if(!open)return;const element=ref.current;if(document.activeElement instanceof HTMLElement&&!element?.contains(document.activeElement))opener.current=document.activeElement;const returnTo=opener.current;element?.showModal();element?.querySelector<HTMLElement>('[data-autofocus]')?.focus();return()=>{element?.close();requestAnimationFrame(()=>{const current=document.querySelector('dialog[open]');if(current&&(!returnTo||!current.contains(returnTo)))return;const target=returnTo?.isConnected&&returnTo!==document.body?returnTo:(document.querySelector<HTMLElement>('nav button[aria-current="page"]')||document.querySelector<HTMLElement>('button[aria-label="Settings"]'));target?.focus({preventScroll:true});});};},[open]);
- useEffect(()=>{if(!open)return;if(ref.current)ref.current.scrollTop=0;(ref.current?.querySelector<HTMLElement>('[data-autofocus]')||ref.current?.querySelector<HTMLElement>('.dialog-head button'))?.focus();},[title,open]);
+ useEffect(()=>{if(!open)return;const element=ref.current;if(document.activeElement instanceof HTMLElement&&!element?.contains(document.activeElement))opener.current=document.activeElement;const returnTo=opener.current;element?.showModal();focusDialog(element);return()=>{element?.close();requestAnimationFrame(()=>{const current=document.querySelector('dialog[open]');if(current&&(!returnTo||!current.contains(returnTo)))return;const target=returnTo?.isConnected&&returnTo!==document.body?returnTo:(document.querySelector<HTMLElement>('nav button[aria-current="page"]')||document.querySelector<HTMLElement>('button[aria-label="Settings"]'));target?.focus({preventScroll:true});});};},[open]);
+ useEffect(()=>{if(!open)return;if(ref.current)ref.current.scrollTop=0;focusDialog(ref.current);},[title,open]);
  const dialog=<dialog ref={ref} className={`dialog${wide?' wide':''}${side?' side-panel':''}`} onCancel={event=>{event.preventDefault();(onBack||onClose)();}} aria-labelledby={titleId}><div className="dialog-head">{onBack?<button className="icon-button" onClick={onBack} aria-label={backLabel} title={backLabel}><ArrowLeft size={22}/></button>:null}<h2 id={titleId}>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Close"><X size={22}/></button></div>{children}</dialog>;
  return typeof document==='undefined'?null:createPortal(dialog,document.body);
 }

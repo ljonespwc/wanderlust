@@ -88,9 +88,12 @@ Google Places photos are never imported into permanent storage.
 Saved places load Google ratings and hours only when Reviews & hours is opened;
 review excerpts require another explicit click. Scout restaurant previews can
 still request live Google data and photos. Maps and routes remain on demand.
-All those requests retain the existing monthly app allowance. Its conservative
-pre-free-tier estimate is a usage guard, not a Google invoice or an account-wide
-spending guarantee. Google-side quotas and billing reports are managed separately.
+Map pins request only coordinates, reused in a bounded in-memory cache for up to
+24 hours. Opening the map never fetches ratings, reviews, hours, or photos.
+The app records provider request attempts for diagnostics, without estimating a
+bill or imposing a monthly allowance. Old estimate counters are retained only as
+history. Google Cloud enforces the configured project-wide daily quotas; actual
+costs and free allowances must be checked in Google Billing.
 
 ## Scout inspiration
 

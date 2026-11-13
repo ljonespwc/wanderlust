@@ -15,7 +15,7 @@ export function ScheduleIdea({state,act,ideas,ideaId,dayId,timingLabel,onSaved,o
  const idea=ideas.find(i=>i.id===selected)!;
  const prior=snapshots.get(selected),unchanged=Boolean(prior&&day===prior.day_id&&timing===prior.timing);
  return <Dialog title={removing?'Remove from this day?':prior?'Time or note':'Add to the plan'} onClose={onClose}>
- {removing?<RemoveFromPlanForm title={idea.title} onCancel={()=>setRemoving(false)} onRemove={async()=>{await act('schedule',{idea_id:selected,day_id:null,expected:prior});onSaved(null);}}/>:null}
+ {removing?<RemoveFromPlanForm title={idea.title} onRemove={async()=>{await act('schedule',{idea_id:selected,day_id:null,expected:prior});onSaved(null);}}/>:null}
  <div hidden={removing}><ActionForm disabled={!day||unchanged} label={prior?'Save changes':'Add to the plan'} secondary={prior?<button type="button" className="text-button" onClick={()=>setRemoving(true)}><CalendarMinus size={17}/>Remove from plan</button>:undefined} onSubmit={async f=>{
   if(!day||unchanged)return;
   const result=await act('schedule',{idea_id:selected,day_id:day==='new'?null:day||null,timing,expected:snapshots.get(selected)||null,...(day==='new'?{new_day:{title:field(f,'title'),date:field(f,'date')||null}}:{})});
@@ -25,9 +25,8 @@ export function ScheduleIdea({state,act,ideas,ideaId,dayId,timingLabel,onSaved,o
   <DayFields days={state.days} day={day} setDay={setDay} timing={timing} setTiming={setTiming} timingLabel={timingLabel}/>
  </ActionForm></div></Dialog>;
 }
-export function RemoveFromPlanForm({title,onRemove,onCancel,busy=false}:{title:string;onRemove:()=>Promise<void>;onCancel:()=>void;busy?:boolean}){
- const [submitting,setSubmitting]=useState(false);
- return <ActionForm label="Remove from plan" busyLabel="Removing…" disabled={busy||submitting} secondary={<button className="text-button" type="button" disabled={busy||submitting} data-autofocus onClick={onCancel}>Keep in day</button>} onSubmit={async()=>{setSubmitting(true);try{await onRemove();}finally{setSubmitting(false);}}}><p><strong>{title}</strong></p><p>It’ll stay saved in Ideas.</p></ActionForm>;
+export function RemoveFromPlanForm({title,onRemove,busy=false}:{title:string;onRemove:()=>Promise<void>;busy?:boolean}){
+ return <ActionForm label="Remove from plan" busyLabel="Removing…" disabled={busy} onSubmit={onRemove}><p><strong>{title}</strong></p><p>It’ll stay saved in Ideas.</p></ActionForm>;
 }
 
 export function ScheduleSuggestion({state,act,candidate,dayId,onSaved,onClose}:{state:AppState;act:Act;candidate:Candidate;dayId?:string;onSaved:(result:Record<string,unknown>)=>void;onClose:()=>void}){

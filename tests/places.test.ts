@@ -6,7 +6,7 @@ import path from 'node:path';
 import {db,closeDb} from '../src/lib/db';
 import {restaurantName,mapSearchQuery} from '../src/lib/place-types';
 import {appState,mutate} from '../src/lib/store';
-import {decodePolyline,normalizePlace,searchPlaces,dayRoute,useMapsAllowance,linkedPlace} from '../src/lib/places';
+import {decodePolyline,normalizePlace,searchPlaces,dayRoute,placeLocation,linkedPlace} from '../src/lib/places';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-places-'));
 process.env.WANDERLUST_DATA_DIR=directory;
 process.env.BETTER_AUTH_SECRET='isolated-place-tests-not-live';
@@ -110,11 +110,6 @@ test('map reordering skips flights while Plan reordering still includes them',()
  act('schedule',{idea_id:ids[1],day_id:d,direction:'up',map_only:true});assert.deepEqual(order(),ids);
  act('schedule',{idea_id:ids[1],day_id:d,direction:'up'});assert.deepEqual(order(),[ids[1],ids[0],ids[2],ids[3],ids[4]]);
 });
-test('API allowances survive process-independent reads and stop at the cap',()=>{
- const key=`maps-usage:${new Date().toISOString().slice(0,7)}:search`;
- db().prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').run(key,'199');
- useMapsAllowance('search');assert.throws(()=>useMapsAllowance('search'),/allowance/);
-});
 test('route decoder rejects incomplete data',()=>{assert.throws(()=>decodePolyline('_p~iF'));});
 test('restaurant matching tolerates a generic prefix but keeps different names distinct',()=>{
  assert.equal(restaurantName('Restaurante Abadia do Porto'),restaurantName('Abadia do Porto'));
@@ -129,12 +124,52 @@ test('changing an idea address removes its old map match without losing other de
  const edited=appState(person,trip).ideas.find(i=>i.id===created)!;
  assert.equal(edited.details._placeId,undefined);assert.equal(edited.details.cuisine,'Portuguese');
 });
-test('the combined allowance rejects a call before its estimated monthly ceiling is exceeded',()=>{
- const key=`maps-budget:${new Date().toISOString().slice(0,7)}`;
- db().prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').run(key,'999');
- assert.throws(()=>useMapsAllowance('details'),/allowance/);
- assert.equal((db().prepare('SELECT value FROM app_settings WHERE key=?').get(key) as {value:string}).value,'999');
- useMapsAllowance('map');assert.throws(()=>useMapsAllowance('map'),/allowance/);
+test('historical dollar estimates and monthly counters do not block provider requests',async()=>{
+ const month=new Date().toISOString().slice(0,7),budget=`maps-budget:${month}`,usage=`maps-usage:${month}:search`;
+ db().prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').run(budget,'1000');
+ db().prepare('INSERT OR REPLACE INTO app_settings(key,value) VALUES(?,?)').run(usage,'200');
+ const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async()=>{calls++;return Response.json({places:[]});};
+  await searchPlaces('Porto');closeDb();await searchPlaces('Porto');assert.equal(calls,2);
+  assert.equal(String((db().prepare('SELECT value FROM app_settings WHERE key=?').get(usage) as {value:string}).value),'202');
+  assert.equal((db().prepare('SELECT value FROM app_settings WHERE key=?').get(budget) as {value:string}).value,'1000');
+ }finally{global.fetch=original;}
+});
+test('real Google quota errors remain explicit and never retry automatically',async()=>{
+ const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async()=>{calls++;return Response.json({error:{message:'private provider details'}},{status:429});};
+  await assert.rejects(()=>searchPlaces('Porto'),(e:any)=>e.status===429&&e.message.includes('Google’s request limit')&&!e.message.includes('private'));
+  assert.equal(calls,1);
+ }finally{global.fetch=original;}
+});
+test('map pins fetch only coordinates and share concurrent and repeat requests',async()=>{
+ const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async(_,init)=>{calls++;assert.equal((init?.headers as Record<string,string>)['X-Goog-FieldMask'],'id,location');return Response.json({location:{latitude:33.8,longitude:-116.5}});};
+  const id='ChIJpinCache12345',results=await Promise.all([placeLocation(id),placeLocation(id),placeLocation(id)]);
+  assert.deepEqual(results,[{lat:33.8,lng:-116.5},{lat:33.8,lng:-116.5},{lat:33.8,lng:-116.5}]);
+  results[0]!.lat=0;assert.deepEqual(await placeLocation(id),{lat:33.8,lng:-116.5});assert.equal(calls,1);
+ }finally{global.fetch=original;}
+});
+test('map coordinate cache expires after a day and remains bounded',async()=>{
+ const original=global.fetch,now=Date.now;let calls=0;
+ try{
+  global.fetch=async()=>{calls++;return Response.json({location:{latitude:34,longitude:-116}});};
+  const id='ChIJexpiry12345';await placeLocation(id);await placeLocation(id);assert.equal(calls,1);
+  const start=now();Date.now=()=>start+24*60*60*1000+1;await placeLocation(id);assert.equal(calls,2);Date.now=now;
+  for(let i=0;i<256;i++)await placeLocation(`ChIJbounded${i}`);
+  const before=calls;await placeLocation(id);assert.equal(calls,before+1);
+ }finally{global.fetch=original;Date.now=now;}
+});
+test('failed and invalid coordinates are not cached and can be retried',async()=>{
+ const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async()=>{calls++;if(calls===1)throw new Error('Network failed');return Response.json({location:{latitude:calls===2?100:34,longitude:-116}});};
+  const id='ChIJretry12345';await assert.rejects(()=>placeLocation(id),/Network failed/);
+  assert.equal(await placeLocation(id),undefined);assert.deepEqual(await placeLocation(id),{lat:34,lng:-116});assert.equal(calls,3);
+ }finally{global.fetch=original;}
 });
 test('map and photo endpoints require a session and reject foreign origins',async()=>{
  const {POST}=await import('../src/app/api/places/route');
@@ -144,6 +179,26 @@ test('map and photo endpoints require a session and reject foreign origins',asyn
  const anonymous=await POST(new Request('http://localhost:3226/api/places',{method:'POST',headers:{origin:'http://localhost:3226'}}));
  assert.equal(anonymous.status,401);
  assert.equal((await GET(new Request('http://localhost:3226/api/places/photo'))).status,401);
+});
+test('authenticated map config is free of estimates and pins remain trip-scoped',async()=>{
+ const {auth}=await import('../src/lib/auth'),{hashPassword}=await import('better-auth/crypto');
+ const {POST}=await import('../src/app/api/places/route');
+ const password='Map-test-only-password!';
+ db().prepare("INSERT INTO account(id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES(?,?,'credential',?,?,?,?)").run('map-test-account',person.id,person.id,await hashPassword(password),Date.now(),Date.now());
+ process.env.GOOGLE_MAPS_BROWSER_KEY='test-browser-key';
+ const origin='http://localhost:3226';
+ const login=await auth().handler(new Request(origin+'/api/auth/sign-in/email',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({email:'restaurant-test@example.invalid',password})}));assert.equal(login.status,200);
+ const cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+ const post=(data:unknown)=>POST(new Request(origin+'/api/places',{method:'POST',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json'},body:JSON.stringify(data)}));
+ const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async()=>{calls++;return Response.json({location:{latitude:41.1,longitude:-8.6}});};
+  const counters=()=>db().prepare("SELECT key,value FROM app_settings WHERE key LIKE 'maps-%' ORDER BY key").all();
+  const before=counters();const config=await post({action:'config',trip_id:trip});assert.equal(config.status,200);assert.deepEqual(await config.json(),{key:'test-browser-key'});assert.deepEqual(counters(),before);assert.equal(calls,0);
+  const pin=await post({action:'pin',trip_id:trip,entity_id:idea});assert.equal(pin.status,200);assert.deepEqual(await pin.json(),{location:{lat:41.1,lng:-8.6}});assert.equal(calls,1);
+  const other=String(act('createTrip',{title:'Different trip'}).tripId);
+  assert.equal((await post({action:'pin',trip_id:other,entity_id:idea})).status,404);assert.equal(calls,1);
+ }finally{global.fetch=original;delete process.env.GOOGLE_MAPS_BROWSER_KEY;}
 });
 test('broad outings search their area and exact venues keep their name',()=>{
  assert.equal(mapSearchQuery({title:'Aveiro · canals and ovos moles',location:'Aveiro',category:'activity'}),'Aveiro');
