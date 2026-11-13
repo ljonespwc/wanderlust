@@ -4,11 +4,54 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard,matchesIdeaShow,reviewableScoutJob,scoutHistory,scoutHistoryStatus,passedCandidateIdea} from '../src/lib/journeys';
+import {jobUrl,tripUrl,readIdeaBoard,writeIdeaBoard,matchesIdeaShow,reviewableScoutJob,scoutHistory,scoutHistoryStatus,passedCandidateIdea,ideaDetailResearch} from '../src/lib/journeys';
 import {activityLink} from '../src/lib/companion-types';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate} from '../src/lib/store';
 import type {Job,Candidate,Idea} from '../src/lib/types';
+
+function detailCandidate(overrides:Partial<Candidate>):Candidate{return {id:'candidate',job_id:'check',trip_id:'trip',title:'A stop',category:'activity',url:'',location:'',reason:'',details:{},sources:[],gaps:'',status:'pending',idea_id:null,target_idea_id:'idea',evidence_date:'2026-11-12',position:1,...overrides};}
+
+test('detail research distinguishes attempts, reviewable results, and saved practical facts',()=>{
+ const idea={id:'idea',enriched:0,details:{}},job={id:'check',kind:'extract',selected_ids:['idea'],status:'queued',created_at:'2026-11-12'} as Job;
+ const candidate=detailCandidate({details:{openingHours:'10–6'}});
+ assert.equal(ideaDetailResearch(idea,{jobs:[],candidates:[]}).status,'fill');
+ for(const status of ['queued','researching'] as const)assert.equal(ideaDetailResearch(idea,{jobs:[{...job,status}],candidates:[]}).status,'finding');
+ for(const status of ['failed','cancelled','ready'] as const)assert.equal(ideaDetailResearch(idea,{jobs:[{...job,status}],candidates:[]}).status,'fill');
+ const ready={...job,status:'ready' as const};
+ assert.equal(ideaDetailResearch(idea,{jobs:[ready],candidates:[candidate]}).reviewJob?.id,'check');
+ assert.equal(ideaDetailResearch(idea,{jobs:[ready],candidates:[{...candidate,status:'dismissed'}]}).status,'fill');
+ assert.equal(ideaDetailResearch(idea,{jobs:[ready],candidates:[{...candidate,details:{_photoId:'photo',evidenceNotes:'Unconfirmed',evidenceDate:'2026-11-12'}}]}).status,'fill');
+ const saved={...idea,enriched:1,details:{openingHours:'10–6',evidenceDate:'2026-11-12'}};
+ const accepted={...candidate,status:'accepted' as const,idea_id:idea.id};
+ assert.equal(ideaDetailResearch(saved,{jobs:[ready],candidates:[accepted]}).status,'saved');
+ assert.equal(ideaDetailResearch(saved,{jobs:[ready],candidates:[accepted]}).checkedAt,'2026-11-12');
+ assert.equal(ideaDetailResearch({...saved,details:{evidenceDate:'2026-11-12'}},{jobs:[ready],candidates:[accepted]}).status,'fill');
+});
+
+test('a refresh retains saved details and current status even when an earlier check is opened',()=>{
+ const idea={id:'idea',enriched:1,details:{duration:'One hour',evidenceDate:'2026-11-10'}};
+ const old={id:'old',kind:'extract',selected_ids:['idea'],status:'ready',created_at:'2026-11-10'} as Job;
+ const recent={...old,id:'recent',status:'researching' as const,created_at:'2026-11-12'};
+ const oldCandidate=detailCandidate({job_id:'old',idea_id:'idea',status:'accepted',details:{duration:'One hour'}});
+ assert.equal(ideaDetailResearch(idea,{jobs:[old,recent],candidates:[oldCandidate]}).activeJob?.id,'recent');
+ const failed=ideaDetailResearch(idea,{jobs:[old,{...recent,status:'failed'}],candidates:[oldCandidate]});
+ assert.equal(failed.status,'saved');assert.equal(failed.checkedAt,'2026-11-10');
+ const nextCandidate={...oldCandidate,job_id:'recent',idea_id:null,status:'pending' as const,details:{duration:'Two hours'}};
+ assert.equal(ideaDetailResearch(idea,{jobs:[old,{...recent,status:'ready'}],candidates:[oldCandidate,nextCandidate]}).status,'review');
+ assert.equal(ideaDetailResearch(idea,{jobs:[old,{...recent,status:'ready'}],candidates:[oldCandidate,nextCandidate]}).reviewJob?.id,'recent');
+ assert.equal(ideaDetailResearch(idea,{jobs:[old],candidates:[oldCandidate]}).status,'saved');
+});
+
+test('saving a Scout suggestion is distinct from completing its practical detail research',()=>{
+ const idea={id:'idea',enriched:0,details:{duration:'One hour',evidenceDate:'2026-11-12'}};
+ const accepted=detailCandidate({idea_id:'idea',status:'accepted',details:{duration:'One hour'}});
+ assert.equal(ideaDetailResearch(idea,{jobs:[],candidates:[accepted]}).status,'fill');
+ assert.equal(ideaDetailResearch({...idea,enriched:1},{jobs:[],candidates:[accepted]}).status,'saved');
+ assert.equal(ideaDetailResearch(idea,{jobs:[],candidates:[]}).status,'fill');
+ assert.equal(ideaDetailResearch({...idea,enriched:1,details:{_photoId:'photo',photoCredit:'A photographer',evidenceNotes:'No hours confirmed'}},{jobs:[],candidates:[]}).status,'fill');
+ assert.equal(ideaDetailResearch({...idea,enriched:1,details:{partySize:'2 adults',evidenceDate:'2026-11-12'}},{jobs:[],candidates:[]}).status,'fill');
+});
 
 test('Scout history keeps searches with honest result counts; detail checks and day drafts stay in their own pages',()=>{
  const job={id:'search',kind:'research',status:'ready',trip_id:'trip',selected_ids:[]} as unknown as Job;
@@ -122,6 +165,9 @@ test('saving all Scout details enriches the existing idea without duplicating it
  for(const [key,value] of Object.entries(details))assert.equal(saved.details[key],value);
  assert.equal(saved.details.personalTip,'Go after lunch');assert.equal(saved.details.evidenceNotes,'Holiday hours unconfirmed.');assert.deepEqual(saved.sources,sources);
  assert.equal(saved.revision,original.revision+1);assert.equal(state.candidates.find(i=>i.id===c)?.status,'accepted');
+ assert.equal(ideaDetailResearch(saved,state).status,'saved');
+ const tinaState=appState({id:'journey-tina',name:'Tina'},t);
+ assert.equal(ideaDetailResearch(tinaState.ideas.find(i=>i.id===idea)!,tinaState).status,'saved');
 });
 test('editing a suggestion saves the explanation and location without losing AI attribution',()=>{
  const t=String(act('createTrip',{title:'Palm Springs'}).tripId);

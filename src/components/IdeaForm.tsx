@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Check,Sparkles} from 'lucide-react';
 import {PhotoPicker,uploadPhoto,type PhotoSelection} from './PhotoPicker';
-import {ActionForm,Dialog,SourceLinks,type Act} from './shared';
+import {ActionForm,Dialog,type Act} from './shared';
 import {ScoutWait} from './Delight';
 import {LinkPreview} from './LinkPreview';
 import {FlightForm,FlightFields} from './Flights';
@@ -73,7 +73,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,dra
   if(pending)void act('cancelJob',{id:job!.id}).catch(()=>{});
   clear();onSaved(ideaId);
  }}>
-  <label>Name or link<input ref={titleInput} name="title" value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder="Serralves Museum, Porto" maxLength={3000} autoFocus={active} data-autofocus={active||undefined}/></label>
+  <label>Name or link<input ref={titleInput} name="title" value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder={state?.trip?.destination?`A place in ${state.trip.destination.split(/[·;\n]/)[0].trim()}, or a link`:'A place, an outing, or a link'} maxLength={3000} autoFocus={active} data-autofocus={active||undefined}/></label>
   <div className="form-row"><label>Location <span>optional</span><input name="location" value={form.location} onChange={e=>setForm(f=>({...f,location:e.target.value}))} placeholder="Town, neighbourhood, or trail" maxLength={200}/></label><label>Kind of idea<select name="category" value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value as Idea['category']}))}>{categories.filter(c=>c!=='flight'||idea?.category==='flight').map(c=><option key={c} value={c}>{categoryLabels[c]}</option>)}</select></label></div>
   <label>Original link <span>optional</span><input name="url" type="url" value={form.url} onChange={e=>setForm(f=>({...f,url:e.target.value}))} placeholder="https://…" maxLength={3000}/></label>
   <LinkPreview tripId={tripId} url={form.url.trim()||(/^https?:\/\//i.test(form.title.trim())?form.title.trim():'')} onUse={preview=>{setForm(f=>({...f,title:!f.title.trim()||/^https?:\/\//i.test(f.title)?preview.title||f.title:f.title,url:f.url||preview.url,note:f.note||preview.description,category:f.category==='other'?preview.category||f.category:f.category}));if(preview.photo&&!photo&&!idea?.media.length)setPhoto({found:preview.photo});}}/>
@@ -89,7 +89,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,onSaved,onCancel,dra
    {job?.status==='ready'&&!candidate?<p className="capture-status" role="status">{job.summary||'Add a more specific name, location, or link for Scout to work with.'}</p>:null}
    {job?.status==='ready'&&candidate?(used?<p className="capture-status kept" role="status"><Check size={18}/>Details added. Edit anything you like.</p>:changedSubject?<p className="capture-status" role="status">The idea changed. Ask Scout again for matching details.</p>:<div className="capture-proposal">
     <h3>{candidate.title}</h3>{candidate.location?<p className="location">{candidate.location}</p>:null}<p>{candidate.reason}</p>
-    <details><summary>Details & sources</summary>{Object.entries(candidate.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><div className="fact" key={k}><span>{fieldName(k)}</span><strong>{String(v)}</strong></div>)}<SourceLinks sources={candidate.sources}/>{candidate.gaps?<p className="evidence-gap">{candidate.gaps}</p>:null}</details>
+    <details><summary>Practical details</summary>{Object.entries(candidate.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><div className="fact" key={k}><span>{fieldName(k)}</span><strong>{String(v)}</strong></div>)}{candidate.gaps?<p className="evidence-gap">{candidate.gaps}</p>:null}</details>
     <div className="capture-proposal-actions"><button type="button" className="secondary" onClick={()=>useDetails(candidate)}>Use these details</button><button type="button" className="text-button" onClick={()=>setForm(f=>({...f,jobId:''}))}>Keep mine</button></div>
    </div>):null}
   </section>:null}

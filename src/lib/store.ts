@@ -107,9 +107,9 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       return {ideaIds};
     }
     case 'editIdea':{
-      const p=parse(ideaFields.extend({id,revision:z.number().int(),booked:z.boolean(),flight_schedule:z.object({day_id:id,timing:text(120)}).optional()}),v);const idea=getIdea(p.id);const details=normalizeDetails(p.details);
+      const p=parse(ideaFields.extend({id,revision:z.number().int(),booked:z.boolean(),flight_schedule:z.object({day_id:id,timing:text(120)}).nullable().optional()}),v);const idea=getIdea(p.id);const details=normalizeDetails(p.details);
       if(p.location!==idea.location||p.url!==idea.url){delete details._placeId;delete details._pinKind;}
-      db().transaction(()=>{const result=db().prepare('UPDATE ideas SET title=?,category=?,url=?,location=?,note=?,details=?,booked=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),p.booked?1:0,now(),p.id,p.revision);if(!result.changes)throw new HttpError('This idea was updated while you were editing. Copy your changes before closing, then reopen it to see the latest version.',409);if(p.flight_schedule){if(p.category!=='flight'||details._flight!=='1')throw new HttpError('Choose a flight to update its date in Plan.');scheduleFlight(user,p.id,details as FlightLeg,p.flight_schedule);}changed(idea.trip_id);})();return {};
+      db().transaction(()=>{const result=db().prepare('UPDATE ideas SET title=?,category=?,url=?,location=?,note=?,details=?,booked=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),p.booked?1:0,now(),p.id,p.revision);if(!result.changes)throw new HttpError('This idea was updated while you were editing. Copy your changes before closing, then reopen it to see the latest version.',409);if(p.flight_schedule!==undefined){if(p.category!=='flight'||details._flight!=='1')throw new HttpError('Choose a flight to update its date in Plan.');scheduleFlight(user,p.id,details as FlightLeg,p.flight_schedule);}changed(idea.trip_id);})();return {};
     }
     case 'reaction':{
       const p=parse(z.object({idea_id:id,response:z.enum(['love','interested','pass']).nullable(),must_do:z.boolean()}),v);const idea=getIdea(p.idea_id);

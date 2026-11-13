@@ -96,6 +96,26 @@ test('flights with unknown times can stay in Ideas without inventing a date',()=
  const s=appState(user,t);assert.equal(s.ideas[0].booked,0);assert.equal(s.ideas[0].details.departure,'');assert.equal(s.days.length,0);
  assert.throws(()=>act('saveFlights',{trip_id:t,entry_id:randomUUID(),booked:false,add_to_plan:true,flights:[f]}),/departure date/);
 });
+
+test('editing an unscheduled flight can put it into Plan without creating another flight',()=>{
+ const t=trip();act('saveFlights',{trip_id:t,entry_id:randomUUID(),booked:true,add_to_plan:false,flights:[leg()]});
+ const i=appState(user,t).ideas[0];
+ act('editIdea',{...i,booked:true,flight_schedule:null});
+ const s=appState(user,t);assert.equal(s.ideas.length,1);assert.equal(s.dayItems.length,1);
+ assert.equal(s.dayItems[0].idea_id,i.id);assert.equal(s.dayItems[0].timing,'20:00');
+ assert.equal(s.days.find(d=>d.id===s.dayItems[0].day_id)?.date,'2027-04-02');
+ const latest=s.ideas[0];
+ assert.throws(()=>act('editIdea',{...latest,booked:true,details:{...latest.details,departure:'2027-04-08T09:00'},flight_schedule:null}),/moved while/);
+ assert.equal(appState(user,t).ideas[0].details.departure,i.details.departure);
+ assert.equal(appState(user,t).days.some(d=>d.date==='2027-04-08'),false);
+});
+
+test('missing departure details roll back a scheduled flight edit',()=>{
+ const t=trip();act('saveFlights',{trip_id:t,entry_id:randomUUID(),booked:true,add_to_plan:true,flights:[leg()]});
+ const s=appState(user,t),i=s.ideas[0],item=s.dayItems[0];
+ assert.throws(()=>act('editIdea',{...i,booked:true,details:{...i.details,departure:''},flight_schedule:{day_id:item.day_id,timing:item.timing}}),/departure date/);
+ const after=appState(user,t);assert.equal(after.ideas[0].details.departure,i.details.departure);assert.deepEqual(after.dayItems,s.dayItems);
+});
 test('flight display preserves local times, overnight arrivals, and date-line travel',()=>{
  assert.equal(localClock('2027-04-02T20:00'),'20:00');assert.equal(localDate('2027-04-03T13:00'),'Apr 3');
  assert.equal(bookingError({...leg(),_flight:'1',departure:'2027-02-30T12:00'}),'Use a date and local time for each flight.');

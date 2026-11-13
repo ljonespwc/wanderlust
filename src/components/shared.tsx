@@ -31,4 +31,3 @@ export function ActionForm({onSubmit,children,label='Save',busyLabel='Saving…'
 }
 export const field=(f:FormData,key:string)=>String(f.get(key)||'').trim();
 export function Image({id,alt,className='',full=false}:{id:string;alt:string;className?:string;full?:boolean}){return <img className={className} src={`/api/media/${id}${full?'?full=1':''}`} alt={alt} loading="lazy"/>;}
-export function SourceLinks({sources}:{sources:{title:string;url:string}[]}){return sources.length?<div className="source-links">{sources.map((s,i)=><a key={`${s.url}-${i}`} href={s.url} target="_blank" rel="noreferrer">{s.title||'View source'} ↗</a>)}</div>:null;}

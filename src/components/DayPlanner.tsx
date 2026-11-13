@@ -1,7 +1,7 @@
 'use client';
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { ArrowDown, ArrowUp, Check, LockKeyhole, Plus, Sparkles, X } from 'lucide-react';
-import { ActionForm, field, SourceLinks, type Act } from './shared';
+import { ActionForm, field,  type Act } from './shared';
 import {MotionList,retainMoveFocus} from './Delight';
 import {readDraft,writeDraft,clearDraft,useFormDraft} from './Workspace';
 import {isPassed} from '@/lib/companion-types';
@@ -96,7 +96,7 @@ export function DayDraftEditor({job,state,act,onClose,onSaved,onStarted}:{job:Jo
      <div className="draft-stop-number">{booked?<LockKeyhole size={20}/>:String(index+1).padStart(2,'0')}</div>
      <div className="draft-stop-main"><label className="sr-only" htmlFor={`draft-title-${index}`}>Stop {index+1} name</label>{idea?<h3>{idea.title}</h3>:<input id={`draft-title-${index}`} value={stop.title} maxLength={160} onChange={e=>patch(index,{title:e.target.value})}/>}
       <label className="draft-timing">{booked?'Booked':'Time'}<input aria-label={`Time for ${idea?.title||stop.title}`} value={stop.timing} readOnly={booked} onChange={e=>patch(index,{timing:e.target.value})} placeholder="Whenever suits us" maxLength={120}/></label>
-      {candidate?<details><summary>Why here?</summary><p>{candidate.reason}</p>{candidate.gaps?<p>{candidate.gaps}</p>:null}<SourceLinks sources={candidate.sources}/></details>:null}
+      {candidate?<details><summary>Why here?</summary><p>{candidate.reason}</p>{candidate.gaps?<p>{candidate.gaps}</p>:null}</details>:null}
      </div>
      {!booked?<div className="draft-stop-actions"><button className="icon-button" aria-label={`Move ${stop.title} up in draft`} title="Move up" disabled={index===0} onClick={e=>move(index,-1,e.currentTarget)}><ArrowUp size={18}/></button><button className="icon-button" aria-label={`Move ${stop.title} down in draft`} title="Move down" disabled={index===draft.stops.length-1} onClick={e=>move(index,1,e.currentTarget)}><ArrowDown size={18}/></button><button className="icon-button" aria-label={`Leave ${stop.title} out of this day`} onClick={()=>setDraft({...draft,stops:draft.stops.filter((_,i)=>i!==index)})}><X size={19}/></button></div>:null}
     </article>;

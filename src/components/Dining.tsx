@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {ArrowRight,Navigation,Utensils} from 'lucide-react';
-import {ActionForm,field,request,SourceLinks,type Act} from './shared';
+import {ActionForm,field,request,type Act} from './shared';
 import {savedPlaceId,type Dining,type Place} from '@/lib/place-types';
 import {SuggestionActions} from './SuggestionActions';
 import {useFormDraft} from './Workspace';
@@ -34,14 +34,14 @@ export function RestaurantCard({candidate:c,state,act,onOpen,onRefine,onDay,onIn
  const controls=<SuggestionActions candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} dayId={dayId} onRefine={onRefine}/>;
  return <>{!detail?<article className="restaurant-card"><div className="restaurant-content">
   <h3>{c.title}</h3><div className="restaurant-rating">{place?<PlaceFacts place={place} compact/>:null}</div><p className="restaurant-reason">{c.reason}</p>{controls}
-  <button className="text-button restaurant-more-button" onClick={()=>onInspect?.(c.id)}>A closer look<ArrowRight size={17}/></button>
+  {!state.ideas.some(i=>i.id===(c.idea_id||c.existing_idea_id))?<button className="text-button restaurant-more-button" onClick={()=>onInspect?.(c.id)}>A closer look<ArrowRight size={17}/></button>:null}
  </div></article>:null}
  {detail?<section className="restaurant-detail">
   <RestaurantPhoto place={place} pending={placePending} tripId={c.trip_id} entityId={c.id} title={c.title}/>
   <section className="restaurant-why"><h3>Why Scout picked it</h3><p>{c.reason}</p></section>
-  <section className="restaurant-place"><h3>Good to know</h3>{place?<PlaceFacts place={place} compact/>:null}<dl><div><dt>Where</dt><dd>{place?.address||c.location}</dd></div>{place?.price?<div><dt>Price</dt><dd>{place.price}</dd></div>:null}</dl></section>
+  {place||c.location?<section className="restaurant-place"><h3>Good to know</h3>{place?<PlaceFacts place={place} compact/>:null}<dl>{place?.address||c.location?<div><dt>Where</dt><dd>{place?.address||c.location}</dd></div>:null}{place?.price?<div><dt>Price</dt><dd>{place.price}</dd></div>:null}</dl></section>:null}
   {place?<PlaceMore place={place} tripId={c.trip_id} entityId={c.id}/>:null}
-  <details className="restaurant-sources"><summary>Sources & notes</summary><SourceLinks sources={c.sources}/>{c.gaps?<p>{c.gaps}</p>:null}</details>
+  {c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}
   <div className="restaurant-detail-actions">{controls}</div>
  </section>:null}</>;
 }

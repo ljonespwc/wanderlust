@@ -4,9 +4,9 @@ import {ArrowRight,Check,Plane,Plus,Sparkles,X} from 'lucide-react';
 import {ActionForm,type Act} from './shared';
 import {ScoutWait} from './Delight';
 import {useFormDraft,clearDraft} from './Workspace';
-import {emptyFlight,flightDetails,localClock,localDate,validLocalTime,replaceFlightLeg,type FlightLeg} from '@/lib/bookings';
+import {emptyFlight,flightDetails,flightTitle,localClock,localDate,validLocalTime,replaceFlightLeg,type FlightLeg} from '@/lib/bookings';
 import type {FlightResult} from '@/lib/flight-search';
-import type {Details} from '@/lib/types';
+import type {Details,Idea,DayItem} from '@/lib/types';
 
 export function FlightVisual({details,booked=false}:{details:Details;booked?:boolean}){
  const f=flightDetails(details);
@@ -27,10 +27,11 @@ export function FlightFields({value,onChange,prefix='flight'}:{value:FlightLeg;o
   <details className="flight-extras"><summary>Booking, baggage & time zones</summary><label>Confirmation reference <span>optional</span><input name={`${prefix}.confirmation`} value={value.confirmation} onChange={e=>set('confirmation',e.target.value)} maxLength={120}/></label><label>Baggage / fare notes<input name={`${prefix}.baggage`} value={value.baggage} onChange={e=>set('baggage',e.target.value)} maxLength={500}/></label><div className="form-row"><label>Departure time zone<input name={`${prefix}.departureZone`} value={value.departureZone} onChange={e=>set('departureZone',e.target.value)} placeholder="America/Vancouver" maxLength={120}/></label><label>Arrival time zone<input name={`${prefix}.arrivalZone`} value={value.arrivalZone} onChange={e=>set('arrivalZone',e.target.value)} placeholder="America/Los_Angeles" maxLength={120}/></label></div></details>
  </div>;
 }
-type Draft={entryId:string;flights:FlightLeg[];booked:boolean;plan:boolean;sources:FlightResult['sources']};
-export function FlightForm({tripId,userId,aiReady,act,onSaved}:{tripId:string;userId:string;aiReady:boolean;act:Act;onSaved:(ids:string[],plan:boolean)=>void}){
- const key=`${userId}:flights:${tripId}`;
- const [draft,setDraft]=useFormDraft<Draft>(key,{entryId:'',flights:[emptyFlight()],booked:false,plan:true,sources:[]});
+type Draft={entryId:string;flights:FlightLeg[];booked:boolean;plan:boolean;sources:FlightResult['sources'];title?:string;url?:string;note?:string};
+export function FlightForm({tripId,userId,aiReady,act,onSaved,idea,scheduled:currentSchedule}:{tripId:string;userId:string;aiReady:boolean;act:Act;onSaved:(ids:string[],plan:boolean)=>void;idea?:Idea;scheduled?:DayItem}){
+ const [scheduled]=useState(currentSchedule);
+ const key=idea?`${userId}:flight-edit:${idea.id}:${idea.revision}`:`${userId}:flights:${tripId}`;
+ const [draft,setDraft]=useFormDraft<Draft>(key,{entryId:'',flights:[idea?flightDetails(idea.details):emptyFlight()],booked:Boolean(idea?.booked),plan:idea?Boolean(scheduled):true,sources:idea?.sources||[]});
  const [mode,setMode]=useState<'lookup'|'confirmation'>('lookup'),[number,setNumber]=useState(''),[date,setDate]=useState(''),[text,setText]=useState('');
  const [scoutIndex,setScoutIndex]=useState<number|null>(()=>aiReady&&draft.flights.length===1&&!Object.values(draft.flights[0]).some(Boolean)?0:null);
  const [busy,setBusy]=useState(false),[result,setResult]=useState<FlightResult|null>(null),[error,setError]=useState('');
@@ -52,17 +53,23 @@ export function FlightForm({tripId,userId,aiReady,act,onSaved}:{tripId:string;us
  function useResult(){
   if(scoutIndex===null||!result)return;
   try{
+   if(idea&&result.flights.length!==1)throw new Error('Use one flight here. Add a connection or return from Plan.');
    const flights=replaceFlightLeg(draft.flights,scoutIndex,result.flights);
    const sources=[...new Map([...result.sources,...draft.sources].map(s=>[s.url,s])).values()].slice(0,20);
-   setDraft(d=>({...d,flights,sources,plan:d.plan&&flights.every(f=>validLocalTime(f.departure))}));closeScout();
+   setDraft(d=>({...d,flights,sources,plan:scheduled?true:d.plan&&flights.every(f=>validLocalTime(f.departure))}));closeScout();
   }catch(e){setError((e as Error).message);}
  }
- return <div className="flight-entry"><ActionForm label={draft.plan?'Add to the plan':'Save flights'} disabled={busy} onSubmit={async()=>{
+ return <div className="flight-entry"><ActionForm label={idea?'Save flight':draft.plan?'Add to the plan':'Save flights'} disabled={busy} onSubmit={async()=>{
+  if(idea){
+   const flight=draft.flights[0],prior=flightDetails(idea.details),title=draft.title??idea.title;
+   await act('editIdea',{id:idea.id,revision:idea.revision,category:'flight',title:title===flightTitle(prior)?flightTitle(flight):title,url:draft.url??idea.url,location:idea.location===prior.origin+' → '+prior.destination?flight.origin+' → '+flight.destination:idea.location,note:draft.note??idea.note,booked:draft.booked,details:{...idea.details,...flight,_flight:'1'},...((scheduled||draft.plan)&&(!scheduled||flight.departure!==prior.departure)?{flight_schedule:scheduled?{day_id:scheduled.day_id,timing:scheduled.timing}:null}:{})});
+   clearDraft(key);onSaved([idea.id],draft.plan);return;
+  }
   const entryId=draft.entryId||crypto.randomUUID();setDraft(d=>({...d,entryId}));
   const r=await act('saveFlights',{trip_id:tripId,entry_id:entryId,flights:draft.flights,booked:draft.booked,add_to_plan:draft.plan,sources:draft.sources});clearDraft(key);onSaved(r.ideaIds as string[],draft.plan);
  }}>
   {draft.flights.map((flight,index)=><section key={index} className="flight-leg" aria-label={`Flight ${index+1}`}>
-   <div className="flight-leg-heading"><h3>Flight {index+1}</h3><div className="flight-leg-actions"><button type="button" className="text-button scout-button" disabled={!aiReady} aria-expanded={scoutIndex===index} onClick={()=>scoutIndex===index?closeScout():openScout(index,flight)}>{scoutIndex===index?null:<Sparkles size={17}/>} {scoutIndex===index?'Close Scout':'Find with Scout'}</button>{draft.flights.length>1?<button type="button" className="icon-button" aria-label={`Remove flight ${index+1}`} onClick={()=>{closeScout();setDraft(d=>({...d,flights:d.flights.filter((_,n)=>n!==index)}));}}><X size={19}/></button>:null}</div></div>
+   <div className="flight-leg-heading"><h3>{idea?'Flight details':`Flight ${index+1}`}</h3><div className="flight-leg-actions"><button type="button" className="text-button scout-button" disabled={!aiReady} aria-expanded={scoutIndex===index} onClick={()=>scoutIndex===index?closeScout():openScout(index,flight)}>{scoutIndex===index?null:<Sparkles size={17}/>} {scoutIndex===index?'Close Scout':'Find with Scout'}</button>{draft.flights.length>1?<button type="button" className="icon-button" aria-label={`Remove flight ${index+1}`} onClick={()=>{closeScout();setDraft(d=>({...d,flights:d.flights.filter((_,n)=>n!==index)}));}}><X size={19}/></button>:null}</div></div>
    {scoutIndex===index?<section className="flight-import" aria-label={`Scout for flight ${index+1}`} onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement){e.preventDefault();void search();}}}>
   <div className="flight-import-tabs" role="group" aria-label="Find flight details"><button type="button" aria-pressed={mode==='lookup'} onClick={()=>{resetResult();setMode('lookup');}}>Flight number</button><button type="button" aria-pressed={mode==='confirmation'} onClick={()=>{resetResult();setMode('confirmation');}}>Paste confirmation</button></div>
   {mode==='lookup'?<div className="form-row"><label>Flight to look up<input ref={lookupInput} data-autofocus value={number} onChange={e=>{resetResult();setNumber(e.target.value.toUpperCase());}} placeholder="AC 123" maxLength={20}/></label><label>Departure date<input type="date" value={date} onInput={e=>{resetResult();setDate(e.currentTarget.value);}}/></label></div>:<label>Flight confirmation<textarea value={text} onChange={e=>{resetResult();setText(e.target.value);}} rows={4} placeholder="Paste the flight details from your booking email." maxLength={14000}/></label>}
@@ -73,7 +80,8 @@ export function FlightForm({tripId,userId,aiReady,act,onSaved}:{tripId:string;us
    </section>:null}
    <FlightFields value={flight} prefix={`flight${index}`} onChange={flight=>{if(scoutIndex===index)resetResult();setDraft(d=>({...d,flights:d.flights.map((f,n)=>n===index?flight:f)}));}}/>
   </section>)}
-  {draft.flights.length<8?<button type="button" className="text-button add-flight-leg" onClick={()=>{const flight=emptyFlight();if(aiReady)openScout(draft.flights.length,flight);else closeScout();setDraft(d=>({...d,flights:[...d.flights,flight]}));}}><Plus size={18}/>Add another flight</button>:null}
-  <div className="booking-choices"><label className="check-label"><input type="checkbox" checked={draft.booked} onChange={e=>setDraft(d=>({...d,booked:e.target.checked}))}/>Already booked</label><label className="check-label"><input type="checkbox" checked={draft.plan} onChange={e=>setDraft(d=>({...d,plan:e.target.checked}))}/>Add to the plan on the departure date</label></div>
+  {!idea&&draft.flights.length<8?<button type="button" className="text-button add-flight-leg" onClick={()=>{const flight=emptyFlight();if(aiReady)openScout(draft.flights.length,flight);else closeScout();setDraft(d=>({...d,flights:[...d.flights,flight]}));}}><Plus size={18}/>Add another flight</button>:null}
+  <div className="booking-choices"><label className="check-label"><input type="checkbox" checked={draft.booked} onChange={e=>setDraft(d=>({...d,booked:e.target.checked}))}/>Already booked</label>{!scheduled?<label className="check-label"><input type="checkbox" checked={draft.plan} onChange={e=>setDraft(d=>({...d,plan:e.target.checked}))}/>Add to the plan on the departure date</label>:null}</div>
+  {idea?<details className="flight-extras"><summary>More about this flight</summary><label>Flight name<input value={draft.title??idea.title} onChange={e=>setDraft(d=>({...d,title:e.target.value}))} required maxLength={160}/></label><label>Booking link <span>optional</span><input type="url" value={draft.url??idea.url} onChange={e=>setDraft(d=>({...d,url:e.target.value}))} maxLength={3000}/></label><label>Your note <span>optional</span><textarea value={draft.note??idea.note} onChange={e=>setDraft(d=>({...d,note:e.target.value}))} rows={2} maxLength={8000}/></label></details>:null}
  </ActionForm></div>;
 }

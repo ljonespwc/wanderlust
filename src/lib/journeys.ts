@@ -1,4 +1,4 @@
-import {categories,type Job,type Idea,type Person,type AppState,type Candidate} from './types';
+import {categories,type Job,type Idea,type Person,type AppState,type Candidate,type Details} from './types';
 import {isFavourite,isPassed} from './companion-types';
 export type TripView='ideas'|'plan'|'scout';
 export type IdeaBoard={filter:string;favourite:string;search:string;mapView:boolean};
@@ -24,6 +24,18 @@ export function writeIdeaBoard(p:URLSearchParams,board:IdeaBoard){
  if(board.search)p.set('q',board.search);
  if(board.mapView)p.set('map','1');
  return p;
+}
+function hasPracticalDetails(details:Details){
+ return Object.entries(details).some(([key,value])=>!key.startsWith('_')&&!['currency','currency_digits','evidenceDate','evidenceNotes','checkedAt','photoCredit','partySize'].includes(key)&&value!==null&&String(value).trim()!=='');
+}
+export function ideaDetailResearch(idea:Pick<Idea,'id'|'enriched'|'details'>,state:Pick<AppState,'jobs'|'candidates'>){
+ const jobs=state.jobs.filter(j=>j.kind==='extract'&&j.selected_ids[0]===idea.id).sort((a,b)=>b.created_at.localeCompare(a.created_at));
+ const activeJob=jobs.find(j=>j.status==='queued'||j.status==='researching'),latest=jobs[0];
+ const reviewJob=latest?.status==='ready'&&state.candidates.some(c=>c.job_id===latest.id&&c.target_idea_id===idea.id&&c.status==='pending'&&hasPracticalDetails(c.details))?latest:undefined;
+ // A search attempt, photo, booking flag, or evidence note alone is not completed research.
+ const saved=Boolean(idea.enriched&&hasPracticalDetails(idea.details));
+ const status=activeJob?'finding':reviewJob?'review':saved?'saved':'fill';
+ return {jobs,activeJob,reviewJob,saved,status,checkedAt:saved?(idea.details.evidenceDate||idea.details.checkedAt):undefined};
 }
 // Keep existing bookmarks and callers using the former view working.
 export function tripUrl(trip:string,view:TripView|'favourites'='ideas',extra:Record<string,string|undefined>={}){const p=new URLSearchParams({trip,view:view==='favourites'?'ideas':view});if(view==='favourites')p.set('show','favourites');for(const [k,v] of Object.entries(extra))if(v)p.set(k,v);return `/?${p}`;}

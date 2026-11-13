@@ -11,18 +11,18 @@ export function Scout({state,act,onJob}:{state:AppState;act:Act;onJob:(id:string
  const [form,setForm,clear]=useFormDraft(`${state.user.id}:scout-category:${state.trip!.id}`,scoutInitial(state.trip!.destination));
  const [locating,setLocating]=useState(false),[locationError,setLocationError]=useState('');
  function locate(){setLocationError('');if(!navigator.geolocation){setLocationError('Enter a town or neighbourhood instead.');return;}setLocating(true);navigator.geolocation.getCurrentPosition(p=>{setForm(current=>current.category==='food'?{...current,area:'Near me',near:{lat:p.coords.latitude,lng:p.coords.longitude}}:current);setLocating(false);},()=>{setLocationError('Enter a town or neighbourhood instead.');setLocating(false);},{enableHighAccuracy:false,timeout:10000,maximumAge:60000});}
- const {category,area,origin,brief}=form,groups=scoutChoices(state.ideas,category),selected=scoutSelection(state.ideas,category,form.selected);
+ const {area,brief}=form,category=form.category==='flight'?'all':form.category,groups=scoutChoices(state.ideas,category),selected=scoutSelection(state.ideas,category,form.selected);
  const selectedIdeas=state.ideas.filter(i=>selected.includes(i.id)),compareProblem=selected.length>4?'Choose up to four ideas to compare.':new Set(selectedIdeas.map(i=>i.category)).size>1?'Choose ideas of one type to compare.':'';
  const history=scoutHistory(state.jobs);
  const noun=category==='all'||category==='other'?'ideas':category==='food'?'places to eat':scoutLabels[category].toLowerCase();
  return <section className="scout"><div className="section-heading"><h2>What are we looking for?</h2><Sparkles size={30}/></div>
  <div className="scout-compose"><ActionForm label={scoutActions[category]} busyLabel="Sending Scout out…" disabled={!state.aiReady||locating} secondary={selected.length>=2?<button type="submit" name="scoutAction" value="compare" formNoValidate className="text-button" disabled={!state.aiReady||Boolean(compareProblem)||locating}>Compare selected</button>:undefined} onSubmit={async f=>{
-  const compare=f.get('scoutAction')==='compare',scope={category,area:area.trim(),...(category==='flight'?{origin:origin?.trim()||''}:{}),...(category==='food'&&form.near?{near:form.near}:{})};
+  const compare=f.get('scoutAction')==='compare',scope={category,area:area.trim(),...(category==='food'&&form.near?{near:form.near}:{})};
   const r=await act('createJob',{trip_id:state.trip!.id,kind:compare?'compare':'research',brief:scoutBrief(scope,brief,compare),selected_ids:selected,scout:scope});clear();onJob(String(r.jobId));
  }}>
- <div className={`scout-fields${category==='flight'?' flight-fields':''}`}><label>Kind of idea<select value={category} onChange={e=>{const next=e.target.value as ScoutForm['category'];setLocationError('');setForm({...form,category:next,area:form.near?'':area,near:undefined,selected:scoutSelection(state.ideas,next,selected)});}}>{Object.entries(scoutLabels).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
- {category==='flight'?<label>Flying from<input value={origin||''} onChange={e=>setForm({...form,origin:e.target.value})} placeholder="City or airport" required maxLength={200}/></label>:null}
- <label>{category==='flight'?'Flying to':'Whereabouts?'}<input value={area} onChange={e=>setForm({...form,area:e.target.value,near:undefined})} placeholder={category==='flight'?'City or airport':'A town, region, or neighbourhood'} required maxLength={200}/></label></div>
+ <div className="scout-fields"><label>Kind of idea<select value={category} onChange={e=>{const next=e.target.value as ScoutForm['category'];setLocationError('');setForm({...form,category:next,area:form.near?'':area,near:undefined,selected:scoutSelection(state.ideas,next,selected)});}}>{Object.entries(scoutLabels).filter(([value])=>value!=='flight').map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
+
+ <label>Whereabouts?<input value={area} onChange={e=>setForm({...form,area:e.target.value,near:undefined})} placeholder="A town, region, or neighbourhood" required maxLength={200}/></label></div>
  {category==='food'?<button className="text-button dining-locate" type="button" onClick={locate} disabled={locating}><Navigation size={17}/>{locating?'Finding you…':'Use my location'}</button>:null}
  {locationError?<p className="form-error" role="alert">{locationError}</p>:null}
  <label>Anything in mind? <span>optional</span><textarea value={brief} onChange={e=>setForm({...form,brief:e.target.value})} placeholder={scoutExamples[category]} rows={3} maxLength={3000}/></label>

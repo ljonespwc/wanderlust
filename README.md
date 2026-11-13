@@ -55,22 +55,27 @@ before saving. Each flight has its own Scout lookup; accepting a result updates
 that flight while preserving the others. Add another flight opens a fresh lookup,
 and a pasted connection itinerary can fill multiple legs without replacing the
 rest of the draft. Each leg becomes an idea, optionally scheduled on its local
-departure date. Editing a scheduled flight updates Plan with a concurrent-change
-check. No flight subscription or live flight-status monitoring is involved.
+departure date. Edit flight offers the same lookup and updates Plan when the
+departure changes, with a concurrent-change check. Unscheduled flights remain
+reachable in Plan. Booked stays offer Edit booking and View in Plan. No flight
+subscription or live flight-status monitoring is involved.
 
-## Desktop Plan comparison
+## Plan
 
-Plan opens in the existing list view. On desktop, **Try drag & drop** opens an
-optional arrangement view (`view=plan&layout=arrange`); **Use current view** switches
-back. Both edit the same saved plan. Unused ideas appear first, with already-planned
-ideas muted and labelled with their day. Dragging back to the ideas list asks for
-confirmation; saved moves can be undone. Flights and booked stays are not draggable.
-Narrow or touch-only screens continue using the existing Plan view.
+Plan uses one arrangement view. On desktop, drag a whole idea card or its six-dot
+handle into a day, between days, or back to Your ideas. Days start collapsed and
+open during a drag hover. A normal click opens details; day entries have compact
+expandable previews. Used sidebar ideas show their day number and category.
 
-The trial UI is contained in `ArrangePlan.tsx` and `ArrangePlan.module.css`, with
-small opt-in props in Plan and its route caller. The existing schedule action has
-an optional `placement` argument for atomic insertion and a trip-revision check;
-ordinary scheduling is unchanged. No new tables, provider calls, or dependencies.
+The six-dot control also opens a day selector; touch and keyboard users keep this
+click-based alternative. Remove from plan asks for confirmation everywhere and
+keeps the saved idea. Deleting a day also keeps its ideas. Move Undo appears beside
+the affected day; its completion message disappears after three seconds. Flights
+and booked stays use booking dates instead of dragging. Print trip is retained.
+
+`ArrangePlan.tsx` and `ArrangePlan.module.css` share the existing schedule action,
+whose optional `placement` argument supports atomic insertion and a trip-revision
+check. No new tables, provider calls, or dependencies are required.
 
 ## Photos and Google usage
 
@@ -94,7 +99,11 @@ or airport-transfer arrangements. Unbooked stays and experiences remain selectab
 including booked meals, tours, and activities. Saved selections are rechecked on
 submission and retry. The excluded arrangements still supply background location
 and timing context, without confirmation references. This does not change Ideas,
-favourites, or Plan.
+favourites, or Plan. Flights are also absent from the discovery category menu.
+Saved results have one Open idea route, compact plan status, and recoverable Pass.
+Accepted practical research lives inside Practical details with an optional
+Refresh with Scout action. Research-source lists are hidden; original links and
+required photo/provider credits remain.
 
 ## Verify changes
 
