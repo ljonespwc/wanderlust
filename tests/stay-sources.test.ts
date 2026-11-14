@@ -33,7 +33,7 @@ test('resolved pages reject mismatches, duplicate saved listings, and duplicate 
  assert.equal(result[0].url,'https://example.com/mesquite-s119');
  assert.deepEqual(result[0].details,{});
  assert.equal(result[0].reason,'A characterful condo with a kitchen.');
- assert.equal(result[0].gaps,'Price and availability for our dates still need checking.');
+ assert.equal(result[0].gaps,'Price and availability for your dates still need checking.');
 });
 
 test('unavailable, oversized, bot-blocked, and unverified sources cannot produce confirmed stays',async()=>{

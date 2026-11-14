@@ -1,12 +1,13 @@
 # Wanderlust
 
-A private travel planner for two. Collect ideas and photos, react and save favourites,
+A private travel planner for individuals, couples, and friends. Collect ideas and photos, react and save favourites,
 plan days together, find restaurants, and ask Scout for suggestions you choose to keep.
 
 ## Stack
 
 Next.js, React, TypeScript, SQLite, and Gemini. Google Maps, Places, and Routes are
-optional integrations. Photos and account data are served through authenticated routes.
+optional integrations. Account data and private photos require authentication;
+opt-in trip pages expose only the content selected by a trip owner.
 
 ## Run locally
 
@@ -22,7 +23,7 @@ Use a dedicated `WANDERLUST_DATA_DIR`. Then:
 
 ```sh
 npm run migrate
-npm run provision
+npm run account:create -- you@example.com "Your name"
 npm run build
 npm start
 ```
@@ -30,11 +31,70 @@ npm start
 The app listens on `127.0.0.1:3226`. In separate processes, run `npm run worker`
 for Scout research and `npm run notifications` for push delivery. `npm run setup:push`
 creates the private notification key. Account setup links are written under `access/`;
-`npm run invite -- Lance` or `npm run invite -- Tina` renews a person's link.
+`npm run invite -- email@example.com` renews a person’s password setup link.
+The original Lance and Tina aliases still work.
 Never share or commit these files. Signup is intentionally closed.
 
 The existing live installation has its own configuration and process manager.
 Do not run provision, migrations, or a second server against its data as a test.
+
+## Accounts and selected-trip sharing
+
+New accounts start with no trips, survey answers, photos, or activity. Public signup
+is disabled. An operator creates a standalone tester using `account:create`; the
+one-use password setup link is saved privately under `access/` for seven days.
+Sign in with an email address. The original accounts also accept Lance or Tina.
+
+Open a trip and choose **Share trip → Invite someone to plan** to invite someone by email. Copy the private
+link and send it yourself; Wanderlust does not send email. Existing users sign in
+with the invited email. New friends choose a name and password from the invitation.
+The link works once and expires after seven days. Only owners can invite people,
+cancel invitations, or remove a member. Members can edit that trip’s content and
+travel preferences. Removing access keeps the trip’s ideas and notes.
+
+Personal travel preferences seed new trips. Each trip then has its own editable
+shared preferences, used by Scout for that trip. Sharing does not expose other
+trips, personal defaults, or private activity. Original Lance/Tina trips and their
+joint default profile remain intact; their new trips still start together.
+
+Trip access is checked server-side, including direct idea/day/job IDs, private
+photos, Places requests, Scout suggestions, and activity/push delivery. Every
+trip-reading HTTP route must establish `withUser` before calling data helpers;
+`appState` and `mutate` also establish their own user context. Only trusted operator
+scripts and the queue worker run without request context. Migration 004 adds
+memberships and one-use invitation hashes to the existing SQLite database. Existing
+backup/restore includes all accounts, memberships, preferences, and private photos.
+
+## Read-only trip pages
+
+Trip owners can choose **Share trip → Share a trip page**. The editor previews the
+same compact, date-led page recipients will see. Share the current plan, excluding any
+days or activities, or choose **Only what I choose** for specific items. **Whole plan** mode
+includes future additions; **Only what I choose** includes only selected ideas. Both
+reflect later edits and moves when the same link is reopened or refreshed.
+
+Days start collapsed, with calendar dates instead of day numbers. Opening a day
+shows its stops. Full-plan pages also keep quiet/empty days. Included flights
+appear near the top with departure/arrival information. Dates can be hidden.
+Trip dates and flights are on for new shares; stays and activity photos are off. Existing choices are preserved. Photos appear as small
+thumbnails inside the details when enabled. A short introduction and individual
+share-page descriptions are optional. Personal notes, comments, booking references, prices, preferences,
+research, and account details are never included. Descriptions stored in the
+private idea-note field are deliberately not copied to public pages; optional
+public descriptions are entered separately in Sharing choices.
+
+Create the link only after reviewing the preview, then copy it to send yourself.
+No recipient account is required. Owners can stop sharing or replace the link;
+old links and their image URLs stop working. Archived trips also stop opening.
+Migration 005 stores the link and visibility choices in the existing database.
+
+Public pages use a separate allowlisted data projection and scoped photo route.
+Only photos in the current shared projection can be retrieved with its opaque
+token. Responses are dynamic, no-store, no-referrer, and marked not to index.
+Public views use saved photos and never call Scout, Places, or Maps. Branding and
+a brief value proposition introduce Wanderlust; public signup and email delivery
+remain deferred. Do not send visitors to the private password-setup flow as a
+signup CTA.
 
 ## Links, bookings, and flights
 
@@ -85,9 +145,21 @@ use category artwork; Change photo offers Scout search or a personal upload.
 Publisher previews and chosen Scout photos are saved locally with their source;
 Google Places photos are never imported into permanent storage.
 
-Saved places load Google ratings and hours only when Reviews & hours is opened;
-review excerpts require another explicit click. Scout restaurant previews can
-still request live Google data and photos. Maps and routes remain on demand.
+Restaurants use the Places UI Kit Essentials detail panel for photos, ratings,
+hours, and reviews. Saved ideas load it only when Photos, reviews & hours is
+opened; Scout loads it when a restaurant's closer-look page is opened. Restaurant
+result lists do not fetch raw Places details or photos. Closing and reopening
+the disclosure retains the same component for that visit. There is no automatic
+raw-API fallback or retry; an error offers Try again and Open in Google Maps.
+Other saved places keep their existing on-demand Reviews & hours display.
+Maps and routes remain on demand. Maps and panels share one weekly-channel Google
+JavaScript SDK, loaded only when needed. Enable Places UI Kit on the project and
+allow it alongside Maps JavaScript on the existing website-restricted browser key.
+The server key and its Places/Routes restrictions are unchanged.
+Map matching requests only identity and location fields; rich restaurant data is
+requested by the detail display rather than during Scout matching too. Overlapping
+reads for the same place share one in-flight request, with ordinary details and
+reviews kept separate. Settled results are not retained between visits.
 Map pins request only coordinates, reused in a bounded in-memory cache for up to
 24 hours. Opening the map never fetches ratings, reviews, hours, or photos.
 The app records provider request attempts for diagnostics, without estimating a
@@ -152,8 +224,24 @@ From the configured app checkout, an operator can run:
 npm run reset:travel-style -- --confirm
 ```
 
-This first makes a verified private backup, then clears shared survey answers,
-budgets and requirements and reopens the survey invitation for both accounts.
+This first makes a verified private backup, then clears the original Lance/Tina
+default survey answers, budgets, and requirements. It reopens their survey invitation.
+It does not clear trip-specific preferences or any other account’s defaults.
 It preserves other settings, trips and their history. Existing open survey edits
 become stale; reload the app before starting again. The database change is private
 and is never committed to Git.
+
+The editable Shared by line starts with the owner name for new shares and appears beneath the recipient page title. Clearing it hides the line. Existing links do not gain names automatically.
+
+
+## App billing and model
+
+The live app uses `GEMINI_MODEL=gemini-3.5-flash-lite` and dedicated Google project
+`wanderlust-lance-2026` (Wanderlust), under the existing billing account. Filter
+Google Billing reports to this project for new Gemini, Maps, Places, and Routes
+charges. Earlier shared-project costs remain in OpenClaw.
+
+The ignored server environment holds separate restricted `GEMINI_API_KEY`,
+`GOOGLE_MAPS_BROWSER_KEY`, and `GOOGLE_MAPS_SERVER_KEY` credentials. Server keys
+allow Hooli's outbound IP; the browser key allows the live HTTPS origin and
+localhost:3226. Never print or commit keys. No alerts or scheduled cost reports.

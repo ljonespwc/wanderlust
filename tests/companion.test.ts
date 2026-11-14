@@ -9,7 +9,7 @@ import * as webpush from 'web-push';
 import { db,closeDb } from '../src/lib/db';
 import { appState,mutate,getIdea } from '../src/lib/store';
 import { companionState,preferences,companionMutate,activityPage } from '../src/lib/companion';
-import { isFavourite,groupActivity,type Activity } from '../src/lib/companion-types';
+import { isLoved,groupActivity,type Activity } from '../src/lib/companion-types';
 import { saveSubscription,queuePendingPush,deliverPush,quietUntil,removeSessionSubscriptions,validateSubscription } from '../src/lib/push';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-companion-'));
 process.env.WANDERLUST_DATA_DIR=directory;process.env.BETTER_AUTH_SECRET='isolated-companion-test-secret-never-used-live';
@@ -22,6 +22,7 @@ test('the compact activity card groups Scout searches without merging trips or d
  assert.equal(groupActivity(items).length,4);
 });
 for(const u of [lance,tina])db().prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,0,?,?)').run(u.id,u.name,`${u.id}@test.invalid`,Date.now(),Date.now());
+db().prepare("UPDATE user SET profile_group='original-household'").run();
 await fs.writeFile(path.join(directory,'push-key.json'),JSON.stringify({...webpush.generateVAPIDKeys(),subject:'https://example.com'}));
 function call(person:typeof lance,action:string,data:unknown){return mutate(person,{action,data})}
 function setup(){
@@ -39,12 +40,13 @@ function subscribe(user=tina){
 function pending(){return db().prepare('SELECT * FROM push_deliveries WHERE done=0').all() as {id:string;activity_ids:string;available_at:number;attempts:number}[]}
 const success=async()=>({statusCode:201,body:'',headers:{}});
 
-test('Favourites includes a personal star without inventing Love or agreement',()=>{
- const t=setup(),i=idea(t);call(lance,'reaction',{idea_id:i,response:null,must_do:true});let value=appState(lance,t).ideas[0];
- assert.equal(isFavourite(value),true);assert.equal(isFavourite(value,'l'),true);assert.equal(isFavourite(value,'t'),false);assert.equal(isFavourite(value,'both',[lance,tina]),false);assert.equal(value.reactions[0].response,null);
- call(tina,'reaction',{idea_id:i,response:'pass',must_do:false});value=appState(lance,t).ideas[0];assert.equal(isFavourite(value),false);assert.equal(value.reactions.find(r=>r.user_id===lance.id)?.must_do,1);
- call(tina,'reaction',{idea_id:i,response:null,must_do:false});assert.equal(isFavourite(appState(lance,t).ideas[0]),true);
- call(lance,'reaction',{idea_id:i,response:'interested',must_do:false});value=appState(lance,t).ideas[0];assert.equal(isFavourite(value),false);
+test('Loved includes only explicit Love; the shared star never invents agreement',()=>{
+ const t=setup(),i=idea(t);call(lance,'priority',{idea_id:i,enabled:true});let value=appState(lance,t).ideas[0];
+ assert.equal(isLoved(value),false);assert.equal(isLoved(value,'l'),false);assert.equal(isLoved(value,'both',[lance,tina]),false);assert.equal(value.reactions[0].response,null);
+ call(lance,'reaction',{idea_id:i,response:'love'});value=appState(lance,t).ideas[0];assert.equal(isLoved(value),true);assert.equal(isLoved(value,'t'),false);
+ call(tina,'reaction',{idea_id:i,response:'pass'});value=appState(lance,t).ideas[0];assert.equal(isLoved(value),false);assert.equal(value.reactions.find(r=>r.user_id===lance.id)?.must_do,1);
+ call(tina,'reaction',{idea_id:i,response:null});assert.equal(isLoved(appState(lance,t).ideas[0]),true);
+ call(lance,'reaction',{idea_id:i,response:'interested'});value=appState(lance,t).ideas[0];assert.equal(isLoved(value),false);
 });
 test('a failed activity write rolls back the contribution; no orphan event or idea',()=>{
  const t=setup();const count=db().prepare('SELECT count(*) n FROM ideas').get();

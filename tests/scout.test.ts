@@ -13,6 +13,7 @@ process.env.WANDERLUST_DATA_DIR=directory;process.env.GEMINI_API_KEY='isolated-n
 await import('../scripts/migrate');
 const people=[{id:'scout-lance',name:'Lance'},{id:'scout-tina',name:'Tina'}];
 for(const p of people)db().prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,0,?,?)').run(p.id,p.name,`${p.id}@test.invalid`,Date.now(),Date.now());
+db().prepare("UPDATE user SET profile_group='original-household'").run();
 const act=(action:string,data:unknown)=>mutate(people[0],{action,data});
 const trip=String(act('createTrip',{title:'Portugal',destination:'Porto · Algarve',start_date:'2027-04-02',end_date:'2027-04-25'}).tripId);
 const make=(title:string,category:Idea['category'])=>String(act('createIdea',{trip_id:trip,title,category,location:'Porto'}).ideaId);
@@ -20,9 +21,9 @@ const hotel=make('Hotel one','stay'),hotel2=make('Hotel two','stay'),restaurant=
 mutate(people[1],{action:'reaction',data:{idea_id:hotel,response:'love',must_do:true}});
 act('reaction',{idea_id:hotel2,response:'interested',must_do:false});
 
-test('Scout groups category-matching favourites once and removes stale selections',()=>{
+test('Scout groups category-matching loved once and removes stale selections',()=>{
  const ideas=appState(people[0],trip).ideas,groups=scoutChoices(ideas,'stay');
- assert.deepEqual(groups.favourites.map(i=>i.id),[hotel]);assert.deepEqual(groups.others.map(i=>i.id),[hotel2]);
+ assert.deepEqual(groups.loved.map(i=>i.id),[hotel]);assert.deepEqual(groups.others.map(i=>i.id),[hotel2]);
  assert.deepEqual(scoutSelection(ideas,'food',[hotel,restaurant,restaurant,'missing']),[restaurant]);
  assert.equal(scoutInitial('Porto · Douro · Algarve').area,'');assert.equal(scoutInitial('Porto, Portugal').area,'Porto, Portugal');
  assert.deepEqual(scoutInitial('Porto').selected,[]);
@@ -30,7 +31,7 @@ test('Scout groups category-matching favourites once and removes stale selection
 test('passed ideas are excluded from Scout inspiration and restored when Pass is cleared',()=>{
  const ideas=appState(people[0],trip).ideas;
  const passed=ideas.map(i=>i.id===hotel?{...i,reactions:[...i.reactions,{idea_id:i.id,user_id:people[0].id,response:'pass' as const,must_do:0}]}:i);
- assert.deepEqual(scoutChoices(passed,'stay').favourites,[]);
+ assert.deepEqual(scoutChoices(passed,'stay').loved,[]);
  assert.deepEqual(scoutSelection(passed,'stay',[hotel,hotel2]),[hotel2]);
  assert.deepEqual(scoutSelection(ideas,'stay',[hotel,hotel2]),[hotel,hotel2]);
 });
@@ -85,11 +86,11 @@ test('Scout separates arrangements from inspiration without excluding booked exp
  const included=[idea('Possible condo','stay'),idea('Dinner','food',1),idea('Museum','activity',1),idea('Scenic train ride','tour',1),idea('A walk','hike',1),idea('A guidebook','other'),idea('Desert driving tour','activity'),idea('Tour with airport transfer','tour')];
  const passed={...idea('Passed condo','stay'),reactions:[{idea_id:'Passed condo',user_id:people[1].id,response:'pass' as const,must_do:0}]};
  const ideas=[...excluded,...included,passed],groups=scoutChoices(ideas,'all');
- assert.deepEqual(groups.favourites.map(i=>i.id),included.map(i=>i.id));assert.deepEqual(groups.others,[]);
+ assert.deepEqual(groups.loved.map(i=>i.id),included.map(i=>i.id));assert.deepEqual(groups.others,[]);
  const plain=ideas.map(i=>({...i,reactions:i.id===passed.id?i.reactions:[]}));
  assert.deepEqual(scoutChoices(plain,'all').others.map(i=>i.id),included.map(i=>i.id));
- assert.deepEqual(scoutChoices(ideas,'stay').favourites.map(i=>i.id),['Possible condo']);
- assert.deepEqual(scoutChoices(ideas,'flight'),{favourites:[],others:[]});
+ assert.deepEqual(scoutChoices(ideas,'stay').loved.map(i=>i.id),['Possible condo']);
+ assert.deepEqual(scoutChoices(ideas,'flight'),{loved:[],others:[]});
  assert.deepEqual(scoutSelection(ideas,'all',ideas.map(i=>i.id)),included.map(i=>i.id));
 });
 test('background arrangements keep location and timing but not private booking data or passed ideas',()=>{

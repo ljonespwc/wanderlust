@@ -1,0 +1,18 @@
+import type {Details} from './types';
+
+export const restaurantTipLabels:Record<string,string>={
+ reservationTips:'Booking a table',menuTips:'On the menu',dietaryTips:'Dietary needs',
+ atmosphereTips:'The atmosphere',budgetTips:'What to budget',arrivalTips:'Getting there',
+ paymentTips:'Paying',visitTips:'Worth knowing',
+};
+export function restaurantTipFields(details:Details){
+ return Object.entries(details).filter(([key,value])=>Object.hasOwn(restaurantTipLabels,key)&&typeof value==='string'&&value.trim()!=='');
+}
+export function hasRestaurantTips(details:Details){return details._restaurantTipsVersion==='1'&&restaurantTipFields(details).length>0;}
+export function restaurantTipsOnly(details:Details):Details{return Object.fromEntries(restaurantTipFields(details));}
+export function isGoogleRestaurantFact(key:string){
+ return /^(address|streetaddress|formattedaddress|location|openinghours|regularopeninghours|currentopeninghours|usualopeninghours|hours|phone|phonenumber|telephone|website|websiteurl|rating|starrating|reviewcount|userratingcount|opennow)$/i.test(key.replace(/[^a-z]/gi,''));
+}
+export const restaurantTipsBrief='Find useful tips for this restaurant before the visit, using the saved dining preferences. Focus on menus, reservations, dietary needs, atmosphere, payment and arrival advice supported by sources. Leave Google’s basic facts to the restaurant panel.';
+export const restaurantTipsInstructions=`Research useful tips for the ONE selected restaurant, beyond the Google panel. Use its exact name, location, saved link and photos to identify it; do not suggest alternatives. Prefer official menus, reservation policies, accessibility pages and other first-party information. Look for useful reservation rules, distinctive dishes, dietary options relevant to stated requirements, evidenced atmosphere, budget tradeoffs, cash-only/payment rules and practical parking or arrival advice. Use the supplied dining preferences to decide what to investigate, never to reshape facts or claim an unsupported match. Do not assume that an absent dietary or access statement means a requirement is met; record a specific unresolved requirement in gaps. Do not invent allergies or restrictions when no preferences are supplied. Research this restaurant, not a generic restaurant checklist. Aim for a few concise, useful tips, fewer when evidence is weak. Do not fill every category. Each tip should be one or two short sentences. Do not repeat the existing description. Do not retrieve or return ordinary opening hours, address, phone, website, star ratings, review counts, open-now status or Google's price band; these belong in the Google panel. A specifically dated closure or event affecting the supplied trip dates may be a visit tip if supported by an official source; never invent future availability. Do not infer quietness from decor or claim to have read all reviews. Unsupported tips must be omitted. This is a reviewable update; nothing is saved automatically.`;
+export const restaurantTipsFormat=`For this restaurant update, return only supported tips in details using these keys: reservationTips, menuTips, dietaryTips, atmosphereTips, budgetTips, arrivalTips, paymentTips, visitTips. Use relevant keys only. Budget tips need evidenced menu prices and currency if amounts are mentioned; do not guess a total bill or convert currencies. Do not return basic Google fields under these keys. Keep the same restaurant identity and food category. Every tip must be supported by sourceIndices. Use reason for one short introduction, not another restaurant description. If no extra tips can be confirmed, return candidates: []. Put specific evidence limitations in gaps, never as confirmed tips.`;

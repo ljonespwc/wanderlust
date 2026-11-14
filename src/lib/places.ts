@@ -1,10 +1,11 @@
+import {requireTrip} from './access';
 import {z} from 'zod';
 import {HttpError} from './auth';
 import {db,maintenance} from './db';
 import {placeIdPattern,savedPlaceId,isMapIdea,type Place,type Coordinates,type TripRoute} from './place-types';
 export const placesReady=()=>Boolean(process.env.GOOGLE_MAPS_SERVER_KEY);
 export const mapsReady=()=>placesReady()&&Boolean(process.env.GOOGLE_MAPS_BROWSER_KEY);
-function getTrip(id:string){if(!db().prepare('SELECT id FROM trips WHERE id=?').get(id))throw new HttpError('Trip not found.',404);}
+function getTrip(id:string){requireTrip(id);if(!db().prepare('SELECT id FROM trips WHERE id=?').get(id))throw new HttpError('Trip not found.',404);}
 const idSchema=z.string().regex(placeIdPattern);
 export function validPlaceId(value:unknown){const parsed=idSchema.safeParse(value);if(!parsed.success)throw new HttpError('Choose a place from the results.');return parsed.data;}
 // Diagnostic request counts, not charges or an allowance. Google Cloud enforces
@@ -33,13 +34,28 @@ export function normalizePlace(p:Record<string,any>):Place{
  photo:photo?{name:photo.name,url:https(photo.googleMapsUri),authors:(photo.authorAttributions||[]).map((a:Record<string,string>)=>({name:a.displayName,url:https(a.uri)}))}:undefined,
  reviews:(p.reviews||[]).slice(0,5).map((r:Record<string,any>)=>({text:String(r.text?.text||''),author:String(r.authorAttribution?.displayName||''),url:https(r.googleMapsUri)||https(r.authorAttribution?.uri)||'',rating:r.rating,date:r.publishTime}))};
 }
-const basic='id,types,displayName,formattedAddress,location,googleMapsUri,websiteUri,rating,userRatingCount,priceLevel,currentOpeningHours,regularOpeningHours,photos';
+// Matching needs identity and location, not the Enterprise-rated restaurant
+// fields. Fetch those once in the details view that actually displays them.
+const matchFields='id,types,displayName,formattedAddress,location,googleMapsUri';
+const detailFields=matchFields+',websiteUri,rating,userRatingCount,priceLevel,currentOpeningHours,regularOpeningHours,photos';
 export async function searchPlaces(query:string,near?:Coordinates,food=false):Promise<Place[]>{
  const value=query.trim();if(!value||value.length>400)throw new HttpError('Enter a town or place to look for.');
- const r=await google('https://places.googleapis.com/v1/places:searchText','places.'+basic.split(',').join(',places.'),{textQuery:value,pageSize:3,...(food?{includedType:'restaurant'}:{}),...(near?{locationBias:{circle:{center:{latitude:near.lat,longitude:near.lng},radius:3000}}}:{})},'search');
+ const r=await google('https://places.googleapis.com/v1/places:searchText','places.'+matchFields.split(',').join(',places.'),{textQuery:value,pageSize:3,...(food?{includedType:'restaurant'}:{}),...(near?{locationBias:{circle:{center:{latitude:near.lat,longitude:near.lng},radius:3000}}}:{})},'search');
  return (r.places||[]).map(normalizePlace);
 }
-export async function placeDetails(id:string,reviews=false):Promise<Place>{return normalizePlace(await google(`https://places.googleapis.com/v1/places/${validPlaceId(id)}`,basic+(reviews?',reviews':'')));}
+// Coalesce overlapping reads only. Once settled, discard the provider response;
+// ratings, hours, photos and reviews are not a persistent or cross-visit cache.
+const pendingDetails=new Map<string,Promise<Place>>();
+export async function placeDetails(id:string,reviews=false):Promise<Place>{
+ const placeId=validPlaceId(id),key=`${placeId}:${reviews?'reviews':'details'}`;
+ let pending=pendingDetails.get(key);
+ if(!pending){
+  pending=google(`https://places.googleapis.com/v1/places/${placeId}`,detailFields+(reviews?',reviews':''))
+   .then(normalizePlace).finally(()=>pendingDetails.delete(key));
+  pendingDetails.set(key,pending);
+ }
+ return structuredClone(await pending);
+}
 export async function placePhoto(id:string):Promise<Place>{return normalizePlace(await google(`https://places.googleapis.com/v1/places/${validPlaceId(id)}`,'id,photos'));}
 // Cache only coordinates, for one day (Google permits up to 30 days). Keep
 // provider descriptions, reviews, hours, and photos out of this bounded cache.

@@ -7,22 +7,8 @@ import {savedPlaceId,mapSearchQuery,isMapIdea,type Place} from '@/lib/place-type
 import type {AppState,Idea} from '@/lib/types';
 import type {DiningIntent} from './Dining';
 
-// Google owns the runtime API; it is loaded only after the user opens a map.
-type GoogleMaps = Record<string,any>;
-let mapsPromise:Promise<GoogleMaps>|undefined;
-async function loadMaps(tripId:string){
- if(mapsPromise)return mapsPromise;
- mapsPromise=request('/api/places',{action:'config',trip_id:tripId}).then(({key})=>new Promise<GoogleMaps>((resolve,reject)=>{
-  const win=window as typeof window&{google?:{maps:GoogleMaps};wanderlustMapReady?:()=>void};
-  if(win.google?.maps){resolve(win.google.maps);return;}
-  const script=document.createElement('script');let finished=false;
-  const fail=()=>{if(finished)return;finished=true;delete win.wanderlustMapReady;script.remove();reject(new Error('The map couldn’t load. Try again.'));};
-  const timer=window.setTimeout(fail,20000);
-  win.wanderlustMapReady=()=>{if(finished)return;finished=true;clearTimeout(timer);delete win.wanderlustMapReady;if(win.google?.maps)resolve(win.google.maps);else reject(new Error('The map couldn’t load.'));};
-  script.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&loading=async&libraries=marker&v=quarterly&callback=wanderlustMapReady`;
-  script.async=true;script.referrerPolicy='strict-origin-when-cross-origin';script.onerror=()=>{clearTimeout(timer);fail();};document.head.appendChild(script);
- })).catch(e=>{mapsPromise=undefined;throw e;});return mapsPromise;
-}
+import {loadGoogleMaps as loadMaps,type GoogleMaps} from '@/lib/google-maps-client';
+
 export function TripMap({state,ideas,act,onOpen,onDining}:{state:AppState;ideas:Idea[];act:Act;onOpen:(id:string)=>void;onDining:(intent?:DiningIntent)=>void}){
  const confirmedPin=useRef('');
  const visible=ideas.filter(isMapIdea);
@@ -55,7 +41,7 @@ export function TripMap({state,ideas,act,onOpen,onDining}:{state:AppState;ideas:
  function chooseLocation(idea:Idea){setLocating(idea);setQuery(mapSearchQuery(idea));setMatches(null);setChosen(null);setPinError('');}
  const active=visible.find(i=>i.id===selected),place=places[selected];
  return <section className="trip-map">
-  <div className="map-layout"><div className="map-canvas-wrap"><div ref={canvas} className="map-canvas" aria-label="Map of trip ideas" style={{visibility:hasPins&&ready&&Object.keys(places).length?'visible':'hidden'}}/>{!hasPins?<div className="map-empty"><MapPin size={38}/><h3>{visible.length?'Where should we put these?':'A little room for plans.'}</h3><p>{visible.length?'Choose a map pin beside an idea to get started.':'Save an idea, then choose its place on the map.'}</p></div>:!Object.keys(places).length||!ready?<div className="map-loading" role="status">{error||'Finding your places…'}</div>:null}
+  <div className="map-layout"><div className="map-canvas-wrap"><div ref={canvas} className="map-canvas" aria-label="Map of trip ideas" style={{visibility:hasPins&&ready&&Object.keys(places).length?'visible':'hidden'}}/>{!hasPins?<div className="map-empty"><MapPin size={38}/><h3>{visible.length?'Where do these belong?':'A little room for plans.'}</h3><p>{visible.length?'Choose a map pin beside an idea to get started.':'Save an idea, then choose its place on the map.'}</p></div>:!Object.keys(places).length||!ready?<div className="map-loading" role="status">{error||'Finding your places…'}</div>:null}
    {active&&place?<div className="map-place-card"><h3>{active.title}</h3><p>{place.address}</p><div><button className="text-button" onClick={()=>onOpen(active.id)}>Open idea<ArrowRight size={17}/></button><button className="text-button" onClick={()=>onDining({idea_id:active.id,area:[active.title,active.location].filter(Boolean).join(', ').slice(0,200)})}><Utensils size={17}/>Food nearby</button></div><a href={place.mapsUrl} target="_blank" rel="noreferrer">Google Maps ↗</a></div>:null}
   </div>
   <MotionList className="map-ideas">

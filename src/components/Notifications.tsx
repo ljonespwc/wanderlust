@@ -52,7 +52,7 @@ export function NotificationSettings({state,act}:{state:AppState;act:Act}){
   }catch(e){setError(e instanceof Error?e.message:'That didn’t connect. Please try again.')}finally{setBusy(false)}
  }
  async function test(){if(!sub)return;setBusy(true);setError('');try{await request('/api/notifications',{action:'test',endpoint:sub.endpoint});setNotice('Test requested. Watch for a Wanderlust notification.')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- const labels:Record<string,string>={ideas:'New ideas',comments:'Thoughts from each other',priorities:'Must-dos & shared loves',plan:'Changes to the plan',reactions:'Every reaction',edits:'Idea edits & photos',scout:'My Scout results'};
+ const labels:Record<string,string>={ideas:'New ideas',comments:'Thoughts from each other',priorities:'Priorities & shared loves',plan:'Changes to the plan',reactions:'Every reaction',edits:'Idea edits & photos',scout:'My Scout results'};
  return <div className="notification-settings"><div className="device-setting"><span className="setting-art">{enabled?<Bell size={29}/>:<BellOff size={29}/>}</span><div><h3>This device</h3><p role="status">{status}</p></div></div>
  {ready?<div className="device-actions"><button className="primary" disabled={busy||(!enabled&&typeof Notification!=='undefined'&&Notification.permission==='denied')} onClick={()=>void toggle()}>{busy?'One moment…':enabled?'Turn off':'Turn on notifications'}</button>{enabled?<button className="text-button" disabled={busy} onClick={()=>void test()}>Send a test</button>:null}</div>:null}
  {error?<p className="form-error" role="alert">{error}</p>:null}{notice?<p className="setting-confirmation" role="status"><Check size={18}/>{notice}</p>:null}

@@ -14,6 +14,7 @@ process.env.GEMINI_API_KEY='test-only-never-sent';
 await import('../scripts/migrate');
 const lance={id:'planning-lance',name:'Lance'},tina={id:'planning-tina',name:'Tina'};
 for(const p of [lance,tina])db().prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,0,?,?)').run(p.id,p.name,`${p.id}@test.invalid`,Date.now(),Date.now());
+db().prepare("UPDATE user SET profile_group='original-household'").run();
 const act=(action:string,data:unknown)=>mutate(lance,{action,data});
 function fixture(){
  const t=String(act('createTrip',{title:'Isolated Portugal'}).tripId);

@@ -1,3 +1,5 @@
+import {asUser,requireTrip,homePeople,tripPeople} from './access';
+import {seedTripStyle} from './travel-style-store';
 import { randomUUID } from 'node:crypto';
 import {bookingError,flightKeys,flightTitle,validLocalTime,type FlightLeg} from './bookings';
 import { captureContent,recordContentChanges,companionState,companionActions,companionMutate } from './companion';
@@ -9,6 +11,8 @@ import { avatarFilename } from './profile';
 import {isPassed} from './companion-types';
 import {passedCandidateIdea} from './journeys';
 import {scoutSelection} from './scout';
+import {hasRestaurantTips,restaurantTipsOnly,restaurantTipFields} from './restaurant-tips';
+import {supportsActivityTips,activityTipFields} from './activity-tips';
 import { placesReady,mapsReady,validPlaceId } from './places';
 import {isMapIdea} from './place-types';
 import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Trip, Details, Comment, Planning, DayDraft } from './types';
@@ -23,8 +27,8 @@ const ideaFields = z.object({title:text(160).min(1),category,url:url.default('')
 export function parse<T>(schema:z.ZodType<T>,value:unknown):T {const r=schema.safeParse(value);if(!r.success)throw new HttpError(r.error.issues.map(i=>`${i.path.join('.')}: ${i.message}`).join(' · '));return r.data;}
 function row<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(sql).get(...args) as T|undefined;}
 function rows<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(sql).all(...args) as T[];}
-export function getTrip(tripId:string) {const t=row<Trip>('SELECT * FROM trips WHERE id=?',tripId);if(!t)throw new HttpError('This trip was not found.',404);return t;}
-export function getIdea(ideaId:string) {const i=row<Idea>('SELECT * FROM ideas WHERE id=?',ideaId);if(!i)throw new HttpError('This idea was not found.',404);return i;}
+export function getTrip(tripId:string) {requireTrip(tripId);const t=row<Trip>('SELECT * FROM trips WHERE id=?',tripId);if(!t)throw new HttpError('This trip was not found.',404);return t;}
+export function getIdea(ideaId:string) {const i=row<Idea>('SELECT * FROM ideas WHERE id=?',ideaId);if(!i)throw new HttpError('This idea was not found.',404);requireTrip(i.trip_id);return i;}
 function requireActiveIdea(ideaId:string){if(row('SELECT 1 FROM reactions WHERE idea_id=? AND response=?',ideaId,'pass'))throw new HttpError('This idea was passed. Bring it back from Passed in Ideas first.',409);}
 function scoutContext(state:AppState){return {ideas:state.ideas.filter(i=>!isPassed(i)),days:state.days,dayItems:state.dayItems,dismissed:[...state.candidates.filter(c=>c.status==='dismissed'),...state.ideas.filter(isPassed)].map(({title,url})=>({title,url}))};}
 function changed(tripId:string) {db().prepare('UPDATE trips SET revision=revision+1, updated_at=? WHERE id=?').run(now(),tripId);}
@@ -46,10 +50,11 @@ function normalizeDetails(input:Details):Details {
   return d;
 }
 export function appState(user:Person,tripId?:string):AppState {
-  const people=rows<Person>('SELECT id,name,image FROM user ORDER BY name').map(p=>({...p,image:avatarFilename(p.image)?p.image:null}));
-  const trips=rows<Trip>(`SELECT t.*, (SELECT count(*) FROM ideas i WHERE i.trip_id=t.id AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass')) idea_count FROM trips t ORDER BY archived, created_at DESC`);
+  return asUser(user,()=>{
+  const people=(tripId?tripPeople(tripId):homePeople(user.id)).map(p=>({...p,image:avatarFilename(p.image)?p.image:null}));
+  const trips=rows<Trip>(`SELECT t.*, (SELECT count(*) FROM ideas i WHERE i.trip_id=t.id AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass')) idea_count FROM trips t JOIN trip_members tm ON tm.trip_id=t.id WHERE tm.user_id=? ORDER BY archived, created_at DESC`,user.id);
   const trip=tripId?getTrip(tripId):null;
-  const state:AppState={travelStyle:sharedTravelStyle(),user:people.find(p=>p.id===user.id)||user,people,trips,trip,ideas:[],comments:[],days:[],dayItems:[],jobs:[],candidates:[],aiReady:Boolean(process.env.GEMINI_API_KEY),placesReady:placesReady(),mapsReady:mapsReady(),companion:companionState(user.id)};
+  const state:AppState={travelStyle:sharedTravelStyle(user.id,tripId),canShare:!!trip&&Boolean(row("SELECT 1 FROM trip_members WHERE trip_id=? AND user_id=? AND role='owner'",trip.id,user.id)),user:people.find(p=>p.id===user.id)||user,people,trips,trip,ideas:[],comments:[],days:[],dayItems:[],jobs:[],candidates:[],aiReady:Boolean(process.env.GEMINI_API_KEY),placesReady:placesReady(),mapsReady:mapsReady(),companion:companionState(user.id)};
   if(!trip)return state;
   const media=rows<Media>('SELECT id,idea_id,alt,source_url FROM media WHERE trip_id=?',trip.id);
   const reactions=rows<Reaction>('SELECT r.* FROM reactions r JOIN ideas i ON r.idea_id=i.id WHERE i.trip_id=?',trip.id);
@@ -60,12 +65,15 @@ export function appState(user:Person,tripId?:string):AppState {
   state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>({...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning:JSON.parse(context).planning,dining:JSON.parse(context).dining,capture:JSON.parse(context).capture,scout:JSON.parse(context).scout}));
   state.candidates=rows<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE trip_id=? ORDER BY rowid',trip.id).map(c=>({...c,details:JSON.parse(c.details),sources:JSON.parse(c.sources)}));
   return state;
+  });
 }
 export function mutate(user:Person,raw:unknown):Record<string,unknown> {
+  return asUser(user,()=>{
   const envelope=parse(z.object({action:text(60).min(1),data:z.unknown()}),raw);
   if(envelope.action==='saveTravelStyle')return saveTravelStyle(user,envelope.data);
   if(companionActions.has(envelope.action))return companionMutate(user,envelope.action,envelope.data);
   return db().transaction(()=>{const before=captureContent();const result=mutateCore(user,raw);recordContentChanges(user,before,captureContent());return result;})();
+  });
 }
 function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
   writable();
@@ -75,7 +83,9 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
     case 'createTrip':{
       const p=parse(z.object({title:text(160).min(1),destination:text(200).default(''),description:text(4000).default(''),start_date:date.default(null),end_date:date.default(null)}),v);
       if(p.start_date&&p.end_date&&p.end_date<p.start_date)throw new HttpError('Choose an end date on or after the start date.');
-      const tripId=randomUUID();db().prepare('INSERT INTO trips (id,title,destination,description,start_date,end_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(tripId,p.title,p.destination,p.description,p.start_date,p.end_date,now(),now());return {tripId};
+      const tripId=randomUUID();db().prepare('INSERT INTO trips (id,title,destination,description,start_date,end_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(tripId,p.title,p.destination,p.description,p.start_date,p.end_date,now(),now());
+      for(const person of homePeople(user.id))db().prepare("INSERT INTO trip_members VALUES (?,?,'owner')").run(tripId,person.id);
+      seedTripStyle(tripId,user.id);return {tripId};
     }
     case 'editTrip':{
       const p=parse(z.object({id,revision:z.number().int(),title:text(160).min(1),destination:text(200),description:text(4000),start_date:date,end_date:date,archived:z.boolean()}),v);
@@ -112,8 +122,17 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       db().transaction(()=>{const result=db().prepare('UPDATE ideas SET title=?,category=?,url=?,location=?,note=?,details=?,booked=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),p.booked?1:0,now(),p.id,p.revision);if(!result.changes)throw new HttpError('This idea was updated while you were editing. Copy your changes before closing, then reopen it to see the latest version.',409);if(p.flight_schedule!==undefined){if(p.category!=='flight'||details._flight!=='1')throw new HttpError('Choose a flight to update its date in Plan.');scheduleFlight(user,p.id,details as FlightLeg,p.flight_schedule);}changed(idea.trip_id);})();return {};
     }
     case 'reaction':{
-      const p=parse(z.object({idea_id:id,response:z.enum(['love','interested','pass']).nullable(),must_do:z.boolean()}),v);const idea=getIdea(p.idea_id);
-      db().transaction(()=>{db().prepare('INSERT INTO reactions (idea_id,user_id,response,must_do) VALUES (?,?,?,?) ON CONFLICT(idea_id,user_id) DO UPDATE SET response=excluded.response,must_do=excluded.must_do').run(p.idea_id,user.id,p.response,p.must_do?1:0);changed(idea.trip_id);})();return {};
+      const p=parse(z.object({idea_id:id,response:z.enum(['love','interested','pass']).nullable()}),v);const idea=getIdea(p.idea_id);
+      db().prepare('INSERT INTO reactions (idea_id,user_id,response,must_do) VALUES (?,?,?,0) ON CONFLICT(idea_id,user_id) DO UPDATE SET response=excluded.response').run(p.idea_id,user.id,p.response);changed(idea.trip_id);return {};
+    }
+    case 'priority':{
+      const p=parse(z.object({idea_id:id,enabled:z.boolean()}),v);const idea=getIdea(p.idea_id);
+      if(p.enabled)requireActiveIdea(p.idea_id);
+      const enabled=Boolean(row('SELECT 1 FROM reactions WHERE idea_id=? AND must_do=1 LIMIT 1',p.idea_id));
+      if(enabled===p.enabled)return {};
+      if(p.enabled)db().prepare('INSERT INTO reactions (idea_id,user_id,response,must_do) VALUES (?,?,NULL,1) ON CONFLICT(idea_id,user_id) DO UPDATE SET must_do=1').run(p.idea_id,user.id);
+      else db().prepare('UPDATE reactions SET must_do=0 WHERE idea_id=?').run(p.idea_id);
+      changed(idea.trip_id);return {};
     }
     case 'comment':{
       const p=parse(z.object({idea_id:id,body:text(4000).min(1)}),v);const idea=getIdea(p.idea_id);db().transaction(()=>{db().prepare('INSERT INTO comments VALUES (?,?,?,?,?)').run(randomUUID(),p.idea_id,user.id,p.body,now());changed(idea.trip_id);})();return {};
@@ -228,7 +247,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       db().prepare('INSERT INTO ai_jobs (id,trip_id,user_id,kind,brief,selected_ids,parent_id,trip_revision,context,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,\'queued\',?,?)').run(jobId,p.trip_id,user.id,p.kind,p.brief,JSON.stringify(p.selected_ids),p.parent_id||null,state.trip!.revision,JSON.stringify({...context,...(p.dining?{dining:p.dining,previousRestaurants:state.candidates.filter(c=>c.category==='food').slice(-60).map(c=>({title:c.title,location:c.location}))}:{})}),now(),now());return {jobId};
     }
     case 'cancelJob':{
-      const p=parse(z.object({id}),v);db().prepare("UPDATE ai_jobs SET status='cancelled',updated_at=? WHERE id=? AND status IN ('queued','researching')").run(now(),p.id);return {};
+      const p=parse(z.object({id}),v);ownedEntity('ai_jobs',p.id);db().prepare("UPDATE ai_jobs SET status='cancelled',updated_at=? WHERE id=? AND status IN ('queued','researching')").run(now(),p.id);return {};
     }
     case 'retryJob':{
       const p=parse(z.object({id}),v);const j=row<{trip_id:string;kind:string;selected_ids:string;context:string}>('SELECT trip_id,kind,selected_ids,context FROM ai_jobs WHERE id=? AND status IN (\'failed\',\'cancelled\')',p.id);if(!j)throw new HttpError('This request cannot be retried.');
@@ -242,17 +261,18 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       db().prepare("UPDATE ai_jobs SET status='queued',error='',claimed_at=NULL,trip_revision=?,selected_ids=?,context=?,updated_at=? WHERE id=?").run(state.trip!.revision,JSON.stringify(selectedIds),JSON.stringify({...context,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),...scoutContext(state)}),now(),p.id);return {};
     }
     case 'candidateStatus':{
-      const p=parse(z.object({id,status:z.enum(['pending','dismissed'])}),v);db().prepare("UPDATE ai_candidates SET status=? WHERE id=? AND status!='accepted'").run(p.status,p.id);return {};
+      const p=parse(z.object({id,status:z.enum(['pending','dismissed'])}),v);ownedEntity('ai_candidates',p.id);db().prepare("UPDATE ai_candidates SET status=? WHERE id=? AND status!='accepted'").run(p.status,p.id);return {};
     }
     case 'acceptCandidate':{
-      const p=parse(z.object({id,title:text(160).min(1).optional(),category:category.optional(),url:url.optional(),location:text(200).optional(),note:text(8000).optional(),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).optional(),target_revision:z.number().int().optional(),booked:z.boolean().optional(),day_id:id.optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional(),timing:text(120).optional(),reaction:z.object({response:z.literal('love').nullable().optional(),must_do:z.boolean().optional()}).refine(r=>r.response!==undefined||r.must_do!==undefined,'Choose a reaction.').optional()}),v);
+      const p=parse(z.object({id,title:text(160).min(1).optional(),category:category.optional(),url:url.optional(),location:text(200).optional(),note:text(8000).optional(),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).optional(),target_revision:z.number().int().optional(),booked:z.boolean().optional(),day_id:id.optional(),new_day:z.object({title:text(120).min(1),date:date.default(null)}).optional(),timing:text(120).optional(),reaction:z.object({response:z.literal('love').nullable()}).optional(),priority:z.boolean().optional()}),v);
       if(p.day_id&&p.new_day)throw new HttpError('Choose an existing day or create one.');
       if(p.timing!==undefined&&!p.day_id&&!p.new_day)throw new HttpError('Choose a day for this time.');
       if(p.day_id){const candidate=row<Candidate>('SELECT * FROM ai_candidates WHERE id=?',p.id),day=row<Day>('SELECT * FROM trip_days WHERE id=?',p.day_id);if(!candidate||!day||day.trip_id!==candidate.trip_id)throw new HttpError('Choose a day from this trip.');}
       const result=acceptCandidate(user,p.id,p);
       const ideaId=String(result.ideaId);let dayId=p.day_id;
       if(p.day_id||p.new_day){const prior=row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',ideaId);if(prior&&(p.new_day||prior.day_id!==p.day_id))throw new HttpError('This idea already has a day. Open it to move it.',409);if(!prior){if(getIdea(ideaId).booked)throw new HttpError('Open this booked idea to review its day.');const scheduled=mutateCore(user,{action:'schedule',data:{idea_id:ideaId,day_id:p.day_id||null,new_day:p.new_day,timing:p.timing,expected:null}});dayId=String(scheduled.dayId);}}
-      if(p.reaction){const prior=row<Reaction>('SELECT * FROM reactions WHERE idea_id=? AND user_id=?',ideaId,user.id);mutateCore(user,{action:'reaction',data:{idea_id:ideaId,response:p.reaction.response===undefined?prior?.response||null:p.reaction.response,must_do:p.reaction.must_do??Boolean(prior?.must_do)}});}
+      if(p.reaction)mutateCore(user,{action:'reaction',data:{idea_id:ideaId,response:p.reaction.response}});
+      if(p.priority!==undefined)mutateCore(user,{action:'priority',data:{idea_id:ideaId,enabled:p.priority}});
       return {...result,...(dayId?{dayId}:{})};
     }
     case 'saveDayDraft':{
@@ -304,12 +324,17 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
   }
 }
 function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;category?:Idea['category'];url?:string;location?:string;note?:string;details?:Details;target_revision?:number;booked?:boolean}):Record<string,unknown>{
-  const c=row<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE id=?',candidateId);if(!c)throw new HttpError('Suggestion not found.',404);
+  const c=row<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE id=?',candidateId);if(!c)throw new HttpError('Suggestion not found.',404);getTrip(c.trip_id);
   for(const ideaId of [c.idea_id,c.existing_idea_id,c.target_idea_id])if(ideaId)requireActiveIdea(ideaId);
   if(c.status==='accepted')return {ideaId:c.idea_id};
   if(c.status==='dismissed')throw new HttpError('Undo dismissal before adding this idea.');
-  const candidateDetails={...edit.details||JSON.parse(c.details)};delete candidateDetails.planTime;delete candidateDetails.beforeBookedIdeaId;
-  const title=edit.title||c.title,details=normalizeDetails({...candidateDetails,evidenceDate:c.evidence_date,...(c.gaps?{evidenceNotes:c.gaps}:{})});let ideaId:string;
+  const originalDetails=JSON.parse(c.details) as Details;
+  const tips=Boolean(c.target_idea_id&&c.category==='food'&&hasRestaurantTips(originalDetails));
+  const activityUpdate=Boolean(c.target_idea_id&&supportsActivityTips(c.category)&&originalDetails._activityTipsVersion==='1');
+  const candidateDetails=tips?restaurantTipsOnly(edit.details||originalDetails):{...edit.details||originalDetails};
+  if(activityUpdate)for(const key of Object.keys(candidateDetails))if(key.startsWith('_'))delete candidateDetails[key];
+  if(tips&&!restaurantTipFields(candidateDetails).length)throw new HttpError('There are no tips to save. Ask Scout again.');delete candidateDetails.planTime;delete candidateDetails.beforeBookedIdeaId;
+  const title=edit.title||c.title,details=normalizeDetails({...candidateDetails,...(tips?{_restaurantTipsVersion:'1',_restaurantTipsCheckedAt:c.evidence_date,_restaurantTipsNotes:c.gaps||''}:{evidenceDate:c.evidence_date,...(activityUpdate?{_activityTipsVersion:'1',evidenceNotes:c.gaps||''}:c.gaps?{evidenceNotes:c.gaps}:{})})});let ideaId:string;
   const reference=c as typeof c & {existing_idea_id:string|null;target_revision:number|null};
   if(reference.existing_idea_id){
     const existing=getIdea(reference.existing_idea_id);if(existing.trip_id!==c.trip_id)throw new HttpError('This idea belongs to a different trip.');
@@ -317,7 +342,10 @@ function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;cate
   }else if(c.target_idea_id){
     const target=getIdea(c.target_idea_id);if(target.trip_id!==c.trip_id)throw new HttpError('Suggestion and idea belong to different trips.');
     if(edit.target_revision!==target.revision||reference.target_revision!==target.revision)throw new HttpError('The original idea changed since this preview. Ask the scout for updated details.',409);
-    ideaId=target.id;const merged={...JSON.parse(target.details as unknown as string),...details};
+    ideaId=target.id;const previous=JSON.parse(target.details as unknown as string) as Details;
+    if(tips)for(const [key] of restaurantTipFields(previous))delete previous[key];
+    if(activityUpdate)for(const [key] of activityTipFields(previous))delete previous[key];
+    const merged={...previous,...details};
     db().prepare('UPDATE ideas SET title=?,details=?,sources=?,enriched=1,revision=revision+1,updated_at=? WHERE id=?').run(title,JSON.stringify(merged),c.sources,now(),ideaId);
   }else{
     const job=row<{kind:string;selected_ids:string;context:string}>('SELECT kind,selected_ids,context FROM ai_jobs WHERE id=?',c.job_id);
@@ -348,7 +376,7 @@ function planningJob(jobId:string,ready=true):PlanJob{
  const job=row<Job & {context:string}>('SELECT * FROM ai_jobs WHERE id=?',jobId);
  const planning=job&&JSON.parse(job.context).planning as Planning|undefined;
  if(!job||job.kind!=='day'||!planning||(ready&&job.status!=='ready'))throw new HttpError('Choose a completed day draft.');
- return {...job,planning};
+ getTrip(job.trip_id);return {...job,planning};
 }
 function savePlanning(job:PlanJob){db().prepare('UPDATE ai_jobs SET context=?,updated_at=? WHERE id=?').run(JSON.stringify({...JSON.parse(job.context),planning:job.planning}),now(),job.id);}
 function validateDraft(job:PlanJob,draft:DayDraft,checkSchedule=true){
@@ -375,3 +403,5 @@ function validateDraft(job:PlanJob,draft:DayDraft,checkSchedule=true){
  }
  return resolved;
 }
+
+function ownedEntity(table:'ai_jobs'|'ai_candidates',id:string){const entity=row<{trip_id:string}>(`SELECT trip_id FROM ${table} WHERE id=?`,id);if(!entity)throw new HttpError('This item was not found.',404);getTrip(entity.trip_id);}

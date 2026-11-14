@@ -1,12 +1,12 @@
 'use client';
 import {RemoveFromPlanForm} from './ScheduleIdea';
 import {useEffect,useRef,useState,type DragEvent} from 'react';
-import {ArrowDown,ArrowRightLeft,ArrowUp,CalendarCheck,CalendarMinus,Check,ChevronDown,GripVertical,Info,LockKeyhole,MapPin,Pencil,Plus,Search,Sparkles,Undo2,Utensils} from 'lucide-react';
+import {ArrowDown,ArrowRightLeft,ArrowUp,CalendarCheck,CalendarMinus,Check,ChevronDown,GripVertical,Info,LockKeyhole,MapPin,Pencil,Plus,Search,Sparkles,Star,Undo2,Utensils} from 'lucide-react';
 import {Dialog,type Act} from './shared';
 import {IdeaPhoto,categoryStyle} from './IdeaPhoto';
 import {FlightVisual} from './Flights';
 import {MomentBurst,MotionList,scrollToDay} from './Delight';
-import {isPassed} from '@/lib/companion-types';
+import {isPassed,hasPriority,prioritiesFirst} from '@/lib/companion-types';
 import {stayingOn} from '@/lib/bookings';
 import {readPlanView} from '@/lib/journeys';
 import type {AppState,Day,DayItem,Idea} from '@/lib/types';
@@ -38,7 +38,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  const ideas=state.ideas.filter(i=>!isPassed(i)),byId=new Map(ideas.map(i=>[i.id,i]));
  const stops=new Map(state.dayItems.map(item=>[item.idea_id,item]));
  const available=ideas.filter(movable),filtered=available.filter(i=>(category==='all'||i.category===category)&&`${i.title} ${i.location}`.toLowerCase().includes(search.trim().toLowerCase()));
- const unused=filtered.filter(i=>!stops.has(i.id)),used=filtered.filter(i=>stops.has(i.id));
+ const unused=prioritiesFirst(filtered.filter(i=>!stops.has(i.id))),used=filtered.filter(i=>stops.has(i.id));
  useEffect(()=>{
   // A navigation changes the URL before this component unmounts. Never write
   // the departing Plan's state into the destination's history entry.
@@ -122,7 +122,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  function ideaRow(idea:Idea){
   const stop=stops.get(idea.id),day=state.days.find(d=>d.id===stop?.day_id),dayNumber=state.days.findIndex(d=>d.id===day?.id)+1;
   return <article key={idea.id} data-motion-key={idea.id} data-arrange-card draggable={!busy} onDragStart={e=>start(e,idea)} onDragEnd={clearDrag} className={`${styles.idea} ${stop?styles.used:''} ${dragging===idea.id?styles.dragging:''}`}>
-   {handle(idea,'from ideas')}<Photo key={idea.media[0]?.id||idea.id} idea={idea}/><button className={styles.ideaCopy} onClick={()=>onOpen(idea.id)}><span className={styles.name}>{idea.title}</span>{day?<span className={styles.assigned}><CalendarCheck size={15}/><span>Day {dayNumber} · {categoryStyle[idea.category].label}</span></span>:<span className={styles.kind}>{categoryStyle[idea.category].label}</span>}</button>
+   {handle(idea,'from ideas')}<Photo key={idea.media[0]?.id||idea.id} idea={idea}/><button className={styles.ideaCopy} onClick={()=>onOpen(idea.id)}><span className={styles.name}>{hasPriority(idea)?<Star className={styles.priority} size={16} fill="currentColor" aria-label="Trip priority"/>:null}{idea.title}</span>{day?<span className={styles.assigned}><CalendarCheck size={15}/><span>Day {dayNumber} · {categoryStyle[idea.category].label}</span></span>:<span className={styles.kind}>{categoryStyle[idea.category].label}</span>}</button>
   </article>;
  }
  return <div className={styles.frame} aria-busy={busy} onPointerDownCapture={()=>{didDrag.current=false;}} onClickCapture={e=>{if(didDrag.current&&e.detail>0){e.preventDefault();e.stopPropagation();}}} onDragOver={()=>{if(picked.current){clearHover();setTarget(null);}}}>
@@ -159,7 +159,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
        <div className={styles.stopSummary} data-arrange-handle-row>
        {canDrag?handle(idea,`from ${day.title}`):<span className={styles.locked} title="Use the booking details to change dates"><LockKeyhole size={17}/></span>}
        <button className={styles.stopToggle} aria-expanded={expanded} aria-controls={previewId} onClick={()=>setExpandedId(expanded?null:idea.id)}><span className={`${styles.stopIcon} category-${idea.category}`}><Icon size={21}/></span><span className={styles.stopName}>{idea.title}</span><ChevronDown className={styles.chevron} size={17}/></button>
-       <button className={styles.timing} aria-label={canDrag?`Edit time or note for ${idea.title}`:`Open booking for ${idea.title}`} onClick={()=>canDrag?onSchedule(idea,item):onOpen(idea.id)}>{item.timing||<span className={styles.timingPrompt}>Time or note</span>}<Pencil size={14}/></button>
+       <button className={styles.timing} aria-label={canDrag?`Change day or time for ${idea.title}`:`Open booking for ${idea.title}`} onClick={()=>canDrag?onSchedule(idea,item):onOpen(idea.id)}>{item.timing||<span className={styles.timingPrompt}>{canDrag?'Change day or time':'Booking details'}</span>}<Pencil size={14}/></button>
        </div>
        <div className={styles.preview} id={previewId} hidden={!expanded}>
         {expanded?<><div className={`${styles.previewContent} ${idea.category==='flight'?styles.flightPreview:''}`}>

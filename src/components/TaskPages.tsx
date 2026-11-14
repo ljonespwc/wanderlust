@@ -17,7 +17,7 @@ export function DayPage({state,act,dayId,job,assist,onBack,onOpen,onDay,onSaved,
  const [showScout,setShowScout]=useState(assist||!day);
  const draft=job?.planning&&!job.planning.applied_day_id?job:undefined;
  if(!day&&dayId!=='new'&&!draft)return <Workspace title="This day isn’t here." onBack={onBack} backLabel="Back"/>;
- return <Workspace title={draft?'Make a day of it.':day?.title||'What kind of day are we having?'} onBack={!draft&&showScout&&!assist&&day?()=>setShowScout(false):onBack} backLabel={!draft&&showScout&&!assist&&day?'Back':backLabel}>
+ return <Workspace title={draft?'Make a day of it.':day?.title||'What kind of day do you have in mind?'} onBack={!draft&&showScout&&!assist&&day?()=>setShowScout(false):onBack} backLabel={!draft&&showScout&&!assist&&day?'Back':backLabel}>
  {draft?<>
  {draft.status==='ready'?<DayDraftEditor key={draft.id} job={draft} state={state} act={act} onSaved={onSaved} onStarted={id=>onJob(id,true)}/>:<JobResults job={draft} state={state} act={act} onOpen={onOpen} onDay={onDay} onInspect={()=>{}} onRefine={()=>setShowScout(true)}/>}
  </>:<>
@@ -29,7 +29,7 @@ export function DayPage({state,act,dayId,job,assist,onBack,onOpen,onDay,onSaved,
 
 export function DiningPage({state,act,initial,onBack,onJob}:{state:AppState;act:Act;initial:DiningIntent;onBack:()=>void;onJob:(id:string,replace?:boolean)=>void}){
  const idea=state.ideas.find(i=>i.id===initial.idea_id),day=state.days.find(d=>d.id===initial.day_id);
- return <Workspace title={idea?'Somewhere to eat nearby.':day?`Where shall we eat on this day?`:'Where should we eat?'} onBack={onBack} backLabel="Back">
+ return <Workspace title={idea?'Somewhere to eat nearby.':day?`Where would you like to eat on this day?`:'Where would you like to eat?'} onBack={onBack} backLabel="Back">
  {(idea||day)?<p className="workspace-context">{idea?.title||day?.title}</p>:null}<DiningRequest state={state} act={act} initial={initial} day={day} onStarted={id=>onJob(id,true)}/>
  </Workspace>;
 }

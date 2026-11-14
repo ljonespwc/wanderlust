@@ -1,3 +1,4 @@
+import {isMember,requireTrip,tripPeople} from './access';
 import { z } from 'zod';
 import { db, maintenance } from './db';
 import { HttpError } from './auth';
@@ -13,12 +14,12 @@ export function updateGuide(userId:string,patch:Partial<Guide>){ensure(userId);d
 export function activityPage(userId:string,before=Number.MAX_SAFE_INTEGER){
  const activity=db().prepare(`SELECT a.id,a.trip_id,t.title trip_title,a.actor_id,u.name actor_name,a.kind,a.entity_id,a.title,a.detail,a.created_at,a.updated_at,a.read_at,
  (SELECT id FROM media WHERE idea_id=a.entity_id LIMIT 1) media_id FROM activity a JOIN trips t ON t.id=a.trip_id LEFT JOIN user u ON u.id=a.actor_id
- WHERE a.recipient_id=? AND a.updated_at<? ORDER BY a.updated_at DESC,a.id DESC LIMIT 201`).all(userId,before) as Activity[];
+ WHERE a.recipient_id=? AND EXISTS(SELECT 1 FROM trip_members m WHERE m.trip_id=a.trip_id AND m.user_id=a.recipient_id) AND a.updated_at<? ORDER BY a.updated_at DESC,a.id DESC LIMIT 201`).all(userId,before) as Activity[];
  return {items:activity.slice(0,200),hasMore:activity.length>200};
 }
 export function companionState(userId:string):CompanionState{
  const page=activityPage(userId);
- return {activity:page.items,activityMore:page.hasMore,unread:(db().prepare('SELECT count(*) n FROM activity WHERE recipient_id=? AND read_at IS NULL').get(userId) as {n:number}).n,preferences:preferences(userId)};
+ return {activity:page.items,activityMore:page.hasMore,unread:(db().prepare('SELECT count(*) n FROM activity a WHERE recipient_id=? AND read_at IS NULL AND EXISTS(SELECT 1 FROM trip_members m WHERE m.trip_id=a.trip_id AND m.user_id=a.recipient_id)').get(userId) as {n:number}).n,preferences:preferences(userId)};
 }
 const time=z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 function parsed<T>(schema:z.ZodType<T>,data:unknown):T{const p=schema.safeParse(data);if(!p.success)throw new HttpError('Check these settings and try again.');return p.data;}
@@ -30,7 +31,7 @@ export function companionMutate(user:Person,action:string,data:unknown){
  if(action==='preferences'){
   const p=parsed(z.object({timezone:z.string().max(100),quietStart:time,quietEnd:time,categories:z.array(z.enum(notificationCategories)).max(7),mutedTrips:z.array(z.string().max(80)).max(100)}),data);
   try{new Intl.DateTimeFormat('en',{timeZone:p.timezone})}catch{throw new HttpError('Choose a valid time zone.');}
-  for(const id of p.mutedTrips)if(!db().prepare('SELECT id FROM trips WHERE id=?').get(id))throw new HttpError('Trip not found.');
+  for(const id of p.mutedTrips)requireTrip(id,user);
   db().prepare('UPDATE companion_preferences SET timezone=?,quiet_start=?,quiet_end=?,categories=?,muted_trips=? WHERE user_id=?').run(p.timezone,p.quietStart,p.quietEnd,JSON.stringify([...new Set(p.categories)]),JSON.stringify(p.mutedTrips),user.id);
  }else if(action==='guide'){
   // Completion flags for contributions are written by successful mutations, never by opening forms.
@@ -41,7 +42,7 @@ export function companionMutate(user:Person,action:string,data:unknown){
   for(const item of p.items||[])db().prepare('UPDATE activity SET read_at=? WHERE id=? AND recipient_id=? AND updated_at<=?').run(Date.now(),item.id,user.id,item.version);
  }else if(action==='dismissActivity'){
   const p=parsed(z.object({tripId:z.string().min(1).max(80),through:z.number().int().nonnegative()}),data);
-  const latest=(db().prepare('SELECT COALESCE(MAX(updated_at),0) n FROM activity WHERE trip_id=? AND recipient_id=?').get(p.tripId,user.id) as {n:number}).n;
+  requireTrip(p.tripId,user);const latest=(db().prepare('SELECT COALESCE(MAX(updated_at),0) n FROM activity WHERE trip_id=? AND recipient_id=?').get(p.tripId,user.id) as {n:number}).n;
   const cards=preferences(user.id).dismissedCards;cards[p.tripId]=Math.max(cards[p.tripId]||0,Math.min(p.through,latest));db().prepare('UPDATE companion_preferences SET dismissed_cards=? WHERE user_id=?').run(JSON.stringify(cards),user.id);
  }
  return {};
@@ -49,8 +50,9 @@ export function companionMutate(user:Person,action:string,data:unknown){
 }
 type Event={tripId:string;actorId:string|null;kind:string;entityId:string;title:string;detail?:string;recipientId?:string;baseline?:string;latest?:string};
 export function recordActivity(e:Event){
- const recipients=e.recipientId?[{id:e.recipientId}]:db().prepare('SELECT id FROM user WHERE id!=?').all(e.actorId) as {id:string}[];
+ const recipients=e.recipientId?[{id:e.recipientId}]:tripPeople(e.tripId).filter(p=>p.id!==e.actorId);
  for(const recipient of recipients){
+  if(!isMember(recipient.id,e.tripId))continue;
   const stamp=Math.max(Date.now(),((db().prepare('SELECT COALESCE(MAX(updated_at),0) n FROM activity').get() as {n:number}).n)+1);
   const previous=db().prepare('SELECT * FROM activity WHERE recipient_id=? AND actor_id IS ? AND trip_id=? AND entity_id=? AND created_at>? AND push_done=0 ORDER BY id DESC LIMIT 1').get(recipient.id,e.actorId,e.tripId,e.entityId,stamp-60_000) as {id:number;kind:string;baseline:string;read_at:number|null}|undefined;
   const reactionKinds=['reaction','must','both'];
@@ -76,17 +78,22 @@ export function recordContentChanges(user:Person,before:ReturnType<typeof captur
   else if(!equal(fields(old,['title','category','url','location','note','details','booked','sources']),fields(i,['title','category','url','location','note','details','booked','sources'])))event(i.trip_id,old.booked!==i.booked?'booking':'edit',i.id,i.title,old.booked!==i.booked?(i.booked?'recorded a booking for':'removed the booking from'):'');
  }
  for(const c of after.comments.filter(c=>!before.comments.some(x=>x.id===c.id))){const i=after.ideas.find(i=>i.id===c.idea_id)!;event(i.trip_id,'comment',i.id,i.title);}
- for(const r of after.reactions){
-  const old=before.reactions.find(x=>x.idea_id===r.idea_id&&x.user_id===r.user_id);const baseline={response:old?.response||null,must_do:old?.must_do||0},latest={response:r.response,must_do:r.must_do};if(equal(baseline,latest))continue;
-  const i=after.ideas.find(x=>x.id===r.idea_id)!;
-  const people=db().prepare('SELECT id FROM user').all() as {id:string}[];
-  const both=people.length===2&&people.every(p=>after.reactions.some(x=>x.idea_id===i.id&&x.user_id===p.id&&x.response==='love'));
-  const wasBoth=people.length===2&&people.every(p=>before.reactions.some(x=>x.idea_id===i.id&&x.user_id===p.id&&x.response==='love'));
-  const kind=r.must_do&&!old?.must_do?'must':both&&!wasBoth?'both':'reaction';
-  const detail=r.response==='love'?'loves':r.response==='interested'?'is interested in':r.response==='pass'?'would pass on':!r.must_do&&old?.must_do?'removed their must-do from':'cleared a reaction to';
+ // Compare shared priority once per idea, alongside only the actor's response.
+ for(const id of new Set([...before.reactions,...after.reactions].map(r=>r.idea_id))){
+  const previous=before.reactions.filter(r=>r.idea_id===id),current=after.reactions.filter(r=>r.idea_id===id);
+  const baseline={response:previous.find(r=>r.user_id===user.id)?.response||null,must_do:previous.some(r=>r.must_do)?1:0};
+  const latest={response:current.find(r=>r.user_id===user.id)?.response||null,must_do:current.some(r=>r.must_do)?1:0};
+  if(equal(baseline,latest))continue;
+  const i=after.ideas.find(x=>x.id===id);if(!i)continue;
+  const people=tripPeople(String(i.trip_id));
+  const both=people.length===2&&people.every(p=>current.some(r=>r.user_id===p.id&&r.response==='love'));
+  const wasBoth=people.length===2&&people.every(p=>previous.some(r=>r.user_id===p.id&&r.response==='love'));
+  const priorityChanged=baseline.must_do!==latest.must_do;
+  const kind=priorityChanged?'must':both&&!wasBoth?'both':'reaction';
+  const detail=priorityChanged?(latest.must_do?'made a priority of':'removed priority from'):latest.response==='love'?'loves':latest.response==='interested'?'is interested in':latest.response==='pass'?'would pass on':'cleared a reaction to';
   recordActivity({tripId:String(i.trip_id),actorId:user.id,kind,entityId:String(i.id),title:String(i.title),detail,baseline:JSON.stringify(baseline),latest:JSON.stringify(latest)});
-  if(r.must_do&&!old?.must_do)updateGuide(user.id,{starSeen:true});
-  if(r.response)updateGuide(user.id,{reacted:true});
+  if(priorityChanged&&latest.must_do)updateGuide(user.id,{starSeen:true});
+  if(latest.response!==baseline.response&&latest.response)updateGuide(user.id,{reacted:true});
  }
  for(const d of after.trip_days){const old=before.trip_days.find(x=>x.id===d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,d.title,old?'updated':'added a day:');}
  const ids=new Set([...before.day_items,...after.day_items].map(x=>x.idea_id));

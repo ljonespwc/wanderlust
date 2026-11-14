@@ -1,0 +1,24 @@
+.panel{display:grid;gap:28px}
+.choices{display:grid;gap:18px}.choices>button{display:flex;gap:18px;align-items:center;text-align:left;background:#f4f3ff;padding:24px;border:0;border-radius:18px}.choices>button:hover{background:#eae7ff}.choices>button>svg{color:#6550ee;flex-shrink:0}.choices>button>span{flex:1;min-width:0}.choices strong{display:block;font-size:21px;font-weight:600;margin-bottom:8px}.choices span>span{display:block;font-size:17px;line-height:1.5;color:#626b84}
+.panel>p{margin:0;color:var(--muted,#626b84);font-size:19px;line-height:1.5}
+.panel strong{color:var(--ink,#1c2444);font-weight:600}
+.people{display:grid;gap:14px}
+.person{display:flex;align-items:center;gap:12px}
+.person :global(.avatar){width:44px;height:44px;flex-shrink:0}
+.personCopy{flex:1;min-width:0;font-size:19px;overflow-wrap:anywhere}
+.person small{display:block;font-size:15px;color:var(--muted,#626b84);margin-top:3px}
+.panel label>span{display:flex;gap:9px;align-items:center}
+.pending{display:grid;gap:14px;padding:20px;border-radius:16px;background:#f6f6f8}
+.pending h3{margin:0;font-weight:500;font-size:18px}
+.pending>div{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.pending span{min-width:0;overflow-wrap:anywhere}
+.pending button,.person button{flex-shrink:0}
+.ready{display:grid;gap:16px;padding:24px;border-radius:18px;background:#f0edff}
+.readyHeading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.readyHeading h3{display:flex;align-items:center;gap:9px;font-size:21px;font-weight:500;margin:0}
+.ready p{margin:0;font-size:17px;line-height:1.5;color:#626b84;overflow-wrap:anywhere}
+.ready input{font-size:16px;background:white;width:100%;min-width:0}
+.ready>button{justify-self:start}
+.joinIntro{font-size:20px;line-height:1.6;color:#626b84}
+.joinNote{padding:20px;border-radius:16px;background:#f0edff;line-height:1.5;margin:22px 0}
+@media(max-width:600px){.pending{padding:18px}.pending>div{align-items:flex-start;flex-wrap:wrap}.ready{padding:20px}.readyHeading{align-items:flex-start}.person{gap:10px}}

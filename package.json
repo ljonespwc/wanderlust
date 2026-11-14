@@ -16,7 +16,8 @@
     "invite": "tsx --env-file=.env.local scripts/invite.ts",
     "notifications": "tsx --env-file=.env.local src/notification-worker.ts",
     "setup:push": "tsx --env-file=.env.local scripts/setup-push.ts",
-    "reset:travel-style": "tsx --env-file=.env.local scripts/reset-travel-style.ts"
+    "reset:travel-style": "tsx --env-file=.env.local scripts/reset-travel-style.ts",
+    "account:create": "tsx --env-file=.env.local scripts/create-account.ts"
   },
   "dependencies": {
     "@google/genai": "3.0.0",

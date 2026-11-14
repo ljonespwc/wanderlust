@@ -12,6 +12,12 @@ function setup() {
 }
 const snapshot=(title='Portugal')=>Response.json({trip:{title}});
 
+test('a removed trip clears its visible state instead of leaving private content on screen',async()=>{
+ let unavailable=0;
+ const loader=createAppRefresh({state:()=>assert.fail('No denied data should publish'),signedIn:()=>{},connectionLost:()=>{},unavailable:()=>{unavailable++;}},async()=>new Response(null,{status:404}));
+ await loader.refresh('/api/data?trip=removed');assert.equal(unavailable,1);
+});
+
 test('unchanged polls retain the existing state object, but real updates publish',async()=>{
  const {loader,calls,states}=setup();
  for(const title of ['Portugal','Portugal','Palm Springs']){const done=loader.refresh('/api/data',true);calls.at(-1)!.resolve(snapshot(title));await done;}

@@ -66,7 +66,7 @@ export async function findPhotos(context:PhotoContext,user:string,signal:AbortSi
  const times=(recent.get(user)||[]).filter(t=>Date.now()-t<60_000);if(pending.has(user)||times.length>=4)throw new HttpError('Scout is already looking. Give it a moment before trying again.',429);
  recent.set(user,[...times,Date.now()]);pending.add(user);
  try{
-  const ai=new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY}),model=process.env.GEMINI_MODEL||'gemini-3.8-flash';
+  const ai=new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY}),model=process.env.GEMINI_MODEL||'gemini-3.5-flash-lite';
   const brief=JSON.stringify(photoBrief(context));
   const checked=new Set<string>();
   const selected=await collectPhotoChoices({signal,gather:async round=>{

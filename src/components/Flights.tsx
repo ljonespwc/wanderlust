@@ -13,7 +13,7 @@ export function FlightVisual({details,booked=false}:{details:Details;booked?:boo
  if(!f.origin&&!f.destination)return null;
  const days=f.departure&&f.arrival?Math.round((Date.parse(f.arrival.slice(0,10))-Date.parse(f.departure.slice(0,10)))/86400000):0;
  return <div className="flight-visual">
-  <div className="flight-meta"><span>{[f.airline,f.flightNumber].filter(Boolean).join(' · ')||'Our flight'}</span>{booked?<span className="booking-confirmed"><Check size={16}/>Booked</span>:null}</div>
+  <div className="flight-meta"><span>{[f.airline,f.flightNumber].filter(Boolean).join(' · ')||'Your flight'}</span>{booked?<span className="booking-confirmed"><Check size={16}/>Booked</span>:null}</div>
   <div className="flight-route"><div><strong>{f.origin||'—'}</strong><span>{localClock(f.departure)||'Time to come'}</span><small>{localDate(f.departure)}</small></div><div className="flight-route-mark" aria-hidden="true"><Plane size={25}/><ArrowRight size={23}/></div><div><strong>{f.destination||'—'}</strong><span>{localClock(f.arrival)||'Time to come'}{Number.isFinite(days)&&days!==0?<em>{days>0?'+':''}{days} {Math.abs(days)===1?'day':'days'}</em>:null}</span><small>{localDate(f.arrival)}</small></div></div>
  </div>;
 }

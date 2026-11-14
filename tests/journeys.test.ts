@@ -77,11 +77,37 @@ test('Scout review shortcut opens the newest unreviewed results, never the searc
 
 test('either person’s Pass hides the idea from active filters and remains recoverable',()=>{
  const idea={reactions:[{idea_id:'idea',user_id:'l',response:'love' as const,must_do:1},{idea_id:'idea',user_id:'t',response:'pass' as const,must_do:0}]};
- for(const show of ['all','favourites','must','both','person:l'])assert.equal(matchesIdeaShow(idea,show),false);
+ for(const show of ['all','favourites','interested','must','both','person:l'])assert.equal(matchesIdeaShow(idea,show),false);
  assert.equal(matchesIdeaShow(idea,'passed'),true);
  assert.equal(readIdeaBoard(new URLSearchParams('show=passed')).favourite,'passed');
  idea.reactions.pop();
  assert.equal(matchesIdeaShow(idea,'all'),true);assert.equal(matchesIdeaShow(idea,'favourites'),true);assert.equal(matchesIdeaShow(idea,'passed'),false);
+});
+
+test('Interested includes any explicit Interested response while respecting the shared Pass veto',()=>{
+ const idea:Pick<Idea,'reactions'>={reactions:[]};
+ assert.equal(matchesIdeaShow(idea,'interested'),false);
+ idea.reactions.push({idea_id:'idea',user_id:'l',response:null,must_do:1});
+ assert.equal(matchesIdeaShow(idea,'interested'),false);
+ idea.reactions[0].response='love';
+ assert.equal(matchesIdeaShow(idea,'interested'),false);
+ idea.reactions.push({idea_id:'idea',user_id:'t',response:'interested',must_do:0});
+ assert.equal(matchesIdeaShow(idea,'interested'),true);
+ assert.equal(matchesIdeaShow(idea,'favourites'),true);
+ idea.reactions[0].response='pass';
+ assert.equal(matchesIdeaShow(idea,'interested'),false);
+ idea.reactions[0].response=null;
+ assert.equal(matchesIdeaShow(idea,'interested'),true);
+ idea.reactions[1].response=null;
+ assert.equal(matchesIdeaShow(idea,'interested'),false);
+});
+
+test('Interested survives reload and history restoration with category, search, and an open idea',()=>{
+ const board={filter:'hike',favourite:'interested',search:'canyon',mapView:false};
+ const p=writeIdeaBoard(new URLSearchParams('trip=palm-springs&view=ideas&idea=canyon'),board);
+ assert.equal(p.get('show'),'interested');assert.equal(p.get('idea'),'canyon');
+ assert.deepEqual(readIdeaBoard(new URLSearchParams(p.toString())),board);
+ assert.deepEqual(readIdeaBoard(new URLSearchParams('trip=palm-springs&view=ideas'),board),board);
 });
 
 test('former Favourites links reopen filtered Ideas and retain an opened idea',()=>{
@@ -91,7 +117,7 @@ test('former Favourites links reopen filtered Ideas and retain an opened idea',(
  assert.deepEqual(readIdeaBoard(p),board);
  assert.equal(tripUrl('portugal','favourites'),tripUrl('portugal','ideas',{show:'favourites'}));
  const legacy=readIdeaBoard(new URLSearchParams('view=favourites'),{favourite:'tina',filter:'food',search:'Porto'});
- assert.equal(legacy.favourite,'person:tina');assert.equal(legacy.filter,'all');assert.equal(legacy.search,'Porto');
+ assert.equal(legacy.favourite,'favourites');assert.equal(legacy.filter,'all');assert.equal(legacy.search,'Porto');
 });
 
 test('Plan history restores open days, the idea preview, and sidebar filters only in the same account and trip view',()=>{
@@ -109,13 +135,19 @@ test('older or incomplete Plan history safely restores supported presentation fi
  assert.deepEqual(readPlanView(scope,{scope,category:'flight'}),{openDays:[],expandedId:null,search:'',category:'all'});
 });
 test('combined Ideas filters survive reload, detail links, and history restoration',()=>{
- const board={filter:'food',favourite:'person:tina',search:'lunch & wine',mapView:true};
+ const board={filter:'food',favourite:'favourites',search:'lunch & wine',mapView:true};
  const p=writeIdeaBoard(new URLSearchParams('trip=portugal&view=ideas&idea=lunch'),board);
  assert.equal(p.get('idea'),'lunch');assert.equal(p.get('trip'),'portugal');assert.equal(p.get('view'),'ideas');
  assert.deepEqual(readIdeaBoard(new URLSearchParams(p.toString())),board);
  assert.deepEqual(readIdeaBoard(new URLSearchParams('trip=portugal&view=ideas'),board),board);
  const explicit=readIdeaBoard(new URLSearchParams('view=ideas&show=both&type=hike&q=river&map=0'),board);
- assert.deepEqual(explicit,{filter:'hike',favourite:'both',search:'river',mapView:false});
+ assert.deepEqual(explicit,{filter:'hike',favourite:'favourites',search:'river',mapView:false});
+});
+test('retired personal and consensus selections open Loved from links or saved history',()=>{
+ for(const favourite of ['both','person:lance','person:tina']){
+  assert.equal(readIdeaBoard(new URLSearchParams({show:favourite})).favourite,'favourites');
+  assert.equal(readIdeaBoard(new URLSearchParams(),{favourite}).favourite,'favourites');
+ }
 });
 test('clearing Ideas filters removes stale URL state without changing the trip',()=>{
  const p=new URLSearchParams('trip=portugal&view=ideas&show=must&type=food&q=lunch&map=1');
@@ -181,6 +213,8 @@ test('saving all Scout details enriches the existing idea without duplicating it
  assert.equal(saved.details.personalTip,'Go after lunch');assert.equal(saved.details.evidenceNotes,'Holiday hours unconfirmed.');assert.deepEqual(saved.sources,sources);
  assert.equal(saved.revision,original.revision+1);assert.equal(state.candidates.find(i=>i.id===c)?.status,'accepted');
  assert.equal(ideaDetailResearch(saved,state).status,'saved');
+ db().prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,0,?,?)').run('journey-tina','Tina','tina@test.invalid',Date.now(),Date.now());
+ db().prepare("INSERT INTO trip_members VALUES (?,?,'editor')").run(t,'journey-tina');
  const tinaState=appState({id:'journey-tina',name:'Tina'},t);
  assert.equal(ideaDetailResearch(tinaState.ideas.find(i=>i.id===idea)!,tinaState).status,'saved');
 });

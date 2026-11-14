@@ -1,63 +1,91 @@
 'use client';
 import { useEffect,useRef,useState } from 'react';
-import { ExternalLink,MapPin,ImagePlus,Sparkles,Star,CalendarDays,Utensils,X } from 'lucide-react';
+import { ExternalLink,MapPin,Pencil,Sparkles,Star,CalendarDays,Utensils } from 'lucide-react';
 import { ActionForm,field,type Act } from './shared';
 import {IdeaPhoto} from './IdeaPhoto';
 import {FlightVisual,FlightForm} from './Flights';
 import { IdeaForm } from './IdeaForm';
 import {MotionList} from './Delight';
-import {PhotoPicker,uploadPhoto,type PhotoSelection} from './PhotoPicker';
 import {SavedRestaurant} from './Dining';
 import {Workspace} from './Workspace';
-import {JobResults} from './ResearchResults';
+import {JobResults,DetailUpdate} from './ResearchResults';
+import {PracticalFacts} from './PracticalFacts';
 import {ScheduleIdea} from './ScheduleIdea';
-import {isPassed} from '@/lib/companion-types';
+import {isPassed,hasPriority} from '@/lib/companion-types';
 import {savedPlaceId,isMapIdea} from '@/lib/place-types';
 import {ideaDetailResearch} from '@/lib/journeys';
+import {restaurantTipsBrief,hasRestaurantTips} from '@/lib/restaurant-tips';
+import {activityDetailsBrief} from '@/lib/activity-tips';
 import type { AppState,Idea } from '@/lib/types';
 export function IdeaDetail({idea,state,act,refresh,onClose,onJob,onDining,onDay,onPlan,onOpen,jobId,editing,setEditing}:{idea:Idea;state:AppState;act:Act;refresh:()=>Promise<void>;onClose:()=>void;onJob:(id:string)=>void;onDining:()=>void;onDay:(id:string)=>void;onPlan:()=>void;onOpen:(id:string)=>void;jobId?:string;editing:boolean;setEditing:(v:boolean)=>void}){
  const [scheduling,setScheduling]=useState(false),[snapshot,setSnapshot]=useState(idea),[error,setError]=useState(''),[busy,setBusy]=useState(false),[starHint,setStarHint]=useState(false);
- const [photosOpen,setPhotosOpen]=useState(false),[photo,setPhoto]=useState<PhotoSelection|null>(null),[photoBusy,setPhotoBusy]=useState(false);
  const [fillBusy,setFillBusy]=useState(false);
- const flight=idea.category==='flight',bookedStay=idea.category==='stay'&&Boolean(idea.booked),booking=flight||bookedStay;
+ const restaurant=idea.category==='food',flight=idea.category==='flight',bookedStay=idea.category==='stay'&&Boolean(idea.booked),booking=flight||bookedStay;
  const editButton=useRef<HTMLButtonElement>(null);
  const scheduleButton=useRef<HTMLButtonElement>(null);
+ const practical=useRef<HTMLElement>(null);
  function backToIdea(){const wasScheduling=scheduling;setEditing(false);setScheduling(false);requestAnimationFrame(()=>{(wasScheduling?scheduleButton:editButton).current?.focus({preventScroll:true});});}
  useEffect(()=>{if(new URLSearchParams(location.search).get('comments'))requestAnimationFrame(()=>document.querySelector('.idea-workspace .comments')?.scrollIntoView({block:'start'}));},[idea.id]);
- const facts=Object.entries(idea.details).filter(([k,v])=>!k.startsWith('_')&&!['amount_minor','currency_digits','currency','evidenceDate','evidenceNotes','checkedAt','photoCredit'].includes(k)&&v!==''&&v!==null);
- const hasFacts=facts.length>0||typeof idea.details.amount_minor==='number'||Boolean(idea.booked)||['stay','flight','tour'].includes(idea.category);
+ const googleRestaurant=restaurant&&Boolean(savedPlaceId(idea.details))&&state.mapsReady;
  const author=state.people.find(p=>p.id===idea.contributor_id)?.name;
  const passed=isPassed(idea),mine=idea.reactions.find(r=>r.user_id===state.user.id);
  const passedBy=state.people.filter(p=>idea.reactions.some(r=>r.user_id===p.id&&r.response==='pass')).map(p=>p.name).join(' and ');
  const scheduled=state.dayItems.find(d=>d.idea_id===idea.id);
+ const scheduledDay=state.days.find(d=>d.id===scheduled?.day_id);
+ const priorityBy=state.people.filter(p=>idea.reactions.some(r=>r.user_id===p.id&&r.must_do)).map(p=>p.name).join(' & ');
  const research=ideaDetailResearch(idea,state),{jobs}=research,job=jobs.find(j=>j.id===jobId)||research.activeJob||jobs[0];
  const detailStatus=fillBusy?'finding':research.status;
+ const reviewingTips=restaurant&&state.candidates.some(c=>c.job_id===research.reviewJob?.id&&hasRestaurantTips(c.details));
  const jobCandidates=state.candidates.filter(c=>c.job_id===job?.id);
- const showJob=!flight&&job&&!(job.status==='ready'&&jobCandidates.length&&jobCandidates.every(c=>c.target_idea_id&&c.status==='accepted'))&&(!research.saved||job.id===research.activeJob?.id||job.id===research.reviewJob?.id);
+ const showJob=!flight&&job&&(!restaurant||job.brief===restaurantTipsBrief||jobCandidates.some(c=>hasRestaurantTips(c.details))||job.id===jobId)&&!(job.status==='ready'&&jobCandidates.length&&jobCandidates.every(c=>c.target_idea_id&&c.status==='accepted'))&&(!research.saved||job.id===research.activeJob?.id||job.id===research.reviewJob?.id);
+ const reviewCandidate=showJob&&!passed&&job.status==='ready'?jobCandidates.find(c=>c.target_idea_id===idea.id&&c.status==='pending'):undefined;
+ async function saveDetails(action:string,data:unknown){const result=await act(action,data);if(action==='acceptCandidate')requestAnimationFrame(()=>{practical.current?.querySelector<HTMLElement>('h2')?.focus({preventScroll:true});});return result;}
  function reviewDetails(){if(!research.reviewJob)return;onJob(research.reviewJob.id);requestAnimationFrame(()=>{const section=document.getElementById('idea-scout');section?.scrollIntoView({block:'start',behavior:'smooth'});section?.focus({preventScroll:true});});}
- async function fill(){if(fillBusy||research.activeJob)return;setFillBusy(true);setError('');try{const r=await act('createJob',{trip_id:idea.trip_id,kind:'extract',brief:'Research the useful practical details for this specific idea. Check official sources as well as the saved link and photos. Leave anything uncertain blank.',selected_ids:[idea.id]});onJob(String(r.jobId));}catch(e){setError((e as Error).message);}finally{setFillBusy(false);}}
- return <Workspace title={editing?flight?'Edit flight':bookedStay?'Edit booking':'Edit this idea':idea.title} onBack={editing?backToIdea:onClose} backLabel={editing?booking?"Back to booking":"Back to idea":"Back"}><div className="idea-workspace">{editing&&flight?<FlightForm key={snapshot.id} idea={snapshot} scheduled={scheduled} tripId={idea.trip_id} userId={state.user.id} aiReady={state.aiReady} act={act} onSaved={backToIdea}/>:editing?<IdeaForm key={idea.id} draftKey={`${state.user.id}:idea-edit:${idea.id}`} idea={snapshot} tripId={idea.trip_id} state={state} act={act} onSaved={backToIdea}/>:<>
+ async function fill(){if(fillBusy||research.activeJob)return;setFillBusy(true);setError('');try{const r=await act('createJob',{trip_id:idea.trip_id,kind:'extract',brief:restaurant?restaurantTipsBrief:activityDetailsBrief,selected_ids:[idea.id]});onJob(String(r.jobId));}catch(e){setError((e as Error).message);}finally{setFillBusy(false);}}
+ async function togglePriority(){
+  setBusy(true);setError('');
+  try{await act('priority',{idea_id:idea.id,enabled:!hasPriority(idea)});setStarHint(!hasPriority(idea)&&!state.companion.preferences.guide.starSeen);}
+  catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ const headerActions=editing?null:<div className="detail-heading-actions">
+  {!booking?<button className="icon-button detail-priority" disabled={passed||busy} aria-pressed={hasPriority(idea)} aria-label={hasPriority(idea)?'Remove trip priority':'Make a trip priority'} title={hasPriority(idea)?`Priority set by ${priorityBy||'a trip member'}`:'Make a trip priority'} onClick={()=>void togglePriority()}><Star size={23} fill={hasPriority(idea)?'currentColor':'none'}/></button>:null}
+  <button ref={editButton} className="text-button" onClick={()=>{setSnapshot(idea);setEditing(true);}}><Pencil size={18}/>{flight?'Edit flight':bookedStay?'Edit booking':'Edit idea'}</button>
+ </div>;
+ return <Workspace title={editing?flight?'Edit flight':bookedStay?'Edit booking':'Edit this idea':idea.title} aside={headerActions} onBack={editing?backToIdea:onClose} backLabel={editing?booking?"Back to booking":"Back to idea":"Back"}><div className="idea-workspace">{editing&&flight?<FlightForm key={snapshot.id} idea={snapshot} scheduled={scheduled} tripId={idea.trip_id} userId={state.user.id} aiReady={state.aiReady} act={act} onSaved={backToIdea}/>:editing?<IdeaForm key={idea.id} draftKey={`${state.user.id}:idea-edit:${idea.id}`} idea={snapshot} tripId={idea.trip_id} state={state} act={act} refresh={refresh} onSaved={backToIdea}/>:<>
  {idea.category==='flight'&&idea.details._flight==='1'?<FlightVisual details={idea.details} booked={Boolean(idea.booked)}/>:null}
  <div className="detail-gallery">{idea.media.length?idea.media.map((m,index)=><IdeaPhoto key={m.id} idea={{...idea,media:[m],details:index===0?idea.details:{...idea.details,photoCredit:'',_photoLicenseUrl:''}}} full/>):idea.category!=='flight'?<IdeaPhoto idea={idea} full/>:null}</div>
- <div className="detail-topline"><span className="credit">{idea.origin==='ai'?`Scout’s find · added by ${author}`:`${author}’s find`}{idea.enriched?' · With Scout’s help':''}</span><button ref={editButton} className="secondary" onClick={()=>{setSnapshot(idea);setEditing(true);}}>{flight?'Edit flight':bookedStay?'Edit booking':'Edit idea'}</button></div>
- {passed?<div className="passed-idea-notice" role="status"><div><strong>Passed by {passedBy}</strong><span>Saved here, out of the active trip.</span></div>{mine?.response==='pass'?<button className="secondary" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await act('reaction',{idea_id:idea.id,response:null,must_do:Boolean(mine.must_do)});}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>Undo my Pass</button>:null}</div>:booking?<div className="detail-plan-action"><button className="primary" onClick={onPlan}><CalendarDays size={20}/>View in Plan</button></div>:<div className="detail-plan-action"><button ref={scheduleButton} className="primary" onClick={()=>setScheduling(true)}><CalendarDays size={20}/>{scheduled?'Time or note':'Add to the plan'}</button>{scheduled?<button className="text-button" onClick={()=>onDay(scheduled.day_id)}>{state.days.find(d=>d.id===scheduled.day_id)?.title}{scheduled.timing?` · ${scheduled.timing}`:''}</button>:null}</div>}
- {idea.location?<p className="location"><MapPin size={15}/>{idea.location}</p>:null}{idea.note?<blockquote>{idea.note}</blockquote>:null}
- <div className="detail-actions">{!booking?<button className="secondary detail-must" disabled={passed} aria-pressed={Boolean(idea.reactions.find(r=>r.user_id===state.user.id)?.must_do)} onClick={()=>{const mine=idea.reactions.find(r=>r.user_id===state.user.id);void act("reaction",{idea_id:idea.id,response:mine?.response||null,must_do:!mine?.must_do}).then(()=>setStarHint(!mine?.must_do&&!state.companion.preferences.guide.starSeen)).catch(()=>{});}}><Star size={18} fill={idea.reactions.find(r=>r.user_id===state.user.id)?.must_do?"currentColor":"none"}/>Must-do</button>:null}{idea.url?<a className="secondary" href={idea.url} target="_blank" rel="noreferrer">Original source<ExternalLink size={15}/></a>:null}{isMapIdea(idea)&&idea.location?<a className="secondary" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(idea.title+' '+idea.location)}${savedPlaceId(idea.details)?'&query_place_id='+encodeURIComponent(savedPlaceId(idea.details)!):''}`} target="_blank" rel="noreferrer">Open in maps<MapPin size={15}/></a>:null}
- {!flight?<button className="secondary" aria-expanded={photosOpen} onClick={()=>setPhotosOpen(true)}><ImagePlus size={18}/>{idea.media.length?"Change photo":"Add a photo"}</button>:null}
- {!flight&&detailStatus!=='saved'?<button className="secondary scout-button" disabled={passed||busy||detailStatus==='finding'||(!state.aiReady&&detailStatus!=='review')} onClick={()=>detailStatus==='review'?reviewDetails():void fill()}><Sparkles size={18}/>{detailStatus==='finding'?'Finding details…':detailStatus==='review'?'Review details':'Fill in details'}</button>:null}{!flight&&idea.category!=='food'?<button className="secondary dining-button" disabled={passed} onClick={onDining}><Utensils size={18}/>Find food nearby</button>:null}</div>
- {photosOpen?<section className="idea-photo-picker"><div className="photo-picker-heading"><h3>Find the right photo</h3><button className="icon-button" aria-label="Close photo options" disabled={busy} onClick={()=>{setPhotosOpen(false);setPhoto(null);}}><X size={20}/></button></div><PhotoPicker context={{kind:"idea",tripId:idea.trip_id,ideaId:idea.id,title:idea.title}} value={photo} onChange={setPhoto} onBusy={setPhotoBusy} disabled={busy}/>{photo?<button className="primary" disabled={busy||photoBusy} onClick={async()=>{setBusy(true);setError('');try{await uploadPhoto(photo,idea.trip_id,idea.id);await refresh();setPhoto(null);setPhotosOpen(false);}catch(e){setError(e instanceof Error?e.message:'That photo didn’t save. Try again.');}finally{setBusy(false);}}}>{busy?'Saving photo…':'Use this photo'}</button>:null}</section>:null}
- {starHint?<div className="detail-star-help"><Star size={19}/><span>Your must-do. One you really want to fit in.</span><button className="text-button" onClick={()=>setStarHint(false)}>Got it</button></div>:null}
+ <section className="detail-overview" aria-label="About this idea">
+  <p className="detail-origin credit">{idea.origin==='ai'?`Scout’s find${author?` · added by ${author}`:''}`:`${author||'A trip member'}’s find`}</p>
+  {idea.note?<blockquote>{idea.note}</blockquote>:null}
+  <div className="detail-references">
+   {idea.location?<p className="location"><MapPin size={16}/>{idea.location}</p>:null}
+   {isMapIdea(idea)&&idea.location?<a className="detail-link" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(idea.title+' '+idea.location)}${savedPlaceId(idea.details)?'&query_place_id='+encodeURIComponent(savedPlaceId(idea.details)!):''}`} target="_blank" rel="noreferrer">Open in maps<ExternalLink size={15}/></a>:null}
+   {idea.url?<a className="detail-link" href={idea.url} target="_blank" rel="noreferrer">Original source<ExternalLink size={15}/></a>:null}
+  </div>
+ </section>
+ {passed?<div className="passed-idea-notice" role="status"><div><strong>Passed by {passedBy}</strong><span>Saved here, out of the active trip.</span></div>{mine?.response==='pass'?<button className="secondary" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await act('reaction',{idea_id:idea.id,response:null});}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>Undo my Pass</button>:null}</div>:booking?<div className="detail-plan-action"><button className="secondary" onClick={onPlan}><CalendarDays size={20}/>View in Plan</button></div>:scheduled?<section className="detail-scheduled" aria-label="In the plan">
+  <CalendarDays size={22}/><div className="detail-scheduled-copy"><button className="text-button" onClick={()=>onDay(scheduled.day_id)}>{scheduledDay?.date?<time dateTime={scheduledDay.date}>{formatPlanDate(scheduledDay.date)} · </time>:null}{scheduledDay?.title||'View in Plan'}</button>{scheduled.timing?<p>{scheduled.timing}</p>:null}</div>
+  <button ref={scheduleButton} className="text-button detail-schedule-edit" onClick={()=>setScheduling(true)}><Pencil size={17}/>Change day or time</button>
+ </section>:<div className="detail-plan-action"><button ref={scheduleButton} className="primary" onClick={()=>setScheduling(true)}><CalendarDays size={20}/>Add to the plan</button></div>}
+ {starHint?<div className="detail-star-help"><Star size={19}/><span>A trip priority. One to make room for.</span><button className="text-button" onClick={()=>setStarHint(false)}>Got it</button></div>:null}
  {error?<p className="form-error" role="alert">{error}</p>:null}
- <details className="detail-extra"><summary>Practical details</summary><div className="idea-practical">
- {hasFacts?<section className="idea-facts"><dl>{facts.map(([k,v])=><div key={k}><dt>{k.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase())}</dt><dd>{String(v)}</dd></div>)}{typeof idea.details.amount_minor==='number'?<div><dt>Price</dt><dd>{new Intl.NumberFormat('en-CA',{style:'currency',currency:String(idea.details.currency||'CAD')}).format(idea.details.amount_minor/10**Number(idea.details.currency_digits??2))}</dd></div>:null}{idea.booked||['stay','flight','tour'].includes(idea.category)?<div><dt>Booking</dt><dd>{idea.booked?'Booked by you':'Not booked'}</dd></div>:null}</dl></section>:<p className="muted">{detailStatus==='finding'?'Scout is looking into it.':detailStatus==='review'?'Scout’s details are ready to review.':'No practical details confirmed yet. Use Fill in details to ask Scout.'}</p>}
-
- {isMapIdea(idea)&&savedPlaceId(idea.details)&&state.placesReady?<SavedRestaurant key={`${idea.id}:${savedPlaceId(idea.details)}`} idea={idea}/>:null}
- {!flight&&research.saved?<div className="idea-detail-refresh">{research.checkedAt?<span>Last checked {formatEvidenceDate(research.checkedAt)}</span>:null}{detailStatus==='saved'?<button className="text-button" disabled={passed||!state.aiReady||busy} onClick={()=>void fill()}><Sparkles size={18}/>Refresh with Scout</button>:null}</div>:null}
- </div></details>
- {showJob&&!passed?<section className="idea-scout" id="idea-scout" tabIndex={-1}><JobResults key={job.id} job={job} state={state} act={act} onOpen={onOpen} onDay={onDay} onInspect={()=>{}} onRefine={()=>void fill()} showRefine={false}/></section>:null}
+ <section ref={practical} className={`practical-section${reviewCandidate?' is-reviewing':''}`} id="idea-scout" aria-labelledby="practical-title" tabIndex={-1}>
+ <div className="practical-heading"><h2 id="practical-title" tabIndex={-1}>Practical details</h2>
+ {!flight&&!reviewCandidate?<button className="secondary scout-button" disabled={passed||busy||detailStatus==='finding'||(!state.aiReady&&detailStatus!=='review')} onClick={()=>detailStatus==='review'?reviewDetails():void fill()}><Sparkles size={18}/>{detailStatus==='finding'?(restaurant?'Finding useful tips…':'Finding details…'):detailStatus==='review'?(reviewingTips?'Review tips':'Review details'):detailStatus==='saved'?(restaurant?'Refresh tips':'Refresh with Scout'):restaurant?'Ask Scout for tips':'Fill in details'}</button>:null}</div>
+ <div className="idea-practical">
+ {reviewCandidate?<DetailUpdate key={reviewCandidate.id} candidate={reviewCandidate} target={idea} act={saveDetails} embedded googleRestaurant={googleRestaurant}/>:<>
+  <PracticalFacts idea={idea} googleRestaurant={googleRestaurant} emptyMessage={detailStatus==='finding'?'Scout is looking into it.':restaurant?'Ask Scout for tips before you go.':'No practical details yet.'}/>
+  {showJob&&!passed?<JobResults key={job.id} job={job} state={state} act={saveDetails} onOpen={onOpen} onDay={onDay} onInspect={()=>{}} onRefine={()=>void fill()} showRefine={false}/>:null}
+ </>}
+ {isMapIdea(idea)&&savedPlaceId(idea.details)&&(restaurant?state.mapsReady:state.placesReady)?<SavedRestaurant key={`${idea.id}:${savedPlaceId(idea.details)}`} idea={idea}/>:null}
+ {!flight&&research.saved&&!reviewCandidate&&research.checkedAt?<p className="idea-detail-refresh">{restaurant?'Tips checked':'Last checked'} {formatEvidenceDate(research.checkedAt)}</p>:null}
+ </div></section>
+ {!flight&&!restaurant?<button className="text-button detail-nearby" disabled={passed} onClick={onDining}><Utensils size={18}/>Find food nearby</button>:null}
  {state.jobs.some(j=>j.dining?.idea_id===idea.id)?<section className="context-history"><h3>Places to eat nearby</h3>{state.jobs.filter(j=>j.dining?.idea_id===idea.id).map(j=><button className="text-button" key={j.id} onClick={()=>onJob(j.id)}>{j.dining!.area} · {j.status}</button>)}</section>:null}
  <section className="comments"><h3>Anything to add?</h3><MotionList className="comment-list">{state.comments.filter(c=>c.idea_id===idea.id).map(c=><div className="comment" data-motion-key={c.id} key={c.id}><strong>{state.people.find(p=>p.id===c.user_id)?.name}</strong><p>{c.body}</p><time>{new Date(c.created_at).toLocaleDateString()}</time></div>)}</MotionList><ActionForm draftKey={`${state.user.id}:comment:${idea.id}`} resetOnSuccess label="Add comment" onSubmit={async f=>{await act('comment',{idea_id:idea.id,body:field(f,'body')});}}><label className="sr-only" htmlFor="comment-body">Your comment</label><textarea id="comment-body" name="body" placeholder="What do you think?" rows={2} required maxLength={4000}/></ActionForm></section>
  </>}</div>{scheduling&&!passed?<ScheduleIdea state={state} act={act} ideas={[idea]} ideaId={idea.id} onClose={backToIdea} onSaved={backToIdea}/>:null}</Workspace>;
 }
 
 function formatEvidenceDate(value:unknown){const d=new Date(String(value));return Number.isNaN(d.getTime())?String(value):d.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});}
+
+function formatPlanDate(value:string){return new Date(value+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});}

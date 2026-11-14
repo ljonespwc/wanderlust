@@ -1,12 +1,11 @@
-import { checkOrigin, userFrom, HttpError } from '@/lib/auth';
+import { checkOrigin, withUser, HttpError } from '@/lib/auth';
 import { limitedBody, failure } from '@/lib/http';
 import { saveImage } from '@/lib/media';
 import {getTrip,getIdea} from '@/lib/store';
 import {publicGet} from '@/lib/public-fetch';
 import {readPhotoToken,imageDigest} from '@/lib/photo-tokens';
 export const runtime='nodejs';
-export async function POST(request:Request){try{
-  checkOrigin(request);const user=await userFrom(request.headers);
+export async function POST(request:Request){try{checkOrigin(request);return await withUser(request.headers,async user=>{
   const bytes=await limitedBody(request,12_100_000);
   const form=await new Response(bytes,{headers:{'Content-Type':request.headers.get('content-type')||''}}).formData();
   const tripId=String(form.get('trip_id')||''),ideaId=form.get('idea_id')?String(form.get('idea_id')):undefined;
@@ -20,4 +19,4 @@ export async function POST(request:Request){try{
   }else{if(!(file instanceof File))throw new HttpError('Choose a photo.');photo=Buffer.from(await file.arrayBuffer());alt=String(form.get('alt')||file.name);}
   const mediaId=await saveImage(photo,tripId,ideaId||null,alt,source,user.id,form.get('make_cover')==='1');
   return Response.json({mediaId});
-}catch(e){return failure(e);}}
+});}catch(e){return failure(e);}}

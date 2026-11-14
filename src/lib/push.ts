@@ -1,3 +1,4 @@
+import {isMember} from './access';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -47,7 +48,8 @@ function activeSubscriptions(userId?:string){
 }
 function eligible(a:StoredActivity,p:Preferences){
  if(a.read_at||p.mutedTrips.includes(a.trip_id)||!p.categories.includes(activityCategory(a.kind)))return false;
- if(a.kind==='must'&&!(db().prepare('SELECT must_do FROM reactions WHERE idea_id=? AND user_id=?').get(a.entity_id,a.actor_id) as {must_do:number}|undefined)?.must_do)return false;
+ if(!isMember(a.recipient_id,a.trip_id))return false;
+ if(a.kind==='must'){const priority=Boolean(db().prepare('SELECT 1 FROM reactions WHERE idea_id=? AND must_do=1 LIMIT 1').get(a.entity_id));if(priority===(a.detail==='removed priority from'))return false;}
  if(a.kind==='both'){const loved=(db().prepare("SELECT count(*) n FROM reactions WHERE idea_id=? AND response='love'").get(a.entity_id) as {n:number}).n;if(loved!==2)return false;}
  return true;
 }
@@ -92,7 +94,7 @@ export async function deliverPush(send:typeof webpush.sendNotification=webpush.s
   const messages:Record<string,string>={
    idea:'A new idea for the trip. See what you think.',
    comment:'There’s a new comment on an idea.',
-   must:'An idea just became a must-do. Come see.',
+   must:'The trip’s priorities changed. Come see.',
    both:'It’s a match! You both love an idea.',
    reaction:'Someone’s weighed in. See what they think.',
    edit:'An idea has a fresh update. Take another look.',

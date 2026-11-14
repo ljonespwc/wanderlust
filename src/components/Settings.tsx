@@ -4,7 +4,7 @@ import { Bell,Compass,Camera,ChevronRight,CircleHelp,LoaderCircle,LogOut } from 
 import { Avatar } from './shared';
 import type { Person } from '@/lib/types';
 
-export function Settings({person,onSaved,onOpen,onSignOut}:{person:Person;onSaved:()=>Promise<void>;onOpen:(panel:'notifications'|'help'|'travel')=>void;onSignOut:()=>Promise<void>}){
+export function Settings({person,onSaved,onOpen,onGuide,onSignOut}:{person:Person;onSaved:()=>Promise<void>;onOpen:(panel:'notifications'|'travel')=>void;onGuide:()=>void;onSignOut:()=>Promise<void>}){
   const input=useRef<HTMLInputElement>(null),dragDepth=useRef(0);
   const [dragging,setDragging]=useState(false),[busy,setBusy]=useState(false),[leaving,setLeaving]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
   const disabled=busy||leaving;
@@ -39,9 +39,9 @@ export function Settings({person,onSaved,onOpen,onSignOut}:{person:Person;onSave
     </div>
     {person.image?<button className="text-button remove-avatar" disabled={disabled} onClick={()=>void changePhoto()}>Use my initial instead</button>:null}
     {error?<p className="form-error" role="alert">{error}</p>:null}<span className="sr-only" role="status">{status}</span>
-    <div className="settings-links"><button onClick={()=>onOpen('travel')}><span className="settings-link-art travel"><Compass size={24}/></span><span>Our travel style</span><ChevronRight size={20}/></button>
+    <div className="settings-links"><button onClick={()=>onOpen('travel')}><span className="settings-link-art travel"><Compass size={24}/></span><span>Travel style</span><ChevronRight size={20}/></button>
       <button onClick={()=>onOpen('notifications')}><span className="settings-link-art"><Bell size={24}/></span><span>Notifications</span><ChevronRight size={20}/></button>
-      <button onClick={()=>onOpen('help')}><span className="settings-link-art help"><CircleHelp size={24}/></span><span>A little help</span><ChevronRight size={20}/></button>
+      <button onClick={onGuide}><span className="settings-link-art guide"><CircleHelp size={24}/></span><span>Show me around</span><ChevronRight size={20}/></button>
     </div>
     <button className="text-button settings-signout" disabled={disabled} onClick={()=>void leave()}><LogOut size={19}/>{leaving?'Signing out…':'Sign out'}</button>
   </div>;

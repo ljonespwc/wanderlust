@@ -1,0 +1,1 @@
+export default function Unavailable(){return <main className="setup-shell"><img src="/brand/ribbon-w-logo.webp" width="230" alt="Wanderlust"/><div className="setup-panel"><h1>This trip page isn’t available.</h1><p>The link may have changed, or sharing may have stopped. Ask the person who sent it for a current link.</p></div></main>;}

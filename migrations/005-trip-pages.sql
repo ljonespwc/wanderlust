@@ -1,0 +1,8 @@
+CREATE TABLE trip_pages (
+ trip_id TEXT PRIMARY KEY REFERENCES trips(id) ON DELETE CASCADE,
+ token TEXT NOT NULL UNIQUE,
+ enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+ options TEXT NOT NULL,
+ version INTEGER NOT NULL DEFAULT 1,
+ updated_at TEXT NOT NULL
+);

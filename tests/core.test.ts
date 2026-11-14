@@ -20,6 +20,7 @@ process.env.GEMINI_API_KEY='test-only-never-sent';
 await import('../scripts/migrate');
 const lance={id:'test-lance',name:'Lance'},tina={id:'test-tina',name:'Tina'};
 for(const user of [lance,tina])db().prepare('INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?,?,?,0,?,?)').run(user.id,user.name,`${user.id}@test.invalid`,Date.now(),Date.now());
+db().prepare("UPDATE user SET profile_group='original-household'").run();
 function trip(){return String(mutate(lance,{action:'createTrip',data:{title:'Temporary trip'}}).tripId);}
 function idea(tripId:string,title='Temporary idea'){return String(mutate(lance,{action:'createIdea',data:{trip_id:tripId,title,category:'stay'}}).ideaId);}
 function candidate(tripId:string,kind='research',target:string|null=null,existing:string|null=null){
@@ -31,6 +32,7 @@ function candidate(tripId:string,kind='research',target:string|null=null,existin
 test('two people keep independent reactions and Pass never deletes the idea',()=>{
  const t=trip(),i=idea(t);
  for(const person of [lance,tina])mutate(person,{action:'reaction',data:{idea_id:i,response:'love',must_do:person===lance}});
+ mutate(lance,{action:'priority',data:{idea_id:i,enabled:true}});
  let state=appState(lance,t);assert.equal(state.ideas[0].reactions.filter(r=>r.response==='love').length,2);
  mutate(tina,{action:'reaction',data:{idea_id:i,response:'pass',must_do:false}});
  state=appState(lance,t);assert.equal(state.ideas.length,1);assert.equal(state.ideas[0].reactions.find(r=>r.user_id===lance.id)?.response,'love');assert.equal(state.ideas[0].reactions.find(r=>r.user_id===lance.id)?.must_do,1);
@@ -77,18 +79,18 @@ test('loving a Scout shop preserves its practical facts and supporting sources',
  assert.equal(idea.details.address,details.address);assert.equal(idea.details.openingHours,details.openingHours);assert.deepEqual(idea.sources,sources);
  assert.equal(idea.reactions.find(r=>r.user_id===lance.id)?.response,'love');
 });
-test('favouriting a suggestion saves one idea and only the signed-in person’s reaction',()=>{
+test('loving and prioritizing a suggestion saves one idea with independent personal responses',()=>{
  const t=trip(),c=candidate(t),other=candidate(t);
  const saved=mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{response:'love'}}});
- mutate(tina,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{must_do:true}}});
- mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{must_do:true}}});
+ mutate(tina,{action:'acceptCandidate',data:{id:c.candidateId,priority:true}});
+ mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,priority:true}});
  mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{response:null}}});
  const state=appState(lance,t);assert.equal(state.ideas.length,1);assert.equal(state.dayItems.length,0);
  assert.equal(state.ideas[0].id,saved.ideaId);assert.equal(state.ideas[0].reactions.length,2);
- const mine=state.ideas[0].reactions.find(r=>r.user_id===lance.id)!;assert.equal(mine.response,null);assert.equal(mine.must_do,1);
+ const mine=state.ideas[0].reactions.find(r=>r.user_id===lance.id)!;assert.equal(mine.response,null);assert.equal(mine.must_do,0);
  const theirs=state.ideas[0].reactions.find(r=>r.user_id===tina.id)!;assert.equal(theirs.response,null);assert.equal(theirs.must_do,1);
  assert.equal(state.candidates.find(v=>v.id===other.candidateId)?.status,'pending');
- mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,reaction:{must_do:false}}});
+ mutate(lance,{action:'acceptCandidate',data:{id:c.candidateId,priority:false}});
  assert.equal(appState(lance,t).ideas.length,1);
 });
 test('adding one Scout suggestion to an existing day saves its time without inventing favourites',()=>{

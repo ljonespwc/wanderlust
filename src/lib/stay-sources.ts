@@ -82,7 +82,7 @@ export function verifiedStays<T extends StayCandidate>(candidates:T[],checks:Awa
   const details:Details={};
   for(const key of ['planTime','beforeBookedIdeaId'])if(c.details[key]!==undefined)details[key]=c.details[key];
   kept.push({...c,url:page.source.url,sources:[{...page.source,title:c.title}],reason,details,
-   gaps:[stayDiscoveryCopy(c.gaps),'Price and availability for our dates still need checking.'].filter(Boolean).join(' ')});
+   gaps:[stayDiscoveryCopy(c.gaps),'Price and availability for your dates still need checking.'].filter(Boolean).join(' ')});
  }
  return kept;
 }

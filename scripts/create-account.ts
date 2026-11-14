@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {createAccount} from '../src/lib/accounts';
+const [email,name]=process.argv.slice(2);
+if(!email||!name)throw new Error('Usage: npm run account:create -- email "First name"');
+const result=await createAccount(name,email);
+fs.mkdirSync('access',{recursive:true,mode:0o700});
+const file=path.resolve('access',`account-${result.user.id}.md`);
+fs.writeFileSync(file,`# Private account setup\n\n${result.email}\n\n[Choose your password](${result.url})\n\nThis one-use link expires in seven days.\n`,{mode:0o600,flag:'wx'});
+console.log(`Account created with no trips or preferences. Private setup link saved to ${file}`);

@@ -1,0 +1,62 @@
+import {BedDouble,Plane,Compass,Footprints,Mountain,Utensils,Sun,MapPin,ArrowRight,ChevronDown} from 'lucide-react';
+import {pagePhotos,type PublicTripPage as Page,type PageIdea} from '@/lib/trip-page-view';
+import {TripPagePhoto} from './TripPagePhoto';
+import styles from './TripPage.module.css';
+
+const categories={stay:{label:'Stay',Icon:BedDouble},flight:{label:'Flight',Icon:Plane},activity:{label:'Activity',Icon:Compass},tour:{label:'Tour',Icon:Footprints},hike:{label:'Hike',Icon:Mountain},food:{label:'Food',Icon:Utensils},other:{label:'Explore',Icon:Sun}};
+function date(value:string,part:'month'|'day'|'full'='full'){
+ return new Intl.DateTimeFormat('en-CA',{...(part==='month'?{month:'short' as const}:part==='day'?{day:'numeric' as const}:{month:'short' as const,day:'numeric' as const}),timeZone:'UTC'}).format(new Date(value+'T12:00:00Z'));
+}
+function flightTime(value:string){return value?`${date(value.slice(0,10))} · ${value.slice(11,16)}`:'';}
+
+export function PublicTripPage({page,mediaBase='/api/media',preview=false}:{page:Page;mediaBase?:string;preview?:boolean}){
+ const Root=preview?'div':'main';
+ const image=(id:string,full=false)=>`${mediaBase}/${id}${full?'?full=1':''}`;
+ const credits=[...new Map(pagePhotos(page).filter(p=>p.credit||p.source||p.license).map(p=>[p.id,p])).values()];
+ const flights=page.days.flatMap(d=>d.ideas.filter(i=>i.flight));
+ const days=page.days.map(d=>({...d,ideas:d.ideas.filter(i=>!i.flight)}));
+ function stop(idea:PageIdea){
+  const {label,Icon}=categories[idea.category];
+  return <article key={idea.id} className={styles.stop} data-category={idea.category}>
+   {idea.photo?<div className={styles.photo}><TripPagePhoto src={image(idea.photo.id)} fallback={`/art/categories/${idea.category}.webp`} alt={idea.title}/></div>:null}
+   <div className={styles.stopCopy}>
+    <span className={styles.category}><Icon size={16}/>{label}</span>
+    <h3>{idea.title}</h3>
+    {idea.caption?<p className={styles.caption}>{idea.caption}</p>:null}
+    {idea.location?<p className={styles.location}><MapPin size={15}/>{idea.location}</p>:null}
+    {idea.dates?<p className={styles.location}>{idea.dates}</p>:null}
+    {idea.facts.length?<p className={styles.location}>{idea.facts.join(' · ')}</p>:null}
+   </div>
+  </article>;
+ }
+ return <Root className={`${styles.page}${preview?' '+styles.preview:''}`}>
+  <header className={styles.brand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></header>
+  <section className={styles.hero}>
+   <h1>{page.title}</h1>
+   {page.sharedBy?<p className={styles.sharedBy}>Shared by <span>{page.sharedBy}</span></p>:null}
+   <div className={styles.tripFacts}>{page.dates?<p className={styles.dates}>{page.dates}</p>:null}{page.destination?<p>{page.destination}</p>:null}</div>
+   {page.intro?<p className={styles.intro}>{page.intro}</p>:null}
+   {page.cover?<div className={styles.heroPhoto}><TripPagePhoto src={image(page.cover.id,true)} fallback="/art/travel-cluster.png" alt={page.destination||page.title} eager/></div>:null}
+  </section>
+  {flights.length?<section className={styles.logistics} aria-label="Flights"><h2><Plane size={20}/>Getting there & back</h2>{flights.map(idea=><article className={styles.flight} key={idea.id}>
+   <div><span className={styles.route}>{idea.flight!.origin||'Departure'}<ArrowRight size={19}/>{idea.flight!.destination||'Arrival'}</span><span className={styles.flightNumber}>{idea.flight!.number||idea.title}</span></div>
+   {idea.flight!.departure||idea.flight!.arrival?<dl className={styles.flightTimes}><div><dt>Departs</dt><dd>{flightTime(idea.flight!.departure)||'Time to come'}</dd></div><div><dt>Arrives</dt><dd>{flightTime(idea.flight!.arrival)||'Time to come'}</dd></div></dl>:null}
+   {idea.caption?<p className={styles.caption}>{idea.caption}</p>:null}
+  </article>)}</section>:null}
+  {page.stays.length?<details className={styles.stays}><summary><BedDouble size={20}/><span>Places to stay</span><ChevronDown size={18}/></summary><div>{page.stays.map(stop)}</div></details>:null}
+  <div className={styles.days}>{days.map(day=>{const Container=day.ideas.length?'details':'section',Heading=day.ideas.length?'summary':'header';return <Container key={day.number} className={styles.day}>
+   <Heading className={styles.dayHeading}>
+    {day.date?<time className={styles.calendar} dateTime={day.date}><span>{date(day.date,'month')}</span><strong>{date(day.date,'day')}</strong></time>:null}
+    <div className={styles.dayTitle}><h2>{day.title}</h2>{day.ideas.length?<span>{day.ideas.length} {day.ideas.length===1?'stop':'stops'}</span>:null}</div>
+    {day.ideas.length?<ChevronDown size={19} className={styles.chevron}/>:null}
+   </Heading>
+   {day.ideas.length?<div className={styles.stops}>{day.ideas.map(stop)}</div>:null}
+  </Container>;})}</div>
+  {!days.length&&!page.stays.length&&!flights.length?<p className={styles.empty}>A little room for plans.</p>:null}
+  <footer className={styles.footer}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/><div><h2>Something to look forward to!</h2><p>Tell Scout what you like. Find your kind of places. Turn them into a trip.</p>
+   {/* TODO: Replace this disabled button with a link to public signup once Lance chooses the Wanderlust domain. */}
+   <button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Plan your own trip<ArrowRight size={18} aria-hidden="true"/></button>
+  </div></footer>
+  {credits.length?<details className={styles.credits}><summary>Photo credits</summary><ul>{credits.map(p=><li key={p.id}>{p.credit||'Photo'}{p.source?<a href={p.source} target="_blank" rel="noreferrer noopener">{new URL(p.source).hostname.replace(/^www\./,'')}</a>:null}{p.license?<a href={p.license} target="_blank" rel="noreferrer noopener">License</a>:null}</li>)}</ul></details>:null}
+ </Root>;
+}

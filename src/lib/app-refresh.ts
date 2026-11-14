@@ -4,6 +4,7 @@ type Updates = {
   state: (state: AppState) => void;
   signedIn: (value: boolean) => void;
   connectionLost: (value: boolean) => void;
+  unavailable?:()=>void;
 };
 
 // One active snapshot request. Explicit refreshes supersede polls, and only the
@@ -35,6 +36,7 @@ export function createAppRefresh(updates: Updates, fetcher: typeof fetch = fetch
           updates.signedIn(false);
           return;
         }
+        if(response.status===404&&updates.unavailable){payload=null;updates.unavailable();return;}
         if (!response.ok) throw new Error('Could not refresh trips.');
         const next = await response.text();
         if (pending !== flight || flight.controller.signal.aborted) return;

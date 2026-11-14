@@ -1,0 +1,4 @@
+.responses{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px;padding:2px 0 4px}
+.person{position:relative;display:inline-flex}.person :global(.avatar){width:28px;height:28px;font-size:13px;border-radius:9px}
+.badge{display:grid;place-items:center;position:absolute;bottom:-3px;right:-5px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #fff}
+.love{color:#d52d78}.interested{color:#0b8276}.pass{color:#6c7185}

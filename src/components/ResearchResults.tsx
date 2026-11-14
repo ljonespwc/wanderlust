@@ -6,21 +6,26 @@ import {ScoutWait} from './Delight';
 import {RestaurantCard} from './Dining';
 import {passedCandidateIdea} from '@/lib/journeys';
 import {SuggestionActions} from './SuggestionActions';
+import {hasRestaurantTips,restaurantTipsBrief} from '@/lib/restaurant-tips';
+import {detailUpdateFields,detailUpdatePreview} from '@/lib/detail-review';
+import {PracticalFacts,practicalLabel} from './PracticalFacts';
+import {savedPlaceId} from '@/lib/place-types';
 import type {AppState,Candidate,Job,Idea} from '@/lib/types';
 export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine,showRefine=true}:{job:Job;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onInspect:(id:string)=>void;onRefine:(brief?:string,kind?:string)=>void;showRefine?:boolean}){
  const candidates=state.candidates.filter(c=>c.job_id===job.id),pending=['queued','researching'].includes(job.status);
  const passed=candidates.filter(c=>c.status==='dismissed'||passedCandidateIdea(c,state.ideas));
  const active=candidates.filter(c=>!passed.includes(c));
+ const tipsJob=job.kind==='extract'&&(candidates.some(c=>hasRestaurantTips(c.details))||job.brief===restaurantTipsBrief);
  const detailsSaved=job.kind==='extract'&&candidates.length>0&&candidates.every(c=>c.target_idea_id&&c.status==='accepted');
  if(detailsSaved)return null;
- return <section className="job-results" aria-label={job.kind==='extract'?'Scout’s details':'Scout’s results'}>
-  {pending?<div className="job-progress" role="status"><ScoutWait kind={job.planning?'day':'research'}/><div><h3>{job.status==='queued'?'Scout is up next…':job.kind==='extract'?'Looking up the practical details…':job.planning?'Putting a day together…':job.kind==='compare'?'Comparing your ideas…':'Finding a few possibilities…'}</h3><p>You can carry on. We’ll keep this here.</p></div><button className="text-button" onClick={()=>void act('cancelJob',{id:job.id}).catch(()=>{})}>Stop search<X size={17}/></button></div>:null}
+ return <section className="job-results" aria-label={tipsJob?'Scout’s tips':job.kind==='extract'?'Scout’s details':'Scout’s results'}>
+  {pending?<div className="job-progress" role="status"><ScoutWait kind={job.planning?'day':'research'}/><div><h3>{job.status==='queued'?'Scout is up next…':tipsJob?'Finding a few useful tips…':job.kind==='extract'?'Looking up the practical details…':job.planning?'Putting a day together…':job.kind==='compare'?'Comparing your ideas…':'Finding a few possibilities…'}</h3><p>You can carry on. Scout’s results will be here.</p></div><button className="text-button" onClick={()=>void act('cancelJob',{id:job.id}).catch(()=>{})}>Stop search<X size={17}/></button></div>:null}
   {job.error?<p className="form-error" role="alert">{job.error}</p>:null}
   {['failed','cancelled'].includes(job.status)?<div className="job-retry"><p>{job.status==='cancelled'?'This search was stopped.':'Scout needs another try.'}</p><button className="secondary" onClick={()=>void act('retryJob',{id:job.id}).catch(()=>{})}><RotateCcw size={18}/>Try again</button></div>:null}
   {job.status==='ready'?<>
-   {job.kind==='extract'?<h3 className="inline-scout-title"><Sparkles size={22}/>Here’s what Scout found</h3>:null}
+   {job.kind==='extract'?<h3 className="inline-scout-title"><Sparkles size={22}/>{tipsJob?'A few things worth knowing':'Here’s what Scout found'}</h3>:null}
    {job.summary&&job.kind!=='extract'?<p className="job-summary">{job.summary}</p>:null}
-   {!candidates.length&&job.kind!=='compare'?<p>Scout didn’t find enough to suggest. Your saved ideas haven’t changed.</p>:null}
+   {!candidates.length&&job.kind!=='compare'?<p>{tipsJob?'Scout couldn’t confirm any extra tips. Your saved details haven’t changed.':'Scout didn’t find enough to suggest. Your saved ideas haven’t changed.'}</p>:null}
    <div className={job.dining?'restaurant-results':'suggestions'}>{active.map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
    {job.kind==='day'&&!job.planning?<ApplyDay job={job} state={state} act={act}/>:null}
    {passed.length?<details className="dismissed"><summary>Passed · {passed.length}</summary>{passed.map(c=>{const idea=passedCandidateIdea(c,state.ideas);return <div key={c.id}><span>{c.title}</span>{idea?<button className="text-button" onClick={()=>onOpen(idea.id)}>View passed idea</button>:<button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'pending'}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button>}</div>;})}</details>:null}
@@ -29,24 +34,20 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine,showRe
  </section>;
 }
 function label(key:string){return key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());}
-function DetailUpdate({candidate:c,target,act}:{candidate:Candidate;target:Idea;act:Act}){
- const fields=Object.entries(c.details).filter(([key,value])=>!key.startsWith('_')&&value!==''&&value!==null);
+export function DetailUpdate({candidate:c,target,act,embedded=false,googleRestaurant=false}:{candidate:Candidate;target:Idea;act:Act;embedded?:boolean;googleRestaurant?:boolean}){
+ const tips=hasRestaurantTips(c.details),fields=detailUpdateFields(c),preview=detailUpdatePreview(target.details,c);
+ const changes=[...new Set([...Object.keys(target.details),...Object.keys(preview)])].filter(key=>!key.startsWith('_')&&!['evidenceDate','evidenceNotes','checkedAt','photoCredit'].includes(key)&&String(target.details[key]??'')!==String(preview[key]??''));
  if(c.status==='accepted')return null;
- return <article className="suggestion scout-detail-update">
-  <p>{c.reason}</p>
-  <details><summary>Practical details</summary>
-   {fields.length?<dl className="scout-detail-facts">{fields.map(([key,value])=><div key={key}><dt>{label(key)}</dt><dd>{String(value)}{target.details[key]!==undefined&&target.details[key]!==null&&target.details[key]!==''&&String(target.details[key])!==String(value)?<span className="scout-previous-detail">Currently: {String(target.details[key])}</span>:null}</dd></div>)}</dl>:null}
-   {c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}
-
-  </details>
-  <ActionForm label="Save details" onSubmit={async()=>{await act('acceptCandidate',{id:c.id,target_revision:target.revision,title:target.title,details:Object.fromEntries(fields)});}}>
-   <p className="scout-detail-hint">Save these to your idea. You can edit them anytime.</p>
-  </ActionForm>
+ return <article className={embedded?'scout-detail-update':'suggestion scout-detail-update'}>
+  <div className="detail-review-heading"><h3><Sparkles size={20}/>Scout’s suggested updates</h3><span>Not saved yet</span></div>
+  <PracticalFacts idea={target} details={preview} googleRestaurant={googleRestaurant}/>
+  {changes.length?<details className="detail-changes"><summary>See changes</summary><dl className="scout-detail-facts">{changes.map(key=><div key={key}><dt>{practicalLabel(key)}</dt><dd><span className="scout-previous-detail">Currently: {String(target.details[key]??'')||'Not added'}</span><span>Suggested: {String(preview[key]??'')||'Removed'}</span></dd></div>)}</dl></details>:null}
+  <ActionForm label={tips?'Save tips':'Save details'} onSubmit={async()=>{await act('acceptCandidate',{id:c.id,target_revision:target.revision,title:target.title,details:fields});}}>{null}</ActionForm>
  </article>;
 }
 function Suggestion({candidate:c,state,act,onOpen,onDay,onRefine,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onRefine:()=>void;onMore:()=>void}){
  const target=state.ideas.find(i=>i.id===c.target_idea_id);
- return target?<DetailUpdate candidate={c} target={target} act={act}/>:<NewSuggestion candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={onRefine} onMore={onMore}/>;
+ return target?<DetailUpdate candidate={c} target={target} act={act} googleRestaurant={target.category==='food'&&Boolean(savedPlaceId(target.details))&&state.mapsReady}/>:<NewSuggestion candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={onRefine} onMore={onMore}/>;
 }
 function NewSuggestion({candidate:c,state,act,onOpen,onDay,onRefine,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onRefine:()=>void;onMore:()=>void}){
  const [review,setReview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');

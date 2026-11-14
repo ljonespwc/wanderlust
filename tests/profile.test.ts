@@ -30,6 +30,7 @@ for(const u of [lance,tina]){
   db().prepare('INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,0,?,?)').run(u.id,u.name,`${u.name.toLowerCase()}@wanderlust.local`,Date.now(),Date.now());
   db().prepare('INSERT INTO account(id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES(?,?,?, ?,?,?,?)').run(randomUUID(),u.id,'credential',u.id,hash,Date.now(),Date.now());
 }
+db().prepare("UPDATE user SET profile_group='original-household'").run();
 async function login(name='lance',value=password){
   const response=await auth().handler(new Request('http://localhost:3426/api/auth/sign-in/email',{method:'POST',headers:{Origin:'http://localhost:3426','Content-Type':'application/json'},body:JSON.stringify({email:`${name}@wanderlust.local`,password:value})}));
   assert.equal(response.status,200);

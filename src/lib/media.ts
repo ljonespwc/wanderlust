@@ -22,6 +22,7 @@ export async function saveImage(bytes:Buffer,tripId:string,ideaId:string|null,al
   ]);
   await Promise.all([fs.writeFile(path.join(dir,filename),image,{mode:0o600}),fs.writeFile(path.join(dir,thumbnail),thumb,{mode:0o600})]);
   if(maintenance()){await Promise.all([fs.unlink(path.join(dir,filename)),fs.unlink(path.join(dir,thumbnail))]);throw new HttpError('A backup started. Please upload the photo again shortly.',503);}
+  try{getTrip(tripId);}catch(error){await Promise.all([fs.unlink(path.join(dir,filename)),fs.unlink(path.join(dir,thumbnail))]);throw error;}
   db().transaction(()=>{
     db().prepare('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)').run(mediaId,tripId,ideaId,filename,thumbnail,'image/webp',alt.slice(0,300),source,now());
     if(!ideaId)db().prepare('UPDATE trips SET cover_id=?,revision=revision+1,updated_at=? WHERE id=?').run(mediaId,now(),tripId);

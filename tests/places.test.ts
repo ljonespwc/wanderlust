@@ -6,7 +6,7 @@ import path from 'node:path';
 import {db,closeDb} from '../src/lib/db';
 import {restaurantName,mapSearchQuery} from '../src/lib/place-types';
 import {appState,mutate} from '../src/lib/store';
-import {decodePolyline,normalizePlace,searchPlaces,dayRoute,placeLocation,linkedPlace} from '../src/lib/places';
+import {decodePolyline,normalizePlace,searchPlaces,placeDetails,dayRoute,placeLocation,linkedPlace} from '../src/lib/places';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-places-'));
 process.env.WANDERLUST_DATA_DIR=directory;
 process.env.BETTER_AUTH_SECRET='isolated-place-tests-not-live';
@@ -47,6 +47,64 @@ test('place requests keep the credential in a header and sanitize upstream error
  try{
   global.fetch=async(input,init)=>{assert.equal(String(input).includes('test-only'),false);assert.equal((init?.headers as Record<string,string>)['X-Goog-Api-Key'],'test-only-never-sent');return Response.json({error:{message:'secret upstream error'}},{status:403});};
   await assert.rejects(()=>searchPlaces('Porto'),e=>e instanceof Error&&!e.message.includes('secret')&&e.message.includes('Google Maps'));
+ }finally{global.fetch=original;}
+});
+test('map and restaurant matching request only identity fields and preserve matching context',async()=>{
+ const original=global.fetch,requests:{fields:string[];body:Record<string,any>}[]=[];
+ try{
+  global.fetch=async(_,init)=>{
+   requests.push({fields:(init?.headers as Record<string,string>)['X-Goog-FieldMask'].split(','),body:JSON.parse(String(init?.body))});
+   return Response.json({places:[{id:placeId,displayName:{text:'Abadia do Porto'},formattedAddress:'Porto, Portugal',location:{latitude:41.1,longitude:-8.6},types:['restaurant'],googleMapsUri:'https://maps.google.com/example'}]});
+  };
+  const found=await searchPlaces(' Abadia do Porto ',{lat:41.1,lng:-8.6},true);
+  await searchPlaces('Aveiro');
+  for(const request of requests){
+   assert.ok(request.fields.includes('places.displayName'));assert.ok(request.fields.includes('places.location'));assert.ok(request.fields.includes('places.types'));
+   assert.equal(request.fields.some(f=>/rating|userRatingCount|priceLevel|OpeningHours|websiteUri|photos|reviews/.test(f)),false);
+  }
+  assert.equal(requests[0].body.textQuery,'Abadia do Porto');assert.equal(requests[0].body.includedType,'restaurant');assert.equal(requests[0].body.pageSize,3);
+  assert.deepEqual(requests[0].body.locationBias,{circle:{center:{latitude:41.1,longitude:-8.6},radius:3000}});
+  assert.equal(requests[1].body.includedType,undefined);assert.equal(requests[1].body.locationBias,undefined);
+  assert.equal(restaurantName(found[0].name),restaurantName('Restaurante Abadia do Porto'));assert.deepEqual(found[0].location,{lat:41.1,lng:-8.6});
+ }finally{global.fetch=original;}
+});
+test('overlapping detail reads share one provider request without retaining the result',async()=>{
+ const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async(_,init)=>{
+   calls++;const fields=(init?.headers as Record<string,string>)['X-Goog-FieldMask'].split(',');
+   for(const field of ['rating','userRatingCount','regularOpeningHours','priceLevel','photos'])assert.ok(fields.includes(field));
+   assert.equal(fields.includes('reviews'),false);
+   return Response.json({id:placeId,displayName:{text:'A restaurant'},rating:4.6,regularOpeningHours:{weekdayDescriptions:['Monday: 12–10']}});
+  };
+  const [first,second]=await Promise.all([placeDetails(placeId),placeDetails(placeId)]);
+  assert.equal(calls,1);assert.equal(first.rating,4.6);assert.deepEqual(second.hours,['Monday: 12–10']);
+  first.hours!.push('Changed by a caller');assert.deepEqual(second.hours,['Monday: 12–10']);
+  await placeDetails(placeId);assert.equal(calls,2);
+ }finally{global.fetch=original;}
+});
+test('reviews remain an explicit request and coalesce independently from ordinary details',async()=>{
+ const original=global.fetch,masks:string[][]=[];
+ try{
+  global.fetch=async(_,init)=>{
+   const fields=(init?.headers as Record<string,string>)['X-Goog-FieldMask'].split(',');masks.push(fields);
+   return Response.json({id:placeId,...(fields.includes('reviews')?{reviews:[{text:{text:'Useful review'},authorAttribution:{displayName:'Visitor'}}]}:{})});
+  };
+  const [details,reviews,alsoReviews]=await Promise.all([placeDetails(placeId),placeDetails(placeId,true),placeDetails(placeId,true)]);
+  assert.equal(masks.length,2);assert.equal(masks.filter(m=>m.includes('reviews')).length,1);
+  assert.deepEqual(details.reviews,[]);assert.equal(reviews.reviews?.[0].text,'Useful review');assert.deepEqual(alsoReviews,reviews);
+ }finally{global.fetch=original;}
+});
+test('failed concurrent detail requests are cleared and never retried automatically',async()=>{
+ const original=global.fetch;let calls=0;
+ try{
+  global.fetch=async()=>{calls++;return Response.json({error:{message:'private provider failure'}},{status:429});};
+  const results=await Promise.allSettled([placeDetails(placeId),placeDetails(placeId)]);
+  assert.equal(calls,1);
+  for(const result of results){assert.equal(result.status,'rejected');if(result.status==='rejected'){assert.equal(result.reason.status,429);assert.equal(result.reason.message.includes('private'),false);}}
+  global.fetch=async()=>{calls++;return Response.json({id:placeId,rating:4.7});};
+  assert.equal((await placeDetails(placeId)).rating,4.7);assert.equal(calls,2);
+  await assert.rejects(()=>placeDetails('invalid'),/Choose a place/);assert.equal(calls,2);
  }finally{global.fetch=original;}
 });
 test('routing requires every saved stop to have a confirmed place, and follows saved order',async()=>{

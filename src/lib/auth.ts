@@ -1,5 +1,9 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { db } from './db';
+import {asUser} from './access';
+import {HttpError} from './errors';
+export {HttpError} from './errors';
+export async function withUser<T>(headers:Headers,fn:(user:Awaited<ReturnType<typeof userFrom>>)=>Promise<T>){const user=await userFrom(headers);return asUser(user,()=>fn(user));}
 let instance: ReturnType<typeof createAuth> | undefined;
 export function origins() { return (process.env.WANDERLUST_ORIGINS || 'http://localhost:3226,http://127.0.0.1:3226').split(',').map(s=>s.trim()); }
 export function authOptions() {
@@ -20,7 +24,7 @@ export async function userFrom(headers: Headers) {
   if (!session) throw new HttpError('Please sign in to continue.', 401);
   return session.user;
 }
-export class HttpError extends Error { constructor(message:string, public status=400) { super(message); } }
+
 export function checkOrigin(request:Request) {
   const origin = request.headers.get('origin');
   if (!origin || !origins().includes(origin)) throw new HttpError('This request did not come from Wanderlust.', 403);
