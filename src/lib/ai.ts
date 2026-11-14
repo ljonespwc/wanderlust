@@ -9,7 +9,7 @@ import type {Dining} from './place-types';
 import {hasPriority} from './companion-types';
 import {travelContext,travelInstructions} from './travel-style';
 import {placesReady,searchPlaces} from './places';
-import {restaurantName} from './place-types';
+import {matchRestaurant} from './place-types';
 import {checkStaySources,verifiedStays,propertyKey} from './stay-sources';
 import {scoutInstructions,scoutSelection,scoutArrangements,filterScoutCandidates,type ScoutScope} from './scout';
 import {practicalInstructions,researchPage} from './research-evidence';
@@ -119,8 +119,7 @@ export async function runResearch(job:Work,signal:AbortSignal){
     if(signal.aborted)throw new DOMException('Aborted','AbortError');
     try{
       const places=await searchPlaces(`${candidate.title} ${candidate.location||context.dining.area}`,context.dining.near,true);
-      const matches=places.filter(p=>restaurantName(p.name)===restaurantName(candidate.title));
-      const match=matches.length===1?matches[0]:undefined;
+      const match=matchRestaurant(candidate,places);
       if(match)candidate.details._placeId=match.id;
     }catch{/* Website-backed suggestions remain usable if live Maps details fail. */}
   }

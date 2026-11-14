@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {db,closeDb} from '../src/lib/db';
-import {restaurantName,mapSearchQuery} from '../src/lib/place-types';
+import {restaurantName,matchRestaurant,mapSearchQuery} from '../src/lib/place-types';
 import {appState,mutate} from '../src/lib/store';
 import {decodePolyline,normalizePlace,searchPlaces,placeDetails,dayRoute,placeLocation,linkedPlace} from '../src/lib/places';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-places-'));
@@ -173,6 +173,44 @@ test('restaurant matching tolerates a generic prefix but keeps different names d
  assert.equal(restaurantName('Restaurante Abadia do Porto'),restaurantName('Abadia do Porto'));
  assert.equal(restaurantName('ADEGA SÃO NICOLAU'),restaurantName('Adega Sao Nicolau'));
  assert.notEqual(restaurantName('Taberna do Porto'),restaurantName('Tasca do Porto'));
+});
+test('restaurant matching accepts a city-qualified name only at the same street address',()=>{
+ const farm={name:'Farm',address:'6 La Plaza, Palm Springs, CA 92262, USA'};
+ assert.equal(matchRestaurant({title:'FARM Palm Springs',location:'6 La Plaza, Palm Springs, CA 92262'},[farm]),farm);
+ assert.equal(matchRestaurant({title:'Farm',location:'6 La Plaza, Palm Springs'},[{...farm,name:'FARM Palm Springs'}])?.name,'FARM Palm Springs');
+ assert.equal(matchRestaurant({title:'Palm Springs Farm',location:'6 La Plaza, Palm Springs'},[farm]),farm);
+ assert.equal(matchRestaurant({title:'FARM Restaurant',location:'6 La Plaza, Palm Springs'},[farm]),farm);
+});
+test('restaurant matching tolerates accents, conjunctions and common address abbreviations',()=>{
+ const place={name:'Rooster and the Pig',address:'356 S Indian Canyon Dr, Palm Springs, CA 92262, USA'};
+ assert.equal(matchRestaurant({title:'Rooster & the Pig Palm Springs',location:'356 South Indian Canyon Drive, Palm Springs, CA 92262'},[place]),place);
+ const cafe={name:'Cafe Sao Nicolau',address:'Porto, Portugal'};
+ assert.equal(matchRestaurant({title:'Restaurante Café São Nicolau',location:'Porto'},[cafe]),cafe);
+});
+test('restaurant matching keeps unrelated names distinct even at a shared address',()=>{
+ const farm={name:'Farm',address:'6 La Plaza, Palm Springs, CA 92262, USA'};
+ for(const title of ['Farmhouse','Farm and Table','Farm Kitchen','Palm Springs',''])assert.equal(matchRestaurant({title,location:'6 La Plaza, Palm Springs, CA 92262'},[farm]),undefined,title);
+});
+test('restaurant matching requires a street address for name variants',()=>{
+ const farm={name:'Farm',address:'6 La Plaza, Palm Springs, CA 92262, USA'};
+ for(const location of ['', 'Palm Springs', 'Palm Springs, CA 92262'])assert.equal(matchRestaurant({title:'FARM Palm Springs',location},[farm]),undefined,location);
+ assert.equal(matchRestaurant({title:'Farm',location:'Palm Springs'},[farm]),farm);
+});
+test('restaurant matching rejects wrong addresses and chooses the confirmed branch',()=>{
+ const correct={name:'Farm',address:'6 La Plaza, Palm Springs, CA 92262, USA'};
+ const wrong={name:'Farm',address:'16 La Plaza, Palm Springs, CA 92262, USA'};
+ const idea={title:'Farm',location:'6 La Plaza, Palm Springs, CA 92262'};
+ assert.equal(matchRestaurant(idea,[wrong]),undefined);
+ assert.equal(matchRestaurant(idea,[wrong,correct]),correct);
+ assert.equal(matchRestaurant({...idea,title:'FARM Palm Springs'},[wrong]),undefined);
+ assert.equal(matchRestaurant(idea,[{...correct,address:'6 La Plaza, Palm Desert, CA 92260, USA'}]),undefined);
+});
+test('restaurant matching refuses ambiguous results and empty listing names',()=>{
+ const farm={name:'Farm',address:'6 La Plaza, Palm Springs, CA 92262, USA'};
+ const idea={title:'FARM Palm Springs',location:'6 La Plaza, Palm Springs, CA 92262'};
+ assert.equal(matchRestaurant(idea,[farm,{...farm,name:'Farm Palm Springs'}]),undefined);
+ assert.equal(matchRestaurant({title:'Farm',location:'Palm Springs'},[farm,farm]),undefined);
+ assert.equal(matchRestaurant(idea,[{...farm,name:''}]),undefined);
 });
 test('changing an idea address removes its old map match without losing other details',()=>{
  const created=String(act('createIdea',{trip_id:trip,title:'Lunch',category:'food',location:'Porto',details:{cuisine:'Portuguese'}}).ideaId);
