@@ -9,6 +9,7 @@ import { db, now, maintenance } from './db';
 import { HttpError } from './auth';
 import { avatarFilename } from './profile';
 import {isPassed} from './companion-types';
+import {positionDatedDay} from './day-order';
 import {passedCandidateIdea} from './journeys';
 import {scoutSelection} from './scout';
 import {hasRestaurantTips,restaurantTipsOnly,restaurantTipFields} from './restaurant-tips';
@@ -31,6 +32,7 @@ export function getTrip(tripId:string) {requireTrip(tripId);const t=row<Trip>('S
 export function getIdea(ideaId:string) {const i=row<Idea>('SELECT * FROM ideas WHERE id=?',ideaId);if(!i)throw new HttpError('This idea was not found.',404);requireTrip(i.trip_id);return i;}
 function requireActiveIdea(ideaId:string){if(row('SELECT 1 FROM reactions WHERE idea_id=? AND response=?',ideaId,'pass'))throw new HttpError('This idea was passed. Bring it back from Passed in Ideas first.',409);}
 function scoutContext(state:AppState){return {ideas:state.ideas.filter(i=>!isPassed(i)),days:state.days,dayItems:state.dayItems,dismissed:[...state.candidates.filter(c=>c.status==='dismissed'),...state.ideas.filter(isPassed)].map(({title,url})=>({title,url}))};}
+function saveDayOrder(days:Day[]) {const update=db().prepare('UPDATE trip_days SET position=? WHERE id=?');days.forEach((day,index)=>update.run(index+1,day.id));}
 function changed(tripId:string) {db().prepare('UPDATE trips SET revision=revision+1, updated_at=? WHERE id=?').run(now(),tripId);}
 function writable() {if(maintenance())throw new HttpError('A backup is in progress. Your input is safe; try saving again shortly.',503);}
 function normalizeDetails(input:Details):Details {
@@ -138,16 +140,27 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       const p=parse(z.object({idea_id:id,body:text(4000).min(1)}),v);const idea=getIdea(p.idea_id);db().transaction(()=>{db().prepare('INSERT INTO comments VALUES (?,?,?,?,?)').run(randomUUID(),p.idea_id,user.id,p.body,now());changed(idea.trip_id);})();return {};
     }
     case 'addDay':{
-      const p=parse(z.object({trip_id:id,title:text(120).min(1),date:date.default(null)}),v);getTrip(p.trip_id);const dayId=randomUUID();db().transaction(()=>{const n=row<{n:number}>('SELECT COALESCE(MAX(position),0)+1 n FROM trip_days WHERE trip_id=?',p.trip_id)!.n;db().prepare('INSERT INTO trip_days VALUES (?,?,?,?,?)').run(dayId,p.trip_id,p.title,p.date,n);changed(p.trip_id);})();return {dayId};
+      const p=parse(z.object({trip_id:id,title:text(120).min(1),date:date.default(null)}),v);getTrip(p.trip_id);const dayId=randomUUID();
+      const days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',p.trip_id);
+      const day:Day={id:dayId,trip_id:p.trip_id,title:p.title,date:p.date,position:days.length+1};
+      db().prepare('INSERT INTO trip_days VALUES (?,?,?,?,?)').run(day.id,day.trip_id,day.title,day.date,day.position);
+      saveDayOrder(positionDatedDay(days,day));changed(p.trip_id);return {dayId};
     }
     case 'editDay':{
-      const p=parse(z.object({id,revision:z.number().int(),title:text(120).min(1),date,position:z.number().int().min(1)}),v);
+      const p=parse(z.object({id,revision:z.number().int(),title:text(120).min(1),date}),v);
       const day=row<Day>('SELECT * FROM trip_days WHERE id=?',p.id);if(!day)throw new HttpError('This day was not found.',404);
       if(getTrip(day.trip_id).revision!==p.revision)throw new HttpError('The trip changed while you were editing. Close and reopen this day to see the latest version.',409);
-      const days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',day.trip_id).filter(d=>d.id!==day.id);
-      days.splice(Math.min(p.position-1,days.length),0,day);
-      days.forEach((d,index)=>db().prepare('UPDATE trip_days SET position=? WHERE id=?').run(index+1,d.id));
+      const days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',day.trip_id);
+      saveDayOrder(positionDatedDay(days,{...day,title:p.title,date:p.date}));
       db().prepare('UPDATE trip_days SET title=?,date=? WHERE id=?').run(p.title,p.date,day.id);changed(day.trip_id);return {};
+    }
+    case 'reorderDays':{
+      const p=parse(z.object({trip_id:id,revision:z.number().int(),day_ids:z.array(id)}),v);
+      if(getTrip(p.trip_id).revision!==p.revision)throw new HttpError('The plan changed while you were moving days. Try again with the updated plan.',409);
+      const days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',p.trip_id),byId=new Map(days.map(day=>[day.id,day]));
+      if(p.day_ids.length!==days.length||new Set(p.day_ids).size!==days.length||p.day_ids.some(id=>!byId.has(id)))throw new HttpError('Choose the days from this trip.');
+      if(days.some((day,index)=>day.id!==p.day_ids[index])){saveDayOrder(p.day_ids.map(id=>byId.get(id)!));changed(p.trip_id);}
+      return {revision:getTrip(p.trip_id).revision};
     }
     case 'deleteDay':{
       const p=parse(z.object({id,revision:z.number().int()}),v);
@@ -291,9 +304,11 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       if(job.planning.version!==p.version)throw new HttpError('This draft changed. Close and reopen it to see the latest version.',409);
       if(getTrip(job.trip_id).revision!==job.trip_revision)throw new HttpError('The trip changed since Scout made this draft. Refresh it with Scout before saving.',409);
       const resolved=validateDraft(job,p.draft);
+      const days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',job.trip_id);
       let dayId=job.planning.day_id;
       if(!dayId){dayId=randomUUID();const n=row<{n:number}>('SELECT COALESCE(MAX(position),0)+1 n FROM trip_days WHERE trip_id=?',job.trip_id)!.n;db().prepare('INSERT INTO trip_days VALUES (?,?,?,?,?)').run(dayId,job.trip_id,p.draft.title,p.draft.date,n);}
       else db().prepare('UPDATE trip_days SET title=?,date=? WHERE id=?').run(p.draft.title,p.draft.date,dayId);
+      saveDayOrder(positionDatedDay(days,{id:dayId,trip_id:job.trip_id,title:p.draft.title,date:p.draft.date,position:days.length+1}));
       const previous=rows<DayItem>('SELECT * FROM day_items WHERE day_id=?',dayId);
       db().prepare("DELETE FROM day_items WHERE day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=day_items.idea_id AND r.response='pass')").run(dayId);
       resolved.forEach(({stop,ideaId},index)=>{
@@ -362,9 +377,6 @@ function scheduleFlight(user:Person,ideaId:string,flight:FlightLeg,expected:{day
   let day=row<Day>('SELECT * FROM trip_days WHERE trip_id=? AND date=? ORDER BY position,id LIMIT 1',idea.trip_id,date);
   if(!day){
     const dayId=String(mutateCore(user,{action:'addDay',data:{trip_id:idea.trip_id,title:`Travel to ${flight.destination}`,date}}).dayId);
-    const days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? AND id!=? ORDER BY position,id',idea.trip_id,dayId);
-    const position=days.findIndex(d=>d.date&&d.date>date);days.splice(position<0?days.length:position,0,{id:dayId,trip_id:idea.trip_id,title:'',date,position:0});
-    days.forEach((d,n)=>db().prepare('UPDATE trip_days SET position=? WHERE id=?').run(n+1,d.id));
     day=row<Day>('SELECT * FROM trip_days WHERE id=?',dayId)!;
   }
   mutateCore(user,{action:'schedule',data:{idea_id:ideaId,day_id:day.id,timing:flight.departure.slice(11,16),expected}});

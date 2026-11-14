@@ -1,7 +1,7 @@
 'use client';
 import {RemoveFromPlanForm} from './ScheduleIdea';
 import {useEffect,useRef,useState,type DragEvent} from 'react';
-import {ArrowDown,ArrowRightLeft,ArrowUp,CalendarCheck,CalendarMinus,Check,ChevronDown,GripVertical,Info,LockKeyhole,MapPin,Pencil,Plus,Search,Sparkles,Star,Undo2,Utensils} from 'lucide-react';
+import {ArrowDown,ArrowDownUp,ArrowRightLeft,ArrowUp,CalendarCheck,CalendarMinus,Check,ChevronDown,GripVertical,Info,LockKeyhole,MapPin,Pencil,Plus,Search,Sparkles,Star,TriangleAlert,Undo2,Utensils} from 'lucide-react';
 import {Dialog,type Act} from './shared';
 import {IdeaPhoto,categoryStyle} from './IdeaPhoto';
 import {FlightVisual} from './Flights';
@@ -9,13 +9,15 @@ import {MomentBurst,MotionList,scrollToDay} from './Delight';
 import {isPassed,hasPriority,prioritiesFirst} from '@/lib/companion-types';
 import {stayingOn} from '@/lib/bookings';
 import {readPlanView} from '@/lib/journeys';
+import {conflictingDayDates,moveDayBefore,sortDatedDays} from '@/lib/day-order';
 import type {AppState,Day,DayItem,Idea} from '@/lib/types';
 import type {DiningIntent} from './Dining';
 import styles from './ArrangePlan.module.css';
 
 type Destination={dayId:string|null;beforeId:string|null};
 type Picked={idea:Idea;item?:DayItem;nextId:string|null;revision:number};
-type Notice={dayId:string;text:string;undo?:{picked:Picked;destination:Destination;revision:number}};
+type DayOrder={ids:string[];revision:number};
+type Notice={dayId:string;text:string;undo?:{picked:Picked;destination:Destination;revision:number};dayUndo?:DayOrder};
 type Props={state:AppState;act:Act;onOpen:(id:string)=>void;onEdit:(day:Day)=>void;onSchedule:(idea:Idea,item?:DayItem)=>void;onDining:(intent:DiningIntent)=>void;onPlanDay:(day?:Day)=>void;onAddIdea?:()=>void;onScout?:()=>void;onAddSaved?:(dayId:string)=>void;focusDay?:string;revealDay?:{id:string;stamp:number}};
 const movable=(idea:Idea)=>idea.category!=='flight'&&!(idea.category==='stay'&&idea.booked);
 
@@ -34,6 +36,9 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  const [dragging,setDragging]=useState(''),[target,setTarget]=useState<Destination|null>(null),[busy,setBusy]=useState(false);
  const [removal,setRemoval]=useState<Picked|null>(null),[notice,setNotice]=useState<Notice|null>(null);
  const picked=useRef<Picked|null>(null),saving=useRef(false),didDrag=useRef(false);
+ const dayPicked=useRef<(DayOrder&{id:string})|null>(null);
+ const [draggingDay,setDraggingDay]=useState(''),[dayTarget,setDayTarget]=useState<string|null|undefined>(undefined),[dayMenu,setDayMenu]=useState<string|null>(null);
+ const dateConflicts=conflictingDayDates(state.days);
  const hover=useRef<{dayId:string;timer:ReturnType<typeof setTimeout>|null}|null>(null),arrivalTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const ideas=state.ideas.filter(i=>!isPassed(i)),byId=new Map(ideas.map(i=>[i.id,i]));
  const stops=new Map(state.dayItems.map(item=>[item.idea_id,item]));
@@ -49,10 +54,51 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
  },[scope]);
  useEffect(()=>{if(!revealDay)return;setOpenDays(current=>new Set(current).add(revealDay.id));const frame=requestAnimationFrame(()=>scrollToDay(revealDay.id));return()=>cancelAnimationFrame(frame);},[revealDay]);
- useEffect(()=>{if(!notice||notice.undo)return;const timer=setTimeout(()=>setNotice(current=>current===notice?null:current),3000);return()=>clearTimeout(timer);},[notice]);
+ useEffect(()=>{if(!notice||notice.undo||notice.dayUndo)return;const timer=setTimeout(()=>setNotice(current=>current===notice?null:current),3000);return()=>clearTimeout(timer);},[notice]);
+ useEffect(()=>{setNotice(current=>current?.dayUndo&&current.dayUndo.revision!==state.trip!.revision?null:current);},[state.trip!.revision]);
  function clearHover(){if(hover.current?.timer)clearTimeout(hover.current.timer);hover.current=null;setPeekDay(null);}
- function clearDrag(){clearHover();picked.current=null;setDragging('');setTarget(null);}
- useEffect(()=>{const cancel=(e:KeyboardEvent)=>{if(e.key==='Escape')clearDrag();};window.addEventListener('keydown',cancel);return()=>{window.removeEventListener('keydown',cancel);if(hover.current?.timer)clearTimeout(hover.current.timer);if(arrivalTimer.current)clearTimeout(arrivalTimer.current);};},[]);
+ function clearDrag(){clearHover();picked.current=null;dayPicked.current=null;setDragging('');setTarget(null);setDraggingDay('');setDayTarget(undefined);}
+ useEffect(()=>{const cancel=(e:KeyboardEvent)=>{if(e.key==='Escape'){clearDrag();setDayMenu(null);}};window.addEventListener('keydown',cancel);return()=>{window.removeEventListener('keydown',cancel);if(hover.current?.timer)clearTimeout(hover.current.timer);if(arrivalTimer.current)clearTimeout(arrivalTimer.current);};},[]);
+ useEffect(()=>{if(!dayMenu)return;const close=(e:PointerEvent)=>{if(!(e.target instanceof Element)||!e.target.closest('[data-day-menu]'))setDayMenu(null);};window.addEventListener('pointerdown',close);return()=>window.removeEventListener('pointerdown',close);},[dayMenu]);
+ function daySnapshot():DayOrder{return {ids:state.days.map(day=>day.id),revision:state.trip!.revision};}
+ async function reorderDays(from:DayOrder,ids:string[],dayId:string,text='Day moved'){
+  if(saving.current||ids.every((id,index)=>id===from.ids[index]))return;
+  saving.current=true;setBusy(true);setDayMenu(null);
+  try{
+   const result=await act('reorderDays',{trip_id:state.trip!.id,revision:from.revision,day_ids:ids});
+   setNotice({dayId,text,dayUndo:{ids:from.ids,revision:Number(result.revision)}});
+   requestAnimationFrame(()=>scrollToDay(dayId));
+  }finally{saving.current=false;setBusy(false);}
+ }
+ function startDay(e:DragEvent<HTMLElement>,day:Day){
+  if(focusDay||saving.current||state.days.length<2||e.target instanceof Element&&e.target.closest('[data-no-day-drag]')){e.preventDefault();return;}
+  e.stopPropagation();clearDrag();setDayMenu(null);didDrag.current=true;
+  dayPicked.current={...daySnapshot(),id:day.id};setDraggingDay(day.id);
+  e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-wanderlust-day',day.id);
+  e.dataTransfer.setDragImage(e.currentTarget,35,30);
+ }
+ function dayInsertion(e:DragEvent<HTMLElement>):string|null{
+  const rows=Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[data-drop-day]')).filter(row=>row.dataset.dropDay!==dayPicked.current?.id);
+  return rows.find(row=>{const rect=row.getBoundingClientRect();return e.clientY<rect.top+rect.height/2;})?.dataset.dropDay||null;
+ }
+ function overDays(e:DragEvent<HTMLElement>){
+  if(!dayPicked.current||saving.current)return;e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='move';setDayTarget(dayInsertion(e));
+ }
+ function dropDay(e:DragEvent<HTMLElement>){
+  const from=dayPicked.current;if(!from||saving.current)return;e.preventDefault();e.stopPropagation();
+  const ids=moveDayBefore(from.ids,from.id,dayInsertion(e));clearDrag();void reorderDays(from,ids,from.id).catch(()=>{});
+ }
+ function stepDay(day:Day,direction:-1|1){
+  const from=daySnapshot(),index=from.ids.indexOf(day.id);
+  if(index+direction<0||index+direction>=from.ids.length)return;
+  void reorderDays(from,moveDayBefore(from.ids,day.id,direction<0?from.ids[index-1]:from.ids[index+2]||null),day.id).catch(()=>{});
+ }
+ async function undoDayOrder(){
+  if(!notice?.dayUndo||saving.current)return;
+  saving.current=true;setBusy(true);
+  try{await act('reorderDays',{trip_id:state.trip!.id,revision:notice.dayUndo.revision,day_ids:notice.dayUndo.ids});setNotice({dayId:notice.dayId,text:'Move undone.'});requestAnimationFrame(()=>scrollToDay(notice.dayId));}
+  catch{/* The shared action shows the conflict or connection error. */}finally{saving.current=false;setBusy(false);}
+ }
  function openDay(dayId:string){setOpenDays(current=>new Set(current).add(dayId));}
  function toggleDay(dayId:string){
   clearHover();setOpenDays(current=>{const next=new Set(current);if(next.has(dayId))next.delete(dayId);else next.add(dayId);return next;});
@@ -125,7 +171,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
    {handle(idea,'from ideas')}<Photo key={idea.media[0]?.id||idea.id} idea={idea}/><button className={styles.ideaCopy} onClick={()=>onOpen(idea.id)}><span className={styles.name}>{hasPriority(idea)?<Star className={styles.priority} size={16} fill="currentColor" aria-label="Trip priority"/>:null}{idea.title}</span>{day?<span className={styles.assigned}><CalendarCheck size={15}/><span>Day {dayNumber} · {categoryStyle[idea.category].label}</span></span>:<span className={styles.kind}>{categoryStyle[idea.category].label}</span>}</button>
   </article>;
  }
- return <div className={styles.frame} aria-busy={busy} onPointerDownCapture={()=>{didDrag.current=false;}} onClickCapture={e=>{if(didDrag.current&&e.detail>0){e.preventDefault();e.stopPropagation();}}} onDragOver={()=>{if(picked.current){clearHover();setTarget(null);}}}>
+ return <div className={styles.frame} aria-busy={busy} onPointerDownCapture={()=>{didDrag.current=false;}} onClickCapture={e=>{if(didDrag.current&&e.detail>0){e.preventDefault();e.stopPropagation();}}} onDragOver={()=>{if(picked.current){clearHover();setTarget(null);}if(dayPicked.current)setDayTarget(undefined);}}>
   <aside className={`${styles.sidebar} ${target?.dayId===null&&dragging?styles.returnTarget:''}`} aria-label="Ideas to arrange" data-drop-target="ideas" onDragOver={e=>{e.stopPropagation();if(picked.current){clearHover();if(picked.current.item&&!saving.current){e.preventDefault();e.dataTransfer.dropEffect='move';highlight({dayId:null,beforeId:null});}else setTarget(null);}}} onDrop={e=>drop(e,{dayId:null,beforeId:null})}>
    <div className={styles.sideTop}>
    <div className={styles.sideHeading}><h3>Your ideas</h3>{onAddIdea?<button className="text-button" onClick={onAddIdea}><Plus size={18}/>Add an idea</button>:null}</div>
@@ -139,17 +185,20 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
    </>}
    </div>
   </aside>
-  <div className={styles.days} aria-label="Trip plan">
+  <div className={styles.days} aria-label="Trip plan" onDragOver={overDays} onDrop={dropDay} onDragLeave={e=>{if(dayPicked.current&&!(e.relatedTarget instanceof Node&&e.currentTarget.contains(e.relatedTarget)))setDayTarget(undefined);}}>
+   {!focusDay&&dateConflicts.size?<div className={styles.orderTools}><button className="text-button" disabled={busy||Boolean(dragging||draggingDay)} onClick={()=>{const ids=sortDatedDays(state.days).map(day=>day.id);const changed=ids.find((id,index)=>state.days[index].id!==id);if(changed)void reorderDays(daySnapshot(),ids,changed,'Days sorted by date').catch(()=>{});}}><ArrowDownUp size={17}/>Sort by date</button></div>:null}
    {!state.days.length?<div className={styles.firstDay}><h3>A day to look forward to.</h3><button className="primary" onClick={()=>onPlanDay()}><Plus size={19}/>Add a day</button></div>:null}
    {state.days.map((day,index)=>{
     if(focusDay&&focusDay!==day.id)return null;
     const items=state.dayItems.filter(item=>item.day_id===day.id&&byId.has(item.idea_id));
     const active=Boolean(dragging&&target?.dayId===day.id);
-    const open=Boolean(focusDay)||openDays.has(day.id)||peekDay===day.id,bodyId=`arrange-day-${day.id}`;
+    const open=!draggingDay&&(Boolean(focusDay)||openDays.has(day.id)||peekDay===day.id),bodyId=`arrange-day-${day.id}`;
     const date=day.date?new Date(day.date+'T12:00:00').toLocaleDateString('en-CA',{month:'short',day:'numeric'}):'Date flexible';
-    return <section key={day.id} id={`day-${day.id}`} className={`${styles.day} ${active?styles.dropDay:''}`} aria-label={`Day ${index+1}: ${day.title}`} data-drop-day={day.id} onDragOver={e=>overDay(e,day.id,open)} onDragLeave={e=>leaveDay(e,day.id)} onDrop={e=>drop(e,dayDestination(e,day.id,open))}>
-     <header className={styles.dayHeading} data-day-header>{focusDay?<h3 className={styles.focusHeading}>{date}</h3>:<h3><button className={styles.dayToggle} aria-expanded={open} aria-controls={bodyId} onClick={()=>toggleDay(day.id)}><span className={styles.dayNumber}>{String(index+1).padStart(2,'0')}</span><span className={styles.dayTitle}>{day.title}</span><span className={styles.dayMeta}><span className={styles.date}>{date}</span><span className={styles.count}>{items.length} {items.length===1?'idea':'ideas'}</span></span><ChevronDown className={styles.chevron} size={18}/></button></h3>}<button className={styles.editDay} aria-label={`Edit ${day.title}`} title="Edit day" onClick={()=>onEdit(day)}><Pencil size={17}/></button></header>
-     {notice?.dayId===day.id?<div className={styles.notice} role="status"><span><Check size={17}/>{notice.text}</span>{notice.undo?<button disabled={busy||Boolean(dragging)} onClick={()=>void undo()}><Undo2 size={18}/>Undo</button>:null}</div>:null}
+    return <section key={day.id} id={`day-${day.id}`} className={`${styles.day} ${active?styles.dropDay:''} ${draggingDay===day.id?styles.dragging:''} ${draggingDay&&dayTarget===day.id?styles.dayBefore:''}`} aria-label={`Day ${index+1}: ${day.title}`} data-drop-day={day.id} onDragOver={e=>overDay(e,day.id,open)} onDragLeave={e=>leaveDay(e,day.id)} onDrop={e=>drop(e,dayDestination(e,day.id,open))}>
+     <header className={styles.dayHeading} data-day-header draggable={!focusDay&&!busy&&state.days.length>1} onDragStart={e=>startDay(e,day)} onDragEnd={clearDrag}>
+      {!focusDay&&state.days.length>1?<div className={styles.dayMove} data-day-menu onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDayMenu(null);}}><button className={styles.dayGrip} draggable={!busy} disabled={busy} aria-label={`Move day: ${day.title}`} aria-expanded={dayMenu===day.id} title="Drag to reorder, or click for options" onClick={()=>setDayMenu(current=>current===day.id?null:day.id)} onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();stepDay(day,e.key==='ArrowUp'?-1:1);}}}><GripVertical size={19}/></button>{dayMenu===day.id?<div className={styles.dayMenu} data-no-day-drag><button disabled={busy||index===0} onClick={()=>stepDay(day,-1)}><ArrowUp size={17}/>Move earlier</button><button disabled={busy||index===state.days.length-1} onClick={()=>stepDay(day,1)}><ArrowDown size={17}/>Move later</button></div>:null}</div>:null}
+      {focusDay?<h3 className={styles.focusHeading}>{date}</h3>:<h3><button className={styles.dayToggle} draggable={!busy&&state.days.length>1} aria-expanded={open} aria-controls={bodyId} onClick={()=>toggleDay(day.id)}><span className={styles.dayNumber}>{String(index+1).padStart(2,'0')}</span><span className={styles.dayTitle}>{day.title}</span><span className={styles.dayMeta}><span className={`${styles.date} ${dateConflicts.has(day.id)?styles.dateConflict:''}`} title={dateConflicts.has(day.id)?'Dates are out of order. Change the date or move this day.':undefined}>{dateConflicts.has(day.id)?<TriangleAlert size={15} aria-label="Date out of order"/>:null}{date}</span><span className={styles.count}>{items.length} {items.length===1?'idea':'ideas'}</span></span><ChevronDown className={styles.chevron} size={18}/></button></h3>}<button className={styles.editDay} data-no-day-drag aria-label={`Edit ${day.title}`} title="Edit day" onClick={()=>onEdit(day)}><Pencil size={17}/></button></header>
+     {notice?.dayId===day.id?<div className={styles.notice} role="status"><span><Check size={17}/>{notice.text}</span>{notice.undo||notice.dayUndo?<button disabled={busy||Boolean(dragging||draggingDay)} onClick={()=>void (notice.dayUndo?undoDayOrder():undo())}><Undo2 size={18}/>Undo</button>:null}</div>:null}
      <div className={styles.dayBody} id={bodyId} hidden={!open}>
      {ideas.filter(i=>stayingOn(i,day.date)).map(i=><button key={i.id} className="day-stay-note text-button" onClick={()=>onOpen(i.id)}><MapPin size={16}/>Staying at {i.title}</button>)}
      <MotionList className={styles.stops}>{items.map((item,itemIndex)=>{
@@ -179,6 +228,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
      </div>
     </section>;
    })}
+   {draggingDay?<div className={`${styles.dayEnd} ${dayTarget===null?styles.dayEndActive:''}`} aria-hidden="true"/>:null}
   </div>
   {removal?<Dialog title="Remove from this day?" onClose={()=>{if(!busy)setRemoval(null);}}><RemoveFromPlanForm title={removal.idea.title} busy={busy} onRemove={async()=>{await place(removal,{dayId:null,beforeId:null});setRemoval(null);}}/></Dialog>:null}
  </div>;

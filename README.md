@@ -137,6 +137,16 @@ and booked stays use booking dates instead of dragging. Print trip is retained.
 whose optional `placement` argument supports atomic insertion and a trip-revision
 check. No new tables, provider calls, or dependencies are required.
 
+Drag a day heading or its six-dot handle between days to change their order.
+Click the handle for Move earlier/later; keyboard users can also use its arrow
+keys. Reordering preserves dates, bookings, ideas, times, and notes. Conflicting
+dates get a quiet warning, with Sort by date available only when needed. Sorting
+keeps undated days in their slots and preserves the order of matching dates.
+The nearby Undo restores the previous order unless the trip has changed since.
+Adding a dated day or changing its date inserts it chronologically; new undated
+days append. Editing only the title or removing a date retains the day's position.
+Edit day contains the name and optional date, without a separate day-number field.
+
 ## Photos and Google usage
 
 Saved idea covers are private files on the app host, shared by Ideas, Plan, and

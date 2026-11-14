@@ -7,6 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate,getTrip} from '../src/lib/store';
 import {activityLink} from '../src/lib/companion-types';
+import {conflictingDayDates,moveDayBefore,positionDatedDay,sortDatedDays} from '../src/lib/day-order';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-planning-'));
 process.env.WANDERLUST_DATA_DIR=directory;
 process.env.BETTER_AUTH_SECRET='isolated-planning-test-secret-not-used-by-live';
@@ -77,13 +78,13 @@ const draft=(stops:unknown[]=[])=>({title:'A lovely day',date:'2027-04-02',stops
 const stop=(id:string,timing='Morning')=>({idea_id:id,title:'Saved idea',timing});
 const suggestion=(id:string)=>({candidate_id:id,title:'A stroll by the river',timing:'Afternoon'});
 
-test('day names, dates and order are editable; stale edits cannot overwrite them',()=>{
+test('editing a date repositions that day; stale edits cannot overwrite it',()=>{
  const {t,a,b}=fixture();const revision=getTrip(t).revision;
- act('editDay',{id:b,revision,title:'Up the river',date:'2027-04-04',position:1});
- let state=appState(lance,t);assert.equal(state.days[0].id,b);assert.equal(state.days[0].date,'2027-04-04');
- assert.throws(()=>act('editDay',{id:a,revision,title:'Stale',date:null,position:1}),/trip changed/);
- assert.equal(appState(lance,t).days[1].title,'Porto');
- assert.throws(()=>act('editDay',{id:a,revision:getTrip(t).revision,title:'Bad date',date:'2027-02-30',position:1}),/valid date/);
+ act('editDay',{id:a,revision,title:'Up the river',date:'2027-04-04'});
+ const state=appState(lance,t);assert.deepEqual(state.days.map(d=>d.id),[b,a]);assert.equal(state.days[1].date,'2027-04-04');
+ assert.throws(()=>act('editDay',{id:a,revision,title:'Stale',date:null}),/trip changed/);
+ assert.equal(appState(lance,t).days[1].title,'Up the river');
+ assert.throws(()=>act('editDay',{id:a,revision:getTrip(t).revision,title:'Bad date',date:'2027-02-30'}),/valid date/);
 });
 test('moving a stop preserves its timing and refuses a stale move',()=>{
  const {t,a,b,idea}=fixture(),i=idea('Walk');act('schedule',{idea_id:i,day_id:a,timing:'10:30'});
@@ -253,5 +254,62 @@ test('desktop placement rejects foreign and passed anchors, and cannot drag flig
   assert.throws(()=>act('schedule',{idea_id:id,day_id:a,placement:{before_id:null,revision:getTrip(t).revision}}),/booking details/);
  }
  assert.equal(appState(lance,t).dayItems.length,0);
+});
+test('new dated days are inserted chronologically, equal dates stay stable, undated days append',()=>{
+ const {t,a,b}=fixture(),add=(title:string,date:string|null)=>String(act('addDay',{trip_id:t,title,date}).dayId);
+ const flexible=add('Whenever',null),early=add('Early','2027-04-01'),same=add('Same date','2027-04-03'),later=add('Later','2027-04-04');
+ assert.deepEqual(appState(lance,t).days.map(d=>d.id),[early,a,b,same,later,flexible]);
+ const last=add('Another flexible day',null);
+ assert.equal(appState(lance,t).days.at(-1)?.id,last);
+});
+test('day dragging and undo preserve IDs, dates, flights, bookings, notes, reactions and all placements',()=>{
+ const {t,a,b,idea}=fixture(),one=idea('Keep this note'),two=idea('Keep this stop');
+ for(const [id,timing] of [[one,'09:00 · Coffee first'],[two,'Afternoon']])act('schedule',{idea_id:id,day_id:a,timing});
+ act('reaction',{idea_id:one,response:'love'});act('priority',{idea_id:one,enabled:true});act('comment',{idea_id:one,body:'Keep my comment'});
+ const flight=String(act('createIdea',{trip_id:t,title:'Flight',category:'flight',booked:true,details:{departure:'2027-04-02T09:00'}}).ideaId);
+ act('schedule',{idea_id:flight,day_id:a,timing:'09:00'});
+ const before=appState(lance,t),result=act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,a]}),after=appState(lance,t);
+ assert.deepEqual(after.days.map(d=>d.id),[b,a]);assert.deepEqual(after.days.map(d=>d.position),[1,2]);
+ assert.deepEqual(after.days.map(({position,...d})=>d).sort((x,y)=>x.id.localeCompare(y.id)),before.days.map(({position,...d})=>d).sort((x,y)=>x.id.localeCompare(y.id)));
+ assert.deepEqual(after.dayItems,before.dayItems);assert.deepEqual(after.ideas,before.ideas);assert.deepEqual(after.comments,before.comments);
+ act('reorderDays',{trip_id:t,revision:result.revision,day_ids:[a,b]});assert.deepEqual(appState(lance,t).days,before.days);
+});
+test('day ordering rejects stale moves, stale undo, duplicate, missing and foreign days atomically',()=>{
+ const {t,a,b}=fixture(),other=fixture(),revision=getTrip(t).revision;
+ act('editDay',{id:a,revision,title:'An edit from Tina',date:'2027-04-02'});
+ assert.throws(()=>act('reorderDays',{trip_id:t,revision,day_ids:[b,a]}),/plan changed/);
+ const before=appState(lance,t);
+ for(const ids of [[a,a],[a],[a,other.a],[a,b,other.a]])assert.throws(()=>act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:ids}),/days from this trip/);
+ assert.deepEqual(appState(lance,t).days,before.days);assert.equal(getTrip(t).revision,before.trip!.revision);
+ const move=act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,a]});
+ act('addDay',{trip_id:t,title:'Added by Tina'});
+ assert.throws(()=>act('reorderDays',{trip_id:t,revision:move.revision,day_ids:[a,b]}),/plan changed/);
+ assert.deepEqual(appState(lance,t).days.slice(0,2).map(d=>d.id),[b,a]);
+});
+test('title-only edits and removing a date retain manual order; assigning a date moves only that day',()=>{
+ const {t,a,b}=fixture();act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,a]});
+ act('editDay',{id:b,revision:getTrip(t).revision,title:'New title',date:'2027-04-03'});
+ assert.deepEqual(appState(lance,t).days.map(d=>d.id),[b,a]);
+ act('editDay',{id:b,revision:getTrip(t).revision,title:'Flexible',date:null});
+ assert.deepEqual(appState(lance,t).days.map(d=>d.id),[b,a]);
+ act('editDay',{id:b,revision:getTrip(t).revision,title:'Later',date:'2027-04-05'});
+ assert.deepEqual(appState(lance,t).days.map(d=>d.id),[a,b]);
+});
+test('sort by date preserves flexible-day slots, same-date order, and highlights only adjacent dated inversions',()=>{
+ const {t,a,b}=fixture(),u=String(act('addDay',{trip_id:t,title:'Flexible'}).dayId),same=String(act('addDay',{trip_id:t,title:'Same date',date:'2027-04-03'}).dayId);
+ act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,u,same,a]});
+ const days=appState(lance,t).days;
+ assert.deepEqual([...conflictingDayDates(days)],[same,a]);
+ const sorted=sortDatedDays(days);assert.deepEqual(sorted.map(d=>d.id),[a,u,b,same]);assert.equal(conflictingDayDates(sorted).size,0);
+ const result=act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:sorted.map(d=>d.id)});
+ assert.deepEqual(appState(lance,t).days.map(d=>d.id),[a,u,b,same]);
+ act('reorderDays',{trip_id:t,revision:result.revision,day_ids:days.map(d=>d.id)});assert.deepEqual(appState(lance,t).days,days);
+ assert.deepEqual(moveDayBefore([a,b,u],u,a),[u,a,b]);assert.deepEqual(moveDayBefore([a,b,u],a,null),[b,u,a]);
+ assert.deepEqual(moveDayBefore([a,b,u],a,a),[a,b,u]);assert.deepEqual(moveDayBefore([a,b,u],a,'missing'),[a,b,u]);
+ assert.deepEqual(positionDatedDay([],days[1]).map(d=>d.id),[u]);
+});
+test('accepting Scout day drafts also inserts by date without moving the existing days',()=>{
+ const {t,a,b}=fixture(),j=job(t,null),result=act('applyDayDraft',{job_id:j,version:1,draft:{title:'Before Porto',date:'2027-04-01',stops:[]}});
+ assert.deepEqual(appState(lance,t).days.map(d=>d.id),[result.dayId,a,b]);
 });
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});
