@@ -54,10 +54,11 @@ export function PlaceMore({place,tripId,entityId}:{place:Place;tripId:string;ent
 }
 export function SavedRestaurant({idea}:{idea:Idea}){
  const id=savedPlaceId(idea.details);
- return idea.category==='food'&&id?<RestaurantDetails key={id} tripId={idea.trip_id} placeId={id} title={idea.title}/>:<SavedPlaceDetails idea={idea}/>;
+ return idea.category==='food'&&id?<RestaurantDetails key={id} tripId={idea.trip_id} placeId={id} title={idea.title}/>:<SavedPlaceDetails key={`${idea.id}:${id}`} idea={idea}/>;
 }
 function SavedPlaceDetails({idea}:{idea:Idea}){
- const [place,setPlace]=useState<Place|null>(null),[open,setOpen]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0);const id=savedPlaceId(idea.details);
- useEffect(()=>{if(!id||!open||place)return;let active=true;setError('');request('/api/places',{action:'details',trip_id:idea.trip_id,entity_id:idea.id}).then(r=>{if(active)setPlace(r.place);}).catch(e=>{if(active)setError(e instanceof Error?e.message:'Could not load the latest details.');});return()=>{active=false;};},[id,idea.id,idea.trip_id,open,place,retry]);
- return <section className="saved-restaurant"><details onToggle={e=>setOpen(e.currentTarget.open)}><summary>Reviews & hours</summary>{open?place?<><PlaceFacts place={place} compact/>{place.price?<div className="restaurant-place"><dl><div><dt>Price</dt><dd>{place.price}</dd></div></dl></div>:null}<PlaceMore place={place} tripId={idea.trip_id} entityId={idea.id}/></>:error?<p role="status">{error} <button className="text-button" onClick={()=>setRetry(n=>n+1)}>Try again</button></p>:<p role="status">Getting the latest details…</p>:null}</details></section>;
+ const [place,setPlace]=useState<Place|null>(null),[started,setStarted]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0);const id=savedPlaceId(idea.details);
+ // A disclosure hides its contents without discarding a paid lookup or reviews.
+ useEffect(()=>{if(!id||!started||place)return;let active=true;setError('');request('/api/places',{action:'details',trip_id:idea.trip_id,entity_id:idea.id}).then(r=>{if(active)setPlace(r.place);}).catch(e=>{if(active)setError(e instanceof Error?e.message:'Could not load the latest details.');});return()=>{active=false;};},[id,idea.id,idea.trip_id,started,place,retry]);
+ return <section className="saved-restaurant"><details onToggle={e=>{if(e.currentTarget.open)setStarted(true);}}><summary>Reviews & hours</summary>{started?place?<><PlaceFacts place={place} compact/>{place.price?<div className="restaurant-place"><dl><div><dt>Price</dt><dd>{place.price}</dd></div></dl></div>:null}<PlaceMore place={place} tripId={idea.trip_id} entityId={idea.id}/></>:error?<p role="status">{error} <button className="text-button" onClick={()=>setRetry(n=>n+1)}>Try again</button></p>:<p role="status">Getting the latest details…</p>:null}</details></section>;
 }

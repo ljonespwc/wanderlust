@@ -24,7 +24,12 @@ export async function publicGet(value:string,maxBytes=1_500_000,redirects=0):Pro
       lookup:((_hostname:unknown,_options:unknown,callback:(error:Error|null,address:string,family:number)=>void)=>callback(null,address.address,address.family)) as never
     },res=>{
       const status=res.statusCode||500;
-      if(status>=300&&status<400&&res.headers.location){res.resume();resolve({bytes:Buffer.alloc(0),type:'',location:new URL(res.headers.location,u).href,status});return;}
+      if(status>=300&&status<400&&res.headers.location){
+        res.resume();
+        try{resolve({bytes:Buffer.alloc(0),type:'',location:new URL(res.headers.location,u).href,status});}
+        catch{reject(new Error('The source returned an invalid redirect.'));}
+        return;
+      }
       if(status<200||status>=300){res.resume();reject(new Error(`Source returned HTTP ${status}.`));return;}
       const chunks:Buffer[]=[];let size=0;
       res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>maxBytes)request.destroy(new Error('The source response is too large.'));else chunks.push(chunk);});

@@ -50,9 +50,10 @@ export function ideaDetailResearch(idea:Pick<Idea,'id'|'enriched'|'details'>&Par
  const activeJob=jobs.find(j=>j.status==='queued'||j.status==='researching'),latest=jobs[0];
  const reviewJob=latest?.status==='ready'&&state.candidates.some(c=>c.job_id===latest.id&&c.target_idea_id===idea.id&&c.status==='pending'&&(idea.category==='food'?hasRestaurantTips(c.details):hasPracticalDetails(c.details)))?latest:undefined;
  // A search attempt, photo, booking flag, or evidence note alone is not completed research.
- const saved=Boolean(idea.enriched&&(idea.category==='food'?hasRestaurantTips(idea.details):hasPracticalDetails(idea.details)));
+ const hasDetails=idea.category==='food'?hasRestaurantTips(idea.details):hasPracticalDetails(idea.details);
+ const saved=Boolean(idea.enriched&&hasDetails);
  const status=activeJob?'finding':reviewJob?'review':saved?'saved':'fill';
- return {jobs,activeJob,reviewJob,saved,status,checkedAt:saved?(idea.category==='food'?idea.details._restaurantTipsCheckedAt:idea.details.evidenceDate||idea.details.checkedAt):undefined};
+ return {jobs,activeJob,reviewJob,hasDetails,saved,status,checkedAt:saved?(idea.category==='food'?idea.details._restaurantTipsCheckedAt:idea.details.evidenceDate||idea.details.checkedAt):undefined};
 }
 // Keep existing bookmarks and callers using the former view working.
 export function tripUrl(trip:string,view:TripView|'favourites'='ideas',extra:Record<string,string|undefined>={}){const p=new URLSearchParams({trip,view:view==='favourites'?'ideas':view});if(view==='favourites')p.set('show','favourites');for(const [k,v] of Object.entries(extra))if(v)p.set(k,v);return `/?${p}`;}

@@ -8,11 +8,12 @@ import {ScoutWait} from './Delight';
 import {LinkPreview} from './LinkPreview';
 import {IdeaPhoto} from './IdeaPhoto';
 import {linkImport} from '@/lib/link-import';
+import {ideaFormDraft,recoverIdeaDraft,unchangedIdeaDraft,type FormDraft} from '@/lib/idea-draft';
 import {FlightForm,FlightFields} from './Flights';
 import {flightDetails,flightTitle} from '@/lib/bookings';
 import {readDraft,writeDraft,clearDraft} from './Workspace';
 import {hasPhotoSubject} from '@/lib/photo-types';
-import {categories,categoryLabels,detailFields,type AppState,type Idea,type IdeaDraft,type Details,type Candidate} from '@/lib/types';
+import {categories,categoryLabels,detailFields,type AppState,type Idea,type IdeaDraft,type Candidate} from '@/lib/types';
 
 export function IdeaCapture({open,flight=false,userId,tripId,state,act,refresh,onClose,onSaved,onFlightsSaved}:{open:boolean;flight?:boolean;userId:string;tripId:string;state:AppState;act:Act;refresh:()=>Promise<void>;onClose:()=>void;onSaved:(id:string)=>void;onFlightsSaved:(ids:string[],plan:boolean)=>void}){
  const [started,setStarted]=useState(open),[flightMode,setFlightMode]=useState(flight);
@@ -21,13 +22,11 @@ export function IdeaCapture({open,flight=false,userId,tripId,state,act,refresh,o
  // Closing keeps the draft and staged file; saving removes them.
  return open||started?<Dialog title={flightMode?'Add a flight':'Add an idea'} open={open} onClose={onClose} wide><div hidden={flightMode}><IdeaForm active={!flightMode} draftKey={`${userId}:idea-capture:${tripId}`} tripId={tripId} state={state} act={act} refresh={refresh} onSaved={id=>{setStarted(false);onSaved(id);}}/></div>{flightMode?<FlightForm tripId={tripId} userId={userId} aiReady={state.aiReady} act={act} onSaved={(ids,plan)=>{setStarted(false);onFlightsSaved(ids,plan);}}/>:null}</Dialog>:null;
 }
-type FormDraft=IdeaDraft&{booked:boolean;jobId:string;candidateId:string;saved?:{id:string;revision:number}};
 function initialDraft(idea:Idea|undefined,draftKey?:string):FormDraft{
  const old=draftKey?readDraft<Record<string,string|boolean>>(draftKey,{}):{};
- const details:Details={...idea?.details};
- if(typeof details.amount_minor==='number')details.price=String(details.amount_minor/10**Number(details.currency_digits??2));
+ const base=ideaFormDraft(idea),details=base.details;
  for(const [key,value] of Object.entries(old))if(key.startsWith('detail.'))details[key.slice(7)]=String(value);
- const value:FormDraft={title:String(old.title??idea?.title??''),category:draftKey?readDraft(draftKey+':category',idea?.category||'other'):idea?.category||'other',url:String(old.url??idea?.url??''),location:String(old.location??idea?.location??''),note:String(old.note??idea?.note??''),details,booked:Boolean(old.booked??idea?.booked),jobId:'',candidateId:''};
+ const value:FormDraft={...base,title:String(old.title??base.title),category:draftKey?readDraft(draftKey+':category',base.category):base.category,url:String(old.url??base.url),location:String(old.location??base.location),note:String(old.note??base.note),details,booked:Boolean(old.booked??base.booked)};
  return draftKey?readDraft(draftKey+':form',value):value;
 }
 function ideaValues(form:FormDraft,photo:boolean):IdeaDraft{
@@ -41,9 +40,10 @@ function ideaValues(form:FormDraft,photo:boolean):IdeaDraft{
 const fieldName=(key:string)=>Object.hasOwn(activityTipLabels,key)?activityTipLabels[key]:key.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase());
 
 export function IdeaForm({idea:currentIdea,tripId,state,act,refresh,onSaved,draftKey,active=true}:{active?:boolean;idea?:Idea;tripId:string;state?:AppState;act:Act;refresh:()=>Promise<void>;onSaved:(id:string)=>void;draftKey?:string}){
- const [idea]=useState(()=>draftKey?readDraft<Idea|undefined>(draftKey+':base',currentIdea):currentIdea);
+ const [recovery]=useState(()=>{const base=draftKey?readDraft<Idea|undefined>(draftKey+':base',currentIdea):currentIdea;return recoverIdeaDraft(currentIdea,base,initialDraft(base,draftKey));});
+ const idea=recovery.idea;
  const [flightSchedule]=useState(()=>state?.dayItems.find(i=>i.idea_id===currentIdea?.id));
- const [form,setForm]=useState(()=>initialDraft(idea,draftKey));
+ const [form,setForm]=useState(recovery.form);
  const [photo,setPhoto]=useState<PhotoSelection|null>(null),[photoBusy,setPhotoBusy]=useState(false),[scoutBusy,setScoutBusy]=useState(false),[scoutError,setScoutError]=useState('');
  const [photosOpen,setPhotosOpen]=useState(!idea?.media.length);
  const [detailsOpen,setDetailsOpen]=useState(()=>Boolean(idea&&Object.entries(form.details).some(([key,value])=>!key.startsWith('_')&&!['photoCredit','evidenceDate','evidenceNotes','checkInDate','checkOutDate'].includes(key)&&value!==''&&value!==null)));
@@ -51,7 +51,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,refresh,onSaved,draf
  const completed=useRef(false);
  const photoSection=useRef<HTMLElement>(null);
  const titleInput=useRef<HTMLInputElement>(null),requestId=useRef(0);
- useEffect(()=>{if(draftKey&&!completed.current){writeDraft(draftKey+':form',form);if(idea)writeDraft(draftKey+':base',idea);}},[draftKey,form,idea]);
+ useEffect(()=>{if(draftKey&&!completed.current){if(unchangedIdeaDraft(form,idea)){for(const suffix of ['',':form',':base',':category'])clearDraft(draftKey+suffix);}else{writeDraft(draftKey+':form',form);if(idea)writeDraft(draftKey+':base',idea);}}},[draftKey,form,idea]);
  useEffect(()=>()=>{requestId.current++;},[]);
  const job=state?.jobs.find(j=>j.id===form.jobId),pending=Boolean(job&&['queued','researching'].includes(job.status));
  const candidate=state?.candidates.find(c=>c.job_id===job?.id&&c.status!=='dismissed');
@@ -112,10 +112,11 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,refresh,onSaved,draf
    {idea?.media.length&&!photo?<div className="capture-current-photo"><IdeaPhoto idea={{...idea,media:idea.media.slice(0,1)}} full/></div>:null}
    {photosOpen||photo?<PhotoPicker compact context={{kind:'idea',tripId,ideaId:idea?.id,title:form.title,category:form.category}} fromForm searchDisabled={!hasPhotoSubject({title:form.title,url:form.url})} value={photo} onChange={setPhoto} onBusy={setPhotoBusy}/>:null}
   </section>
-  <details className="capture-extras" open={detailsOpen} onToggle={e=>setDetailsOpen(e.currentTarget.open)}><summary>Practical details</summary><div className="practical-fields"><div className="form-row">{[...namedFields,...extraFields.map(k=>[k,fieldName(k)])].map(([key,label])=>{
+  {namedFields.length||extraFields.length?<details className="capture-extras" open={detailsOpen} onToggle={e=>setDetailsOpen(e.currentTarget.open)}><summary>Practical details</summary><div className="practical-fields"><div className="form-row">{[...namedFields,...extraFields.map(k=>[k,fieldName(k)])].map(([key,label])=>{
    const multiline=!['duration','startTime','nights','distance','elevation','difficulty','departure','arrival','departureZone','arrivalZone','stops'].includes(key)||String(idea?.details[key]??'').length>40;
    return <label key={key} className={multiline?'practical-field-wide':undefined}>{label}{multiline?<textarea name={`detail.${key}`} value={String(details[key]??'')} rows={3} onChange={e=>detail(key,e.target.value)}/>:<input name={`detail.${key}`} value={String(details[key]??'')} onChange={e=>detail(key,e.target.value)}/>}</label>;
-  })}</div><details className="capture-cost" open={costOpen} onToggle={e=>setCostOpen(e.currentTarget.open)}><summary>Cost <span>optional</span></summary><div className="form-row three"><label>Price<input name="detail.price" inputMode="decimal" value={String(details.price??'')} onChange={e=>detail('price',e.target.value)} placeholder="Unknown"/></label><label>Currency<input name="detail.currency" value={String(details.currency??'')} onChange={e=>detail('currency',e.target.value)} placeholder="EUR" maxLength={3}/></label><label>Price is for<input name="detail.priceBasis" value={String(details.priceBasis??'')} onChange={e=>detail('priceBasis',e.target.value)} placeholder="Total / per person / per night"/></label></div><div className="form-row"><label>Price checked on<input name="detail.checkedAt" type="date" value={String(details.checkedAt??'')} onChange={e=>detail('checkedAt',e.target.value)}/></label><label>People included<input name="detail.partySize" value={String(details.partySize??'')} onChange={e=>detail('partySize',e.target.value)}/></label></div></details></div></details>
+  })}</div></div></details>:null}
+  <details className="capture-cost" open={costOpen} onToggle={e=>setCostOpen(e.currentTarget.open)}><summary>Cost <span>optional</span></summary><div className="form-row three"><label>Price<input name="detail.price" inputMode="decimal" value={String(details.price??'')} onChange={e=>detail('price',e.target.value)} placeholder="Unknown"/></label><label>Currency<input name="detail.currency" value={String(details.currency??'')} onChange={e=>detail('currency',e.target.value)} placeholder="EUR" maxLength={3}/></label><label>Price is for<input name="detail.priceBasis" value={String(details.priceBasis??'')} onChange={e=>detail('priceBasis',e.target.value)} placeholder="Total / per person / per night"/></label></div><div className="form-row"><label>Price checked on<input name="detail.checkedAt" type="date" value={String(details.checkedAt??'')} onChange={e=>detail('checkedAt',e.target.value)}/></label><label>People included<input name="detail.partySize" value={String(details.partySize??'')} onChange={e=>detail('partySize',e.target.value)}/></label></div></details>
   <section className="capture-source-booking" aria-label="Source and booking information">{idea?linkFields:null}
   <div className={`capture-booking${form.booked?' is-booked':''}`}><label className="check-label"><input name="booked" type="checkbox" checked={form.booked} onChange={e=>setForm(f=>({...f,booked:e.target.checked}))}/>Already booked</label>
   {form.category==='stay'?<div className="form-row"><label>Check-in <span>optional</span><input name="detail.checkInDate" type="date" value={String(details.checkInDate||'')} onInput={e=>detail('checkInDate',e.currentTarget.value)}/></label><label>Check-out <span>optional</span><input name="detail.checkOutDate" type="date" value={String(details.checkOutDate||'')} onInput={e=>detail('checkOutDate',e.currentTarget.value)}/></label></div>:null}</div>
