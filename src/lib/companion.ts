@@ -67,7 +67,7 @@ export function recordActivity(e:Event){
 type Row=Record<string,string|number|null>;
 const contentTables=['trips','ideas','reactions','comments','trip_days','day_items'] as const;
 export function captureContent(){return Object.fromEntries(contentTables.map(t=>[t,db().prepare(`SELECT * FROM ${t}`).all()])) as Record<typeof contentTables[number],Row[]>;}
-export function recordContentChanges(user:Person,before:ReturnType<typeof captureContent>,after:ReturnType<typeof captureContent>){
+export function recordContentChanges(user:Person,before:ReturnType<typeof captureContent>,after:ReturnType<typeof captureContent>,daySetupTripId?:string){
  const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
  const fields=(r:Row,keys:string[])=>keys.map(k=>r[k]);
  const event=(tripId:unknown,kind:string,entityId:unknown,title:unknown,detail='')=>recordActivity({tripId:String(tripId),actorId:user.id,kind,entityId:String(entityId),title:String(title),detail});
@@ -95,7 +95,11 @@ export function recordContentChanges(user:Person,before:ReturnType<typeof captur
   if(priorityChanged&&latest.must_do)updateGuide(user.id,{starSeen:true});
   if(latest.response!==baseline.response&&latest.response)updateGuide(user.id,{reacted:true});
  }
- for(const d of after.trip_days){const old=before.trip_days.find(x=>x.id===d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,d.title,old?'updated':'added a day:');}
+ if(daySetupTripId){
+  const added=after.trip_days.filter(d=>d.trip_id===daySetupTripId&&!before.trip_days.some(old=>old.id===d.id));
+  if(added.length)event(daySetupTripId,'day',added[0].id,`${added.length} ${added.length===1?'day':'days'}`,'set up');
+ }
+ for(const d of after.trip_days){if(d.trip_id===daySetupTripId)continue;const old=before.trip_days.find(x=>x.id===d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,d.title,old?'updated':'added a day:');}
  const ids=new Set([...before.day_items,...after.day_items].map(x=>x.idea_id));
  for(const id of ids){const old=before.day_items.find(x=>x.idea_id===id),next=after.day_items.find(x=>x.idea_id===id);if(equal(old,next))continue;const i=after.ideas.find(x=>x.id===id)!;event(i.trip_id,'schedule',i.id,i.title,next?'changed the plan for':'unscheduled');}
 }

@@ -2,7 +2,7 @@ import type { CompanionState } from './companion-types';
 import type {TravelStyle} from './travel-style';
 import type { Dining } from './place-types';
 import type {ScoutScope} from './scout';
-export type Category = 'stay'|'flight'|'activity'|'tour'|'hike'|'food'|'other';
+export type Category = 'stay'|'flight'|'train'|'activity'|'tour'|'hike'|'food'|'other';
 export type Source = { title:string; url:string };
 export type Details = Record<string,string|number|null>;
 export type Person = {id:string;name:string;image?:string|null};
@@ -20,11 +20,14 @@ export type Candidate = {id:string;job_id:string;trip_id:string;title:string;cat
 export type IdeaDraft = Pick<Idea,'title'|'category'|'url'|'location'|'note'|'details'>;
 export type Job = {id:string;trip_id:string;kind:string;brief:string;status:'queued'|'researching'|'ready'|'failed'|'cancelled';summary:string;error:string;trip_revision:number;created_at:string;selected_ids:string[];sources:Source[];planning?:Planning;dining?:Dining;capture?:IdeaDraft;scout?:ScoutScope};
 export type AppState = {canShare?:boolean;travelStyle:TravelStyle;user:Person;people:Person[];trips:Trip[];trip:Trip|null;ideas:Idea[];comments:Comment[];days:Day[];dayItems:DayItem[];jobs:Job[];candidates:Candidate[];aiReady:boolean;placesReady?:boolean;mapsReady?:boolean;companion:CompanionState};
-export const categories:Category[] = ['stay','flight','activity','tour','hike','food','other'];
-export const categoryLabels:Record<Category,string> = {stay:'Stays',flight:'Flights',activity:'Activities',tour:'Tours',hike:'Hikes',food:'Food',other:'Other'};
+export const categories:Category[] = ['stay','flight','train','activity','tour','hike','food','other'];
+export const categoryLabels:Record<Category,string> = {stay:'Stays',flight:'Flights',train:'Trains',activity:'Activities',tour:'Tours',hike:'Hikes',food:'Food',other:'Other'};
 export const detailFields:Record<Category,[string,string][]> = {
  stay:[['dates','Stay dates'],['nights','Nights'],['cancellation','Cancellation notes']],
  flight:[['airports','Airports'],['departure','Local departure date and time'],['departureZone','Departure time zone'],['arrival','Local arrival date and time'],['arrivalZone','Arrival time zone'],['stops','Stops'],['duration','Duration'],['baggage','Baggage / fare notes']],
+ train:[],
  activity:[['duration','Duration'],['startTime','Required start time']],tour:[['duration','Duration'],['startTime','Required start time']],
  hike:[['distance','Distance'],['elevation','Elevation gain'],['difficulty','Difficulty'],['duration','Typical duration'],['access','Seasonal / access notes']],food:[],other:[]
 };
+
+export const isTransportCategory=(category:string)=>category==='flight'||category==='train';

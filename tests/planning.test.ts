@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate,getTrip} from '../src/lib/store';
 import {activityLink} from '../src/lib/companion-types';
-import {conflictingDayDates,moveDayBefore,positionDatedDay,sortDatedDays} from '../src/lib/day-order';
+import {calendarDayTitle,conflictingDayDates,moveDayBefore,positionDatedDay,sortDatedDays,tripDayDates} from '../src/lib/day-order';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-planning-'));
 process.env.WANDERLUST_DATA_DIR=directory;
 process.env.BETTER_AUTH_SECRET='isolated-planning-test-secret-not-used-by-live';
@@ -312,4 +312,66 @@ test('accepting Scout day drafts also inserts by date without moving the existin
  const {t,a,b}=fixture(),j=job(t,null),result=act('applyDayDraft',{job_id:j,version:1,draft:{title:'Before Porto',date:'2027-04-01',stops:[]}});
  assert.deepEqual(appState(lance,t).days.map(d=>d.id),[result.dayId,a,b]);
 });
+
+function setupDays(t:string){const trip=getTrip(t);return act('createTripDays',{trip_id:t,start_date:trip.start_date,end_date:trip.end_date});}
+function changeTripDates(t:string,start_date:string|null,end_date:string|null){const trip=getTrip(t);act('editTrip',{...trip,archived:Boolean(trip.archived),start_date,end_date});}
+test('trip setup creates inclusive calendar days once, with one activity update and no duplicate retry writes',()=>{
+ const t=String(act('createTrip',{title:'January getaway',start_date:'2027-01-04',end_date:'2027-01-15'}).tripId);
+ const revision=getTrip(t).revision,result=setupDays(t),state=appState(lance,t);
+ assert.equal((result.dayIds as string[]).length,12);assert.equal(state.days.length,12);
+ assert.deepEqual(state.days.map(d=>d.date),tripDayDates('2027-01-04','2027-01-15'));
+ assert.deepEqual(state.days.map(d=>d.position),Array.from({length:12},(_,i)=>i+1));
+ assert.equal(state.days[0].title,'Monday, Jan 4');assert.equal(state.days.at(-1)?.title,'Friday, Jan 15');
+ assert.equal(state.trip!.revision,revision+1);assert.deepEqual(state.dayItems,[]);
+ const updates=db().prepare("SELECT * FROM activity WHERE trip_id=? AND kind='day'").all(t) as {title:string;detail:string}[];
+ assert.equal(updates.length,1);assert.equal(updates[0].title,'12 days');assert.equal(updates[0].detail,'set up');
+ // Another planner or retry can submit the same range safely.
+ assert.deepEqual(mutate(tina,{action:'createTripDays',data:{trip_id:t,start_date:'2027-01-04',end_date:'2027-01-15'}}).dayIds,[]);
+ assert.deepEqual(appState(lance,t).days,state.days);assert.equal(getTrip(t).revision,state.trip!.revision);
+ assert.equal((db().prepare("SELECT count(*) n FROM activity WHERE trip_id=? AND kind='day'").get(t) as {n:number}).n,1);
+});
+test('setup fills only missing dates, preserving manual order, duplicate-date days, flexible days, flights and placements',()=>{
+ const {t,a,b,idea}=fixture(),i=idea('Keep everything');act('schedule',{idea_id:i,day_id:a,timing:'Lunch and a walk'});
+ act('reaction',{idea_id:i,response:'love'});act('priority',{idea_id:i,enabled:true});act('comment',{idea_id:i,body:'Keep this note'});
+ const flexible=String(act('addDay',{trip_id:t,title:'Whenever'}).dayId),same=String(act('addDay',{trip_id:t,title:'Evening plans',date:'2027-04-03'}).dayId);
+ const flight=String(act('createIdea',{trip_id:t,title:'Outbound flight',category:'flight',booked:true}).ideaId);act('schedule',{idea_id:flight,day_id:b,timing:'09:00'});
+ act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,a,same,flexible]});
+ changeTripDates(t,'2027-04-01','2027-04-05');const before=appState(lance,t),existing=new Set(before.days.map(d=>d.id));
+ const result=setupDays(t),after=appState(lance,t);assert.equal((result.dayIds as string[]).length,3);
+ assert.deepEqual(after.days.filter(d=>existing.has(d.id)).map(({position,...d})=>d),before.days.map(({position,...d})=>d));
+ assert.deepEqual(after.dayItems,before.dayItems);assert.deepEqual(after.ideas,before.ideas);assert.deepEqual(after.comments,before.comments);
+ assert.equal(after.days.filter(d=>d.date==='2027-04-03').length,2);
+ assert.deepEqual(after.days.filter(d=>!existing.has(d.id)).map(d=>d.date),['2027-04-01','2027-04-04','2027-04-05']);
+});
+test('trip date changes only offer setup: extension adds missing days and shortening deletes nothing',()=>{
+ const t=String(act('createTrip',{title:'Flexible getaway',start_date:'2027-01-04',end_date:'2027-01-05'}).tripId);setupDays(t);
+ const before=appState(lance,t).days;changeTripDates(t,'2027-01-03','2027-01-06');assert.deepEqual(appState(lance,t).days,before);
+ assert.throws(()=>act('createTripDays',{trip_id:t,start_date:'2027-01-04',end_date:'2027-01-05'}),/trip dates changed/);
+ assert.deepEqual(appState(lance,t).days,before);assert.equal((setupDays(t).dayIds as string[]).length,2);
+ const extended=appState(lance,t).days;changeTripDates(t,'2027-01-04','2027-01-05');assert.deepEqual(setupDays(t).dayIds,[]);
+ assert.deepEqual(appState(lance,t).days,extended);
+});
+test('editing a generated day date updates its calendar label without replacing custom names',()=>{
+ const t=String(act('createTrip',{title:'Calendar labels',start_date:'2027-01-04',end_date:'2027-01-04'}).tripId);setupDays(t);
+ const day=appState(lance,t).days[0];
+ act('editDay',{id:day.id,revision:getTrip(t).revision,title:day.title,date:'2027-01-05'});
+ assert.equal(appState(lance,t).days[0].title,'Tuesday, Jan 5');
+ act('editDay',{id:day.id,revision:getTrip(t).revision,title:'Tuesday, Jan 5',date:null});
+ assert.equal(appState(lance,t).days[0].title,'Day 1');
+ act('editDay',{id:day.id,revision:getTrip(t).revision,title:'Joshua Tree',date:'2027-01-06'});
+ act('editDay',{id:day.id,revision:getTrip(t).revision,title:'Joshua Tree',date:'2027-01-07'});
+ assert.equal(appState(lance,t).days[0].title,'Joshua Tree');
+});
+test('setup handles single days, leap years, year boundaries, DST and missing dates',()=>{
+ assert.deepEqual(tripDayDates('2028-02-28','2028-03-01'),['2028-02-28','2028-02-29','2028-03-01']);
+ assert.deepEqual(tripDayDates('2027-12-31','2028-01-01'),['2027-12-31','2028-01-01']);
+ assert.deepEqual(tripDayDates('2027-03-13','2027-03-15'),['2027-03-13','2027-03-14','2027-03-15']);
+ assert.deepEqual(tripDayDates('2027-02-30','2027-03-02'),[]);assert.deepEqual(tripDayDates('2027-01-05','2027-01-04'),[]);
+ assert.deepEqual(tripDayDates(null,'2027-01-04'),[]);assert.deepEqual(tripDayDates('2027-01-04',null),[]);
+ const t=String(act('createTrip',{title:'No dates yet'}).tripId);assert.throws(()=>setupDays(t),/start and end date/);
+ assert.equal(appState(lance,t).days.length,0);
+ changeTripDates(t,'2027-01-04','2027-01-04');setupDays(t);assert.equal(appState(lance,t).days.length,1);
+ assert.equal(appState(lance,t).days[0].title,calendarDayTitle('2027-01-04'));
+});
+
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

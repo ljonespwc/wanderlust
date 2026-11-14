@@ -7,8 +7,8 @@ export function PracticalFacts({idea,details=idea.details,googleRestaurant=false
  const restaurant=idea.category==='food';
  const tips=restaurant&&hasRestaurantTips(details)?restaurantTipFields(details):hasActivityTips(details)?activityTipFields(details):[];
  const rawPrice=details.price!==undefined&&details.price!==null&&details.price!=='';
- const facts=Object.entries(details).filter(([k,v])=>!k.startsWith('_')&&!['amount_minor','currency_digits','evidenceDate','evidenceNotes','checkedAt','photoCredit'].includes(k)&&(k!=='currency'||rawPrice)&&v!==''&&v!==null&&!tips.some(([key])=>key===k)&&!(googleRestaurant&&isGoogleRestaurantFact(k)));
- const amount=!rawPrice&&typeof details.amount_minor==='number',booking=Boolean(idea.booked)||['stay','flight','tour'].includes(idea.category);
+ const facts=Object.entries(details).filter(([k,v])=>!(idea.category==='train'&&['origin','destination','operator','trainNumber','departure','arrival'].includes(k))&&!k.startsWith('_')&&!['amount_minor','currency_digits','evidenceDate','evidenceNotes','checkedAt','photoCredit'].includes(k)&&(k!=='currency'||rawPrice)&&v!==''&&v!==null&&!tips.some(([key])=>key===k)&&!(googleRestaurant&&isGoogleRestaurantFact(k)));
+ const amount=!rawPrice&&typeof details.amount_minor==='number',booking=Boolean(idea.booked)||['stay','flight','train','tour'].includes(idea.category);
  const notes=restaurant&&details._restaurantTipsVersion==='1'?details._restaurantTipsNotes:details.evidenceNotes;
  return <div className="practical-content">
   {facts.length||amount||booking?<section className="idea-facts"><dl>

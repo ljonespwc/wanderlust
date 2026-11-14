@@ -6,7 +6,7 @@ import {checkWritable} from './accounts';
 import {HttpError} from './errors';
 import {validDate,validLocalTime} from './bookings';
 import {emptyTripPageOptions,projectTripPage,pagePhotos,pageCount,type PageIdea,type PagePhoto,type TripPageSource,type TripPageOptions} from './trip-page-view';
-import type {Person,Category} from './types';
+import {isTransportCategory,type Person,type Category} from './types';
 
 const ids=z.array(z.string().min(1).max(80)).max(2000).transform(a=>[...new Set(a)]);
 export const pageOptionsSchema=z.object({mode:z.enum(['plan','highlights']),showDates:z.boolean(),showPhotos:z.boolean().default(false),includeStays:z.boolean(),includeFlights:z.boolean(),excludedIdeas:ids,excludedDays:ids,selectedIdeas:ids,sharedBy:z.string().trim().max(120).default(''),intro:z.string().trim().max(500),captions:z.record(z.string().min(1).max(80),z.string().trim().max(300)).refine(v=>Object.keys(v).length<=2000).default({})}).strict();
@@ -32,7 +32,7 @@ export function tripPageSource(tripId:string):TripPageSource{
   const d=JSON.parse(i.details) as Record<string,unknown>;
   const numericFact=(key:string,unit:string)=>typeof d[key]==='number'||typeof d[key]==='string'&&/^\d+(?:\.\d+)?(?:\s*(?:km|m|mi|ft|hours?|hrs?|minutes?|mins?))?$/.test(d[key] as string)?`${d[key]}${typeof d[key]==='number'?` ${unit}`:''}`:'';
   const facts=i.category==='hike'?[numericFact('distance','km'),numericFact('duration','hours')].filter(Boolean):[];
-  return {id:i.id,title:i.title,category:i.category,location:i.category==='stay'||i.category==='flight'?'':i.location,photo:photo(photos.find(p=>p.idea_id===i.id&&p.id===d._photoId)||photos.find(p=>p.idea_id===i.id),d),facts,dates:i.category==='stay'?range(d.checkInDate,d.checkOutDate):'',...(i.category==='flight'?{flight:{origin:/^[A-Z]{3}$/.test(String(d.origin))?String(d.origin):'',destination:/^[A-Z]{3}$/.test(String(d.destination))?String(d.destination):'',number:/^[A-Z0-9 ]{2,12}$/i.test(String(d.flightNumber))?String(d.flightNumber):'',departure:validLocalTime(String(d.departure))?String(d.departure):'',arrival:validLocalTime(String(d.arrival))?String(d.arrival):''}}:{})};
+  return {id:i.id,title:i.title,category:i.category,location:i.category==='stay'||isTransportCategory(i.category)?'':i.location,photo:photo(photos.find(p=>p.idea_id===i.id&&p.id===d._photoId)||photos.find(p=>p.idea_id===i.id),d),facts,dates:i.category==='stay'?range(d.checkInDate,d.checkOutDate):'',...(i.category==='flight'?{flight:{origin:/^[A-Z]{3}$/.test(String(d.origin))?String(d.origin):'',destination:/^[A-Z]{3}$/.test(String(d.destination))?String(d.destination):'',number:/^[A-Z0-9 ]{2,12}$/i.test(String(d.flightNumber))?String(d.flightNumber):'',departure:validLocalTime(String(d.departure))?String(d.departure):'',arrival:validLocalTime(String(d.arrival))?String(d.arrival):''}}:{}),...(i.category==='train'?{train:{origin:String(d.origin||'').slice(0,120),destination:String(d.destination||'').slice(0,120),number:String(d.trainNumber||'').slice(0,120),departure:validLocalTime(String(d.departure))?String(d.departure):'',arrival:validLocalTime(String(d.arrival))?String(d.arrival):''}}:{})};
  });
  return {title:trip.title,destination:trip.destination,dates:range(trip.start_date,trip.end_date),cover:photo(photos.find(p=>p.id===trip.cover_id&&!p.idea_id)),ideas,days:days.map(d=>({...d,items:items.filter(i=>i.day_id===d.id&&ideas.some(idea=>idea.id===i.idea_id)).map(i=>i.idea_id)}))};
 }

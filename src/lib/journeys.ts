@@ -1,3 +1,4 @@
+import {isTransportCategory} from './types';
 import {hasRestaurantTips} from './restaurant-tips';
 import {categories,type Job,type Idea,type Person,type AppState,type Candidate,type Details} from './types';
 import {isLoved,isPassed,hasPriority} from './companion-types';
@@ -12,7 +13,7 @@ export function readPlanView(scope:string,saved?:Partial<PlanView>&{scope?:strin
   openDays:Array.isArray(saved.openDays)?[...new Set(saved.openDays.filter((id):id is string=>typeof id==='string'))]:[],
   expandedId:typeof saved.expandedId==='string'?saved.expandedId:null,
   search:typeof saved.search==='string'?saved.search:'',
-  category:categories.some(c=>c!=='flight'&&c===saved.category)?saved.category!:'all',
+  category:categories.some(c=>!isTransportCategory(c)&&c===saved.category)?saved.category!:'all',
  };
 }
 export function readIdeaBoard(p:URLSearchParams,saved?:Partial<IdeaBoard>):IdeaBoard{

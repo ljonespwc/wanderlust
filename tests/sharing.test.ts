@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -54,6 +55,8 @@ test('foreign IDs cannot read or mutate a trip or its nested content',async()=>{
   ['createIdea',{trip_id:trip,title:'Intrusion',category:'food'}],['reaction',{idea_id:idea,response:'pass',must_do:false}],
   ['comment',{idea_id:idea,body:'Intrusion'}],['addDay',{trip_id:trip,title:'Intrusion'}],['deleteDay',{id:day,revision:1}],
   ['reorderDays',{trip_id:trip,revision:1,day_ids:[day]}],
+  ['createTripDays',{trip_id:trip,start_date:'2027-01-04',end_date:'2027-01-15'}],
+  ['saveTrain',{trip_id:trip,entry_id:randomUUID(),train:{origin:'Tokyo',destination:'Kyoto'},booked:false,add_to_plan:false}],
   ['schedule',{idea_id:idea,day_id:null}],['cancelJob',{id:job}],['candidateStatus',{id:'private-candidate',status:'dismissed'}],
   ['acceptCandidate',{id:'private-candidate'}],['createJob',{trip_id:trip,kind:'research',brief:'Intrusion'}],
   ['saveTravelStyle',{version:0,...styleValues(appState(b).travelStyle),trip_id:trip}],['preview',{idea_id:idea}]

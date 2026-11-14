@@ -1,11 +1,12 @@
 'use client';
 import {useState} from 'react';
-import {BedDouble,Plane,Compass,Footprints,Mountain,Utensils,Sun} from 'lucide-react';
+import {BedDouble,Plane,TrainFront,Compass,Footprints,Mountain,Utensils,Sun} from 'lucide-react';
 import type {Category,Idea} from '@/lib/types';
 
 export const categoryStyle={
  stay:{label:'Stay',heading:'Places to stay',Icon:BedDouble},
  flight:{label:'Flight',heading:'Flights',Icon:Plane},
+ train:{label:'Train',heading:'Trains',Icon:TrainFront},
  activity:{label:'Activity',heading:'Things to do',Icon:Compass},
  tour:{label:'Tour',heading:'Tours',Icon:Footprints},
  hike:{label:'Hike',heading:'Hikes & walks',Icon:Mountain},

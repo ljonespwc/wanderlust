@@ -1,14 +1,14 @@
-import type {Category} from './types';
+import {isTransportCategory,type Category} from './types';
 
 export type TripPageOptions={mode:'plan'|'highlights';showDates:boolean;showPhotos:boolean;includeStays:boolean;includeFlights:boolean;excludedIdeas:string[];excludedDays:string[];selectedIdeas:string[];sharedBy:string;intro:string;captions:Record<string,string>};
 export const emptyTripPageOptions=():TripPageOptions=>({mode:'plan',showDates:true,showPhotos:false,includeStays:false,includeFlights:true,excludedIdeas:[],excludedDays:[],selectedIdeas:[],sharedBy:'',intro:'',captions:{}});
 export type PagePhoto={id:string;credit:string;source:string;license:string};
-export type PageIdea={id:string;title:string;category:Category;location:string;photo:PagePhoto|null;facts:string[];dates:string;caption?:string;flight?:{origin:string;destination:string;number:string;departure:string;arrival:string}};
+export type PageIdea={id:string;title:string;category:Category;location:string;photo:PagePhoto|null;facts:string[];dates:string;caption?:string;flight?:{origin:string;destination:string;number:string;departure:string;arrival:string};train?:{origin:string;destination:string;number:string;departure:string;arrival:string}};
 export type TripPageSource={title:string;destination:string;dates:string;cover:PagePhoto|null;ideas:PageIdea[];days:{id:string;title:string;date:string|null;items:string[]}[]};
 export type PublicTripPage={title:string;destination:string;dates:string;sharedBy:string;intro:string;cover:PagePhoto|null;stays:PageIdea[];days:{number:number;title:string;date:string|null;ideas:PageIdea[]}[]};
-export function pageIdeaAllowed(idea:PageIdea,o:TripPageOptions){return (idea.category!=='stay'||o.includeStays)&&(idea.category!=='flight'||o.includeFlights)&&(o.mode==='highlights'?o.selectedIdeas.includes(idea.id):!o.excludedIdeas.includes(idea.id));}
+export function pageIdeaAllowed(idea:PageIdea,o:TripPageOptions){return (idea.category!=='stay'||o.includeStays)&&(!isTransportCategory(idea.category)||o.includeFlights)&&(o.mode==='highlights'?o.selectedIdeas.includes(idea.id):!o.excludedIdeas.includes(idea.id));}
 export function projectTripPage(source:TripPageSource,o:TripPageOptions):PublicTripPage{
- const clean=(i:PageIdea):PageIdea=>({...i,photo:o.showPhotos&&i.category!=='flight'?i.photo:null,caption:o.captions?.[i.id]||'',dates:o.showDates?i.dates:''});
+ const clean=(i:PageIdea):PageIdea=>({...i,photo:o.showPhotos&&!isTransportCategory(i.category)?i.photo:null,caption:o.captions?.[i.id]||'',dates:o.showDates?i.dates:''});
  const stays=source.ideas.filter(i=>i.category==='stay'&&pageIdeaAllowed(i,o)).map(clean);
  const days=source.days.flatMap((d,index)=>{
   if(o.mode==='plan'&&o.excludedDays.includes(d.id))return [];

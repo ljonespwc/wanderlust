@@ -1,5 +1,17 @@
 import type {Day} from './types';
 
+// Calendar arithmetic uses UTC so daylight-saving changes cannot skip a date.
+export function tripDayDates(start:string|null,end:string|null):string[]{
+ if(!start||!end)return [];
+ const first=Date.parse(start),last=Date.parse(end);
+ if(!Number.isFinite(first)||!Number.isFinite(last)||last<first||new Date(first).toISOString().slice(0,10)!==start||new Date(last).toISOString().slice(0,10)!==end)return [];
+ return Array.from({length:Math.round((last-first)/86400000)+1},(_,index)=>new Date(first+index*86400000).toISOString().slice(0,10));
+}
+
+export function calendarDayTitle(date:string):string{
+ return new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date));
+}
+
 // Dates are never rewritten by arrangement. Undated days keep their place
 // during a full sort; a newly dated/edited day is the only day we reposition.
 export function positionDatedDay(days:Day[],day:Day):Day[]{

@@ -1,9 +1,9 @@
-import {BedDouble,Plane,Compass,Footprints,Mountain,Utensils,Sun,MapPin,ArrowRight,ChevronDown} from 'lucide-react';
+import {BedDouble,Plane,TrainFront,Compass,Footprints,Mountain,Utensils,Sun,MapPin,ArrowRight,ChevronDown} from 'lucide-react';
 import {pagePhotos,type PublicTripPage as Page,type PageIdea} from '@/lib/trip-page-view';
 import {TripPagePhoto} from './TripPagePhoto';
 import styles from './TripPage.module.css';
 
-const categories={stay:{label:'Stay',Icon:BedDouble},flight:{label:'Flight',Icon:Plane},activity:{label:'Activity',Icon:Compass},tour:{label:'Tour',Icon:Footprints},hike:{label:'Hike',Icon:Mountain},food:{label:'Food',Icon:Utensils},other:{label:'Explore',Icon:Sun}};
+const categories={stay:{label:'Stay',Icon:BedDouble},flight:{label:'Flight',Icon:Plane},train:{label:'Train',Icon:TrainFront},activity:{label:'Activity',Icon:Compass},tour:{label:'Tour',Icon:Footprints},hike:{label:'Hike',Icon:Mountain},food:{label:'Food',Icon:Utensils},other:{label:'Explore',Icon:Sun}};
 function date(value:string,part:'month'|'day'|'full'='full'){
  return new Intl.DateTimeFormat('en-CA',{...(part==='month'?{month:'short' as const}:part==='day'?{day:'numeric' as const}:{month:'short' as const,day:'numeric' as const}),timeZone:'UTC'}).format(new Date(value+'T12:00:00Z'));
 }
@@ -22,6 +22,7 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false}:{page
    <div className={styles.stopCopy}>
     <span className={styles.category}><Icon size={16}/>{label}</span>
     <h3>{idea.title}</h3>
+    {idea.train?<><span className={styles.flightNumber}>{idea.train.number}</span><dl className={styles.flightTimes}><div><dt>Departs</dt><dd>{flightTime(idea.train.departure)||'Time to come'}</dd></div><div><dt>Arrives</dt><dd>{flightTime(idea.train.arrival)||'Time to come'}</dd></div></dl></>:null}
     {idea.caption?<p className={styles.caption}>{idea.caption}</p>:null}
     {idea.location?<p className={styles.location}><MapPin size={15}/>{idea.location}</p>:null}
     {idea.dates?<p className={styles.location}>{idea.dates}</p>:null}

@@ -1,7 +1,7 @@
 import {asUser,requireTrip,homePeople,tripPeople} from './access';
 import {seedTripStyle} from './travel-style-store';
 import { randomUUID } from 'node:crypto';
-import {bookingError,flightKeys,flightTitle,validLocalTime,type FlightLeg} from './bookings';
+import {bookingError,flightKeys,flightTitle,validLocalTime,trainKeys,trainTitle,type TrainLeg,type FlightLeg} from './bookings';
 import { captureContent,recordContentChanges,companionState,companionActions,companionMutate } from './companion';
 import { z } from 'zod';
 import {sharedTravelStyle,saveTravelStyle} from './travel-style-store';
@@ -9,18 +9,19 @@ import { db, now, maintenance } from './db';
 import { HttpError } from './auth';
 import { avatarFilename } from './profile';
 import {isPassed} from './companion-types';
-import {positionDatedDay} from './day-order';
+import {calendarDayTitle,positionDatedDay,tripDayDates} from './day-order';
 import {passedCandidateIdea} from './journeys';
 import {scoutSelection} from './scout';
 import {hasRestaurantTips,restaurantTipsOnly,restaurantTipFields} from './restaurant-tips';
 import {supportsActivityTips,activityTipFields} from './activity-tips';
 import { placesReady,mapsReady,validPlaceId } from './places';
 import {isMapIdea} from './place-types';
+import {isTransportCategory} from './types';
 import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Trip, Details, Comment, Planning, DayDraft } from './types';
 
 const text = (max=2000) => z.string().trim().max(max);
 const id = z.string().min(1).max(80);
-const category = z.enum(['stay','flight','activity','tour','hike','food','other']);
+const category = z.enum(['stay','flight','train','activity','tour','hike','food','other']);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>!isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10)===v,'Enter a valid date.').nullable();
 const url = text(3000).refine(v=>!v || validUrl(v),'Use a public http or https link without a username or password.');
 function validUrl(v:string) { try {const u=new URL(v);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password;}catch{return false;} }
@@ -74,7 +75,7 @@ export function mutate(user:Person,raw:unknown):Record<string,unknown> {
   const envelope=parse(z.object({action:text(60).min(1),data:z.unknown()}),raw);
   if(envelope.action==='saveTravelStyle')return saveTravelStyle(user,envelope.data);
   if(companionActions.has(envelope.action))return companionMutate(user,envelope.action,envelope.data);
-  return db().transaction(()=>{const before=captureContent();const result=mutateCore(user,raw);recordContentChanges(user,before,captureContent());return result;})();
+  return db().transaction(()=>{const before=captureContent();const result=mutateCore(user,raw);recordContentChanges(user,before,captureContent(),envelope.action==='createTripDays'?String(result.tripId):undefined);return result;})();
   });
 }
 function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
@@ -114,14 +115,26 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
         const saved=mutateCore(user,{action:'createIdea',data:{trip_id:p.trip_id,title:flightTitle(flight),category:'flight',location:`${flight.origin} → ${flight.destination}`,booked:p.booked,details}});
         const ideaId=String(saved.ideaId);ideaIds.push(ideaId);
         db().prepare('UPDATE ideas SET sources=? WHERE id=?').run(JSON.stringify(p.sources),ideaId);
-        if(p.add_to_plan)scheduleFlight(user,ideaId,flight,null);
+        if(p.add_to_plan)scheduleTransport(user,ideaId,flight,null);
       }
       return {ideaIds};
     }
+    case 'saveTrain':{
+      const leg=z.object(Object.fromEntries(trainKeys.map(key=>[key,text(120).default('')])) as Record<typeof trainKeys[number],z.ZodDefault<z.ZodString>>);
+      const p=parse(z.object({trip_id:id,entry_id:z.string().uuid(),train:leg,booked:z.boolean(),add_to_plan:z.boolean(),url:url.default(''),note:text(8000).default('')}),v);
+      getTrip(p.trip_id);
+      const existing=row<{id:string}>("SELECT id FROM ideas WHERE trip_id=? AND contributor_id=? AND json_extract(details,'$._trainEntry')=?",p.trip_id,user.id,p.entry_id);
+      if(existing)return {ideaId:existing.id,dayId:row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',existing.id)?.day_id};
+      const train=p.train as TrainLeg,details=normalizeDetails({...train,_train:'1',_trainEntry:p.entry_id});
+      if(p.add_to_plan&&!validLocalTime(train.departure))throw new HttpError('Add a departure date and local time to place this train in the plan.');
+      const result=mutateCore(user,{action:'createIdea',data:{trip_id:p.trip_id,title:trainTitle(train),category:'train',location:`${train.origin} → ${train.destination}`,url:p.url,note:p.note,booked:p.booked,details}}),ideaId=String(result.ideaId);
+      if(p.add_to_plan)scheduleTransport(user,ideaId,train,null);
+      return {ideaId,dayId:row<DayItem>('SELECT * FROM day_items WHERE idea_id=?',ideaId)?.day_id};
+    }
     case 'editIdea':{
-      const p=parse(ideaFields.extend({id,revision:z.number().int(),booked:z.boolean(),flight_schedule:z.object({day_id:id,timing:text(120)}).nullable().optional()}),v);const idea=getIdea(p.id);const details=normalizeDetails(p.details);
+      const p=parse(ideaFields.extend({id,revision:z.number().int(),booked:z.boolean(),flight_schedule:z.object({day_id:id,timing:text(120)}).nullable().optional(),train_schedule:z.object({day_id:id,timing:text(120)}).nullable().optional()}),v);const idea=getIdea(p.id);const details=normalizeDetails(p.details);
       if(p.location!==idea.location||p.url!==idea.url){delete details._placeId;delete details._pinKind;}
-      db().transaction(()=>{const result=db().prepare('UPDATE ideas SET title=?,category=?,url=?,location=?,note=?,details=?,booked=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),p.booked?1:0,now(),p.id,p.revision);if(!result.changes)throw new HttpError('This idea was updated while you were editing. Copy your changes before closing, then reopen it to see the latest version.',409);if(p.flight_schedule!==undefined){if(p.category!=='flight'||details._flight!=='1')throw new HttpError('Choose a flight to update its date in Plan.');scheduleFlight(user,p.id,details as FlightLeg,p.flight_schedule);}changed(idea.trip_id);})();return {};
+      db().transaction(()=>{const result=db().prepare('UPDATE ideas SET title=?,category=?,url=?,location=?,note=?,details=?,booked=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),p.booked?1:0,now(),p.id,p.revision);if(!result.changes)throw new HttpError('This idea was updated while you were editing. Copy your changes before closing, then reopen it to see the latest version.',409);if(p.flight_schedule!==undefined){if(p.category!=='flight'||details._flight!=='1')throw new HttpError('Choose a flight to update its date in Plan.');scheduleTransport(user,p.id,details as FlightLeg,p.flight_schedule);}if(p.train_schedule!==undefined){if(p.category!=='train'||details._train!=='1')throw new HttpError('Choose a train to update its date in Plan.');scheduleTransport(user,p.id,details as TrainLeg,p.train_schedule);}changed(idea.trip_id);})();return {};
     }
     case 'reaction':{
       const p=parse(z.object({idea_id:id,response:z.enum(['love','interested','pass']).nullable()}),v);const idea=getIdea(p.idea_id);
@@ -146,10 +159,29 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       db().prepare('INSERT INTO trip_days VALUES (?,?,?,?,?)').run(day.id,day.trip_id,day.title,day.date,day.position);
       saveDayOrder(positionDatedDay(days,day));changed(p.trip_id);return {dayId};
     }
+    case 'createTripDays':{
+      const p=parse(z.object({trip_id:id,start_date:date,end_date:date}),v),trip=getTrip(p.trip_id);
+      if(trip.start_date!==p.start_date||trip.end_date!==p.end_date)throw new HttpError('The trip dates changed. Refresh the plan before adding days.',409);
+      const dates=tripDayDates(trip.start_date,trip.end_date);
+      if(!dates.length)throw new HttpError('Add a start and end date to the trip first.');
+      let days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',trip.id);
+      const existing=new Set(days.map(day=>day.date)),dayIds:string[]=[];
+      const insert=db().prepare('INSERT INTO trip_days VALUES (?,?,?,?,?)');
+      for(const date of dates){
+        if(existing.has(date))continue;
+        const day:Day={id:randomUUID(),trip_id:trip.id,title:calendarDayTitle(date),date,position:days.length+1};
+        insert.run(day.id,day.trip_id,day.title,day.date,day.position);
+        days=positionDatedDay(days,day);dayIds.push(day.id);
+      }
+      if(dayIds.length){saveDayOrder(days);changed(trip.id);}
+      return {tripId:trip.id,dayIds};
+    }
     case 'editDay':{
       const p=parse(z.object({id,revision:z.number().int(),title:text(120).min(1),date}),v);
       const day=row<Day>('SELECT * FROM trip_days WHERE id=?',p.id);if(!day)throw new HttpError('This day was not found.',404);
       if(getTrip(day.trip_id).revision!==p.revision)throw new HttpError('The trip changed while you were editing. Close and reopen this day to see the latest version.',409);
+      // Keep an untouched calendar label accurate; custom day names stay yours.
+      if(day.date&&p.date!==day.date&&p.title===day.title&&p.title===calendarDayTitle(day.date))p.title=p.date?calendarDayTitle(p.date):`Day ${day.position}`;
       const days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',day.trip_id);
       saveDayOrder(positionDatedDay(days,{...day,title:p.title,date:p.date}));
       db().prepare('UPDATE trip_days SET title=?,date=? WHERE id=?').run(p.title,p.date,day.id);changed(day.trip_id);return {};
@@ -180,7 +212,7 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       if(p.placement){
         if(p.direction||p.new_day||p.map_only)throw new HttpError('Choose one way to move this idea.');
         if(getTrip(idea.trip_id).revision!==p.placement.revision)throw new HttpError('The plan changed while you were moving this idea. Try again with the updated plan.',409);
-        if(idea.category==='flight'||(idea.category==='stay'&&idea.booked))throw new HttpError('Edit the booking details to change these dates.');
+        if(isTransportCategory(idea.category)||(idea.category==='stay'&&idea.booked))throw new HttpError('Edit the booking details to change these dates.');
         if(p.placement.before_id){
           const anchor=row<DayItem>('SELECT * FROM day_items WHERE id=?',p.placement.before_id);
           if(!p.day_id||!anchor||anchor.day_id!==p.day_id||anchor.idea_id===idea.id)throw new HttpError('Choose a position in the destination day.');
@@ -371,12 +403,12 @@ function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;cate
   db().prepare("UPDATE ai_candidates SET status='accepted',idea_id=? WHERE id=?").run(ideaId,c.id);changed(c.trip_id);return {ideaId};
 }
 
-function scheduleFlight(user:Person,ideaId:string,flight:FlightLeg,expected:{day_id:string;timing:string}|null){
-  if(!validLocalTime(flight.departure))throw new HttpError('Add a departure date and local time to update this flight in Plan.');
+function scheduleTransport(user:Person,ideaId:string,flight:Pick<FlightLeg,'departure'|'destination'>,expected:{day_id:string;timing:string}|null){
+  if(!validLocalTime(flight.departure))throw new HttpError('Add a departure date and local time to update this journey in Plan.');
   const idea=getIdea(ideaId),date=flight.departure.slice(0,10);
   let day=row<Day>('SELECT * FROM trip_days WHERE trip_id=? AND date=? ORDER BY position,id LIMIT 1',idea.trip_id,date);
   if(!day){
-    const dayId=String(mutateCore(user,{action:'addDay',data:{trip_id:idea.trip_id,title:`Travel to ${flight.destination}`,date}}).dayId);
+    const dayId=String(mutateCore(user,{action:'addDay',data:{trip_id:idea.trip_id,title:`Travel to ${flight.destination}`.slice(0,120),date}}).dayId);
     day=row<Day>('SELECT * FROM trip_days WHERE id=?',dayId)!;
   }
   mutateCore(user,{action:'schedule',data:{idea_id:ideaId,day_id:day.id,timing:flight.departure.slice(11,16),expected}});

@@ -22,7 +22,7 @@ export function DiningRequest({state,act,day,initial,onStarted}:{state:AppState;
   }}>
    <label>Whereabouts?<input value={area} onChange={e=>setArea(e.target.value)} placeholder="A town or neighbourhood, like Ribeira, Porto" required maxLength={200} data-autofocus/></label>
    <button className="text-button dining-locate" type="button" onClick={locate} disabled={locating}><Navigation size={17}/>{locating?'Finding you…':'Use my location'}</button>
-   <label>What sounds good? <span>optional</span><textarea name="brief" value={draft.brief} onChange={e=>setDraft({...draft,brief:e.target.value})} rows={3} maxLength={3000} placeholder="For example: a relaxed Portuguese lunch, somewhere within walking distance. Nothing too fancy."/></label>
+   <label>What sounds good? <span>(optional)</span><textarea name="brief" value={draft.brief} onChange={e=>setDraft({...draft,brief:e.target.value})} rows={3} maxLength={3000} placeholder="For example: a relaxed Portuguese lunch, somewhere within walking distance. Nothing too fancy."/></label>
    {error?<p className="form-error" role="alert">{error}</p>:null}
   </ActionForm>
  </section>;

@@ -4,10 +4,10 @@ import {categoryLabels,type Category,type Idea,type DayItem} from './types';
 export type ScoutScope={category:Category|'all';area:string;origin?:string;near?:{lat:number;lng:number}};
 export type ScoutForm=ScoutScope&{brief:string;selected:string[]};
 export const scoutLabels={all:'Open to ideas',...categoryLabels};
-export const scoutActions={all:'Find ideas',stay:'Find stays',flight:'Find flights',activity:'Find activities',tour:'Find tours',hike:'Find hikes',food:'Find places to eat',other:'Find ideas'};
-export const scoutExamples={all:'A few things you might not have thought of.',stay:'A quiet condo with a pool, somewhere within walking distance dinner.',flight:'One stop at most, with time to make the connection.',activity:'Something interesting for a relaxed afternoon.',tour:'A small group, a good guide, and no rushing around.',hike:'A scenic walk with a good lunch nearby. Nothing too steep.',food:'A relaxed lunch with local food. Somewhere within walking distance.',other:'What would make this trip even better?'};
+export const scoutActions={all:'Find ideas',stay:'Find stays',flight:'Find flights',train:'Find trains',activity:'Find activities',tour:'Find tours',hike:'Find hikes',food:'Find places to eat',other:'Find ideas'};
+export const scoutExamples={all:'A few things you might not have thought of.',stay:'A quiet condo with a pool, somewhere within walking distance dinner.',flight:'One stop at most, with time to make the connection.',train:'A train between cities.',activity:'Something interesting for a relaxed afternoon.',tour:'A small group, a good guide, and no rushing around.',hike:'A scenic walk with a good lunch nearby. Nothing too steep.',food:'A relaxed lunch with local food. Somewhere within walking distance.',other:'What would make this trip even better?'};
 export function isScoutArrangement(idea:Idea){
- if(idea.category==='flight'||(idea.category==='stay'&&Boolean(idea.booked)))return true;
+ if(['flight','train'].includes(idea.category)||(idea.category==='stay'&&Boolean(idea.booked)))return true;
  // Only clear transport arrangements, not scenic rides, tours, or the whole Other category.
  return ['other','activity'].includes(idea.category)&&/\b(?:airport[ -]+(?:transfer|shuttle)s?|(?:car|vehicle)[ -]+(?:rental|hire)|rental[ -]+(?:car|vehicle))\b/i.test(idea.title);
 }
@@ -22,7 +22,7 @@ export function scoutInitial(destination:string):ScoutForm{
 export function scoutSelection(ideas:Idea[],category:ScoutScope['category'],ids:string[]){return [...new Set(ids)].filter(id=>ideas.some(i=>i.id===id&&!isPassed(i)&&!isScoutArrangement(i)&&(category==='all'||i.category===category))).slice(0,20);}
 export function scoutArrangements(ideas:Idea[],dayItems:DayItem[]){
  // Supply useful logistics without sending booking references or private confirmation notes.
- const fields=new Set(['flightnumber','airline','origin','destination','airports','departure','arrival','departurezone','arrivalzone','stops','duration','address','dates','nights','checkindate','checkoutdate','checkintime','checkouttime','pickuplocation','dropofflocation','pickupdate','dropoffdate','pickuptime','dropofftime','starttime','route']);
+ const fields=new Set(['trainnumber','operator','flightnumber','airline','origin','destination','airports','departure','arrival','departurezone','arrivalzone','stops','duration','address','dates','nights','checkindate','checkoutdate','checkintime','checkouttime','pickuplocation','dropofflocation','pickupdate','dropoffdate','pickuptime','dropofftime','starttime','route']);
  return ideas.filter(i=>!isPassed(i)&&isScoutArrangement(i)).map(i=>({
   id:i.id,title:i.title,category:i.category,location:i.location,booked:Boolean(i.booked),
   details:Object.fromEntries(Object.entries(i.details).filter(([key])=>fields.has(key.toLowerCase().replace(/[ _-]/g,'')))),

@@ -39,6 +39,6 @@ export function ScheduleSuggestion({state,act,candidate,dayId,onSaved,onClose}:{
 
 function DayFields({days,day,setDay,timing,setTiming,timingLabel='Time or note'}:{days:Day[];day:string;setDay:(day:string)=>void;timing:string;setTiming:(timing:string)=>void;timingLabel?:string}){
  return <><label>Day<select data-autofocus value={day} required onChange={e=>setDay(e.target.value)}><option value="" disabled>Choose a day…</option>{days.map(d=><option key={d.id} value={d.id}>{d.title}{d.date?` · ${new Date(d.date+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}`:''}</option>)}<option value="new">Create a day…</option></select></label>
- {day==='new'?<div className="schedule-new-day"><label>Day name<input name="title" required maxLength={120} defaultValue={`Day ${days.length+1}`}/></label><label>Date <span>optional</span><input name="date" type="date"/></label></div>:null}
- {day?<label>{timingLabel} <span>optional</span><input value={timing} onChange={e=>setTiming(e.target.value)} maxLength={120} placeholder="Morning, 12:30, whenever suits you"/></label>:null}</>;
+ {day==='new'?<div className="schedule-new-day"><label>Day name<input name="title" required maxLength={120} defaultValue={`Day ${days.length+1}`}/></label><label>Date <span>(optional)</span><input name="date" type="date"/></label></div>:null}
+ {day?<label>{timingLabel} <span>(optional)</span><input value={timing} onChange={e=>setTiming(e.target.value)} maxLength={120} placeholder="Morning, 12:30, whenever suits you"/></label>:null}</>;
 }
