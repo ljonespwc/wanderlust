@@ -1,4 +1,5 @@
-import type {Day} from './types';
+import {isTransportCategory,type Day,type DayItem,type Idea} from './types';
+import {validDate} from './bookings';
 
 // Calendar arithmetic uses UTC so daylight-saving changes cannot skip a date.
 export function tripDayDates(start:string|null,end:string|null):string[]{
@@ -12,8 +13,28 @@ export function calendarDayTitle(date:string):string{
  return new Intl.DateTimeFormat('en-CA',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date));
 }
 
-// Dates are never rewritten by arrangement. Undated days keep their place
-// during a full sort; a newly dated/edited day is the only day we reposition.
+// Older automatically created days stored the calendar label as their name.
+// Treat that exact default as unnamed without rewriting saved custom titles.
+export function dayName(day:Pick<Day,'title'|'date'>):string{
+ return day.title&&day.date&&day.title===calendarDayTitle(day.date)?'':day.title;
+}
+export function dayLabel(day:Pick<Day,'title'|'date'>&{position?:number},position=day.position):string{
+ return dayName(day)||(position?`Day ${position}`:'Untitled day');
+}
+export function duplicateDayDates(days:Pick<Day,'id'|'date'>[]):Set<string>{
+ const counts=new Map<string,number>();
+ for(const day of days)if(day.date)counts.set(day.date,(counts.get(day.date)||0)+1);
+ return new Set(days.filter(day=>day.date&&(counts.get(day.date)||0)>1).map(day=>day.id));
+}
+export function missingDaysLabel(dates:string[]):string{
+ if(!dates.length)return '';
+ if(dates.length>2)return `${dates.length} days to add`;
+ const format=new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',timeZone:'UTC'});
+ return `${dates.map(date=>format.format(new Date(date))).join(' and ')} to add`;
+}
+
+// Explicit date edits reposition that day. Sorting preserves each day's date;
+// dragging uses cascadeDayDates below to move plans through calendar slots.
 export function positionDatedDay(days:Day[],day:Day):Day[]{
  const previous=days.find(d=>d.id===day.id);
  if(previous&&previous.date===day.date)return days.map(d=>d.id===day.id?day:d);
@@ -51,3 +72,27 @@ export function moveDayBefore(ids:string[],id:string,beforeId:string|null):strin
  if(!ids.includes(id)||index<0)return ids;
  return [...rest.slice(0,index),id,...rest.slice(index)];
 }
+
+// Call with active ideas only. A stay anchors its boundaries, not every night.
+export function fixedBookingDays(days:Day[],items:DayItem[],ideas:Pick<Idea,'id'|'category'|'booked'|'details'>[]):Set<string>{
+ const fixedIdeas=new Set<string>(),dates=new Set<string>();
+ for(const idea of ideas){
+  const transport=isTransportCategory(idea.category);
+  if(transport||idea.booked)fixedIdeas.add(idea.id);
+  const keys=transport?['departure','arrival']:idea.booked&&idea.category==='stay'?['checkInDate','checkOutDate']:[];
+  for(const key of keys){const value=String(idea.details[key]||'').slice(0,10);if(validDate(value))dates.add(value);}
+ }
+ return new Set([...items.filter(item=>fixedIdeas.has(item.idea_id)).map(item=>item.day_id),...days.filter(day=>day.date&&dates.has(day.date)).map(day=>day.id)]);
+}
+
+// Keep calendar slots (including gaps, duplicate dates and undated slots) intact.
+// Fixed days retain their slots; flexible day contents move around those anchors.
+export function cascadeDayDates(days:Day[],ids:string[],fixed:Set<string>):Day[]{
+ const byId=new Map(days.map(day=>[day.id,day]));
+ const flexible=ids.filter(id=>!fixed.has(id));let index=0;
+ return days.map((slot,position)=>{
+  const day=fixed.has(slot.id)?slot:byId.get(flexible[index++])!;
+  return {...day,position:position+1,date:slot.date,title:day.date===slot.date?day.title:dayName(day)};
+ });
+}
+export type DaySnapshot=Pick<Day,'id'|'title'|'date'>;

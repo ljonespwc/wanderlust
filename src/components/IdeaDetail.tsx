@@ -1,4 +1,5 @@
 'use client';
+import {dayLabel} from '@/lib/day-order';
 import { useEffect,useRef,useState } from 'react';
 import { ExternalLink,MapPin,Pencil,Sparkles,Star,CalendarDays,Utensils } from 'lucide-react';
 import { ActionForm,field,type Act } from './shared';
@@ -66,7 +67,7 @@ export function IdeaDetail({idea,state,act,refresh,onClose,onJob,onDining,onDay,
   </div>
  </section>
  {passed?<div className="passed-idea-notice" role="status"><div><strong>Passed by {passedBy}</strong><span>Saved here, out of the active trip.</span></div>{mine?.response==='pass'?<button className="secondary" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await act('reaction',{idea_id:idea.id,response:null});}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>Undo my Pass</button>:null}</div>:booking?<div className="detail-plan-action"><button className="secondary" onClick={onPlan}><CalendarDays size={20}/>View in Plan</button></div>:scheduled?<section className="detail-scheduled" aria-label="In the plan">
-  <CalendarDays size={22}/><div className="detail-scheduled-copy"><button className="text-button" onClick={()=>onDay(scheduled.day_id)}>{scheduledDay?.date?<time dateTime={scheduledDay.date}>{formatPlanDate(scheduledDay.date)} · </time>:null}{scheduledDay?.title||'View in Plan'}</button>{scheduled.timing?<p>{scheduled.timing}</p>:null}</div>
+  <CalendarDays size={22}/><div className="detail-scheduled-copy"><button className="text-button" onClick={()=>onDay(scheduled.day_id)}>{scheduledDay?.date?<time dateTime={scheduledDay.date}>{formatPlanDate(scheduledDay.date)} · </time>:null}{scheduledDay?dayLabel(scheduledDay):'View in Plan'}</button>{scheduled.timing?<p>{scheduled.timing}</p>:null}</div>
   <button ref={scheduleButton} className="text-button detail-schedule-edit" onClick={()=>setScheduling(true)}><Pencil size={17}/>Change day or time</button>
  </section>:<div className="detail-plan-action"><button ref={scheduleButton} className="primary" onClick={()=>setScheduling(true)}><CalendarDays size={20}/>Add to the plan</button></div>}
  {starHint?<div className="detail-star-help"><Star size={19}/><span>A trip priority. One to make room for.</span><button className="text-button" onClick={()=>setStarHint(false)}>Got it</button></div>:null}

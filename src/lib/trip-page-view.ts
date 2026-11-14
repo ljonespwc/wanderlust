@@ -1,3 +1,4 @@
+import {dayLabel} from './day-order';
 import {isTransportCategory,type Category} from './types';
 
 export type TripPageOptions={mode:'plan'|'highlights';showDates:boolean;showPhotos:boolean;includeStays:boolean;includeFlights:boolean;excludedIdeas:string[];excludedDays:string[];selectedIdeas:string[];sharedBy:string;intro:string;captions:Record<string,string>};
@@ -13,7 +14,7 @@ export function projectTripPage(source:TripPageSource,o:TripPageOptions):PublicT
  const days=source.days.flatMap((d,index)=>{
   if(o.mode==='plan'&&o.excludedDays.includes(d.id))return [];
   const ideas=d.items.map(id=>source.ideas.find(i=>i.id===id)).filter((i):i is PageIdea=>Boolean(i&&i.category!=='stay'&&pageIdeaAllowed(i,o))).map(clean);
-  return ideas.length||o.mode==='plan'?[{number:index+1,title:d.title,date:o.showDates?d.date:null,ideas}]:[];
+  return ideas.length||o.mode==='plan'?[{number:index+1,title:dayLabel(d,index+1),date:o.showDates?d.date:null,ideas}]:[];
  });
  return {title:source.title,destination:source.destination,dates:o.showDates?source.dates:'',sharedBy:o.sharedBy||'',intro:o.intro,cover:source.cover,stays,days};
 }

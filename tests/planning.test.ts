@@ -7,7 +7,8 @@ import {randomUUID} from 'node:crypto';
 import {db,closeDb,now} from '../src/lib/db';
 import {appState,mutate,getTrip} from '../src/lib/store';
 import {activityLink} from '../src/lib/companion-types';
-import {calendarDayTitle,conflictingDayDates,moveDayBefore,positionDatedDay,sortDatedDays,tripDayDates} from '../src/lib/day-order';
+import {calendarDayTitle,dayName,dayLabel,duplicateDayDates,missingDaysLabel,conflictingDayDates,moveDayBefore,positionDatedDay,sortDatedDays,tripDayDates,fixedBookingDays} from '../src/lib/day-order';
+import {projectTripPage,emptyTripPageOptions} from '../src/lib/trip-page-view';
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-planning-'));
 process.env.WANDERLUST_DATA_DIR=directory;
 process.env.BETTER_AUTH_SECRET='isolated-planning-test-secret-not-used-by-live';
@@ -321,7 +322,7 @@ test('trip setup creates inclusive calendar days once, with one activity update 
  assert.equal((result.dayIds as string[]).length,12);assert.equal(state.days.length,12);
  assert.deepEqual(state.days.map(d=>d.date),tripDayDates('2027-01-04','2027-01-15'));
  assert.deepEqual(state.days.map(d=>d.position),Array.from({length:12},(_,i)=>i+1));
- assert.equal(state.days[0].title,'Monday, Jan 4');assert.equal(state.days.at(-1)?.title,'Friday, Jan 15');
+ assert.ok(state.days.every(d=>d.title===''));assert.equal(dayLabel(state.days[0]),'Day 1');assert.equal(dayLabel(state.days.at(-1)!),'Day 12');
  assert.equal(state.trip!.revision,revision+1);assert.deepEqual(state.dayItems,[]);
  const updates=db().prepare("SELECT * FROM activity WHERE trip_id=? AND kind='day'").all(t) as {title:string;detail:string}[];
  assert.equal(updates.length,1);assert.equal(updates[0].title,'12 days');assert.equal(updates[0].detail,'set up');
@@ -351,13 +352,15 @@ test('trip date changes only offer setup: extension adds missing days and shorte
  const extended=appState(lance,t).days;changeTripDates(t,'2027-01-04','2027-01-05');assert.deepEqual(setupDays(t).dayIds,[]);
  assert.deepEqual(appState(lance,t).days,extended);
 });
-test('editing a generated day date updates its calendar label without replacing custom names',()=>{
+test('editing an old generated day clears its calendar name without replacing custom names',()=>{
  const t=String(act('createTrip',{title:'Calendar labels',start_date:'2027-01-04',end_date:'2027-01-04'}).tripId);setupDays(t);
  const day=appState(lance,t).days[0];
+ // Simulate a generated day from before optional names were supported.
+ day.title=calendarDayTitle(day.date!);db().prepare('UPDATE trip_days SET title=? WHERE id=?').run(day.title,day.id);
  act('editDay',{id:day.id,revision:getTrip(t).revision,title:day.title,date:'2027-01-05'});
- assert.equal(appState(lance,t).days[0].title,'Tuesday, Jan 5');
- act('editDay',{id:day.id,revision:getTrip(t).revision,title:'Tuesday, Jan 5',date:null});
- assert.equal(appState(lance,t).days[0].title,'Day 1');
+ assert.equal(appState(lance,t).days[0].title,'');
+ act('editDay',{id:day.id,revision:getTrip(t).revision,title:'',date:null});
+ assert.equal(appState(lance,t).days[0].title,'');assert.equal(dayLabel(appState(lance,t).days[0]),'Day 1');
  act('editDay',{id:day.id,revision:getTrip(t).revision,title:'Joshua Tree',date:'2027-01-06'});
  act('editDay',{id:day.id,revision:getTrip(t).revision,title:'Joshua Tree',date:'2027-01-07'});
  assert.equal(appState(lance,t).days[0].title,'Joshua Tree');
@@ -371,7 +374,107 @@ test('setup handles single days, leap years, year boundaries, DST and missing da
  const t=String(act('createTrip',{title:'No dates yet'}).tripId);assert.throws(()=>setupDays(t),/start and end date/);
  assert.equal(appState(lance,t).days.length,0);
  changeTripDates(t,'2027-01-04','2027-01-04');setupDays(t);assert.equal(appState(lance,t).days.length,1);
- assert.equal(appState(lance,t).days[0].title,calendarDayTitle('2027-01-04'));
+ assert.equal(appState(lance,t).days[0].title,'');
+});
+
+test('duplicate date warnings inspect calendar dates only, including nonadjacent duplicates',()=>{
+ const days=[{id:'a',title:'Friday, Jan 8',date:'2027-01-06'},{id:'b',title:'Another Jan 8 title',date:'2027-01-07'},{id:'c',title:'Joshua Tree',date:'2027-01-08'},{id:'d',title:'Friday, Jan 8',date:null}];
+ assert.deepEqual([...duplicateDayDates(days)],[]);
+ assert.deepEqual([...duplicateDayDates([...days,{id:'e',title:'Lunch',date:'2027-01-06'}])],['a','e']);
+ assert.deepEqual([...duplicateDayDates([{id:'a',date:null},{id:'b',date:null}])],[]);
+});
+test('legacy labels and blank names have useful display labels without changing custom names',()=>{
+ const old={title:'Friday, Jan 8',date:'2027-01-08',position:4};
+ assert.equal(dayName(old),'');assert.equal(dayLabel(old),'Day 4');assert.equal(old.title,'Friday, Jan 8');
+ assert.equal(dayName({...old,date:'2027-01-09'}),'Friday, Jan 8');
+ assert.equal(dayName({...old,title:'Arrival day 🎉'}),'Arrival day 🎉');
+ assert.equal(dayLabel({...old,title:'',position:2}),'Day 2');
+ assert.equal(missingDaysLabel(['2027-01-07','2027-01-13']),'Jan 7 and Jan 13 to add');
+ assert.equal(missingDaysLabel(['2027-01-07']),'Jan 7 to add');assert.equal(missingDaysLabel([]),'');
+ assert.equal(missingDaysLabel(['2027-01-07','2027-01-08','2027-01-09']),'3 days to add');
+});
+test('unnamed days survive scheduling, reorder, date edits and undo with their contents intact',()=>{
+ const {t,a,b,idea}=fixture();
+ const id=String(act('addDay',{trip_id:t,title:'',date:'2027-04-02'}).dayId),stop=idea('Keep this stop');
+ act('schedule',{idea_id:stop,day_id:id,timing:'Lunch'});
+ const before=appState(lance,t),order=before.days.map(d=>d.id);
+ act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,id,a]});
+ const moved=appState(lance,t),day=moved.days.find(d=>d.id===id)!;
+ assert.equal(day.title,'');assert.equal(day.date,'2027-04-02');assert.equal(dayLabel(day),'Day 2');assert.deepEqual(moved.dayItems,before.dayItems);
+ assert.ok(conflictingDayDates(moved.days).size);assert.deepEqual([...duplicateDayDates(moved.days)].sort(),[id,a].sort());
+ act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:order});assert.deepEqual(appState(lance,t).days,before.days);
+ act('editDay',{id,revision:getTrip(t).revision,title:'',date:'2027-04-04'});
+ const edited=appState(lance,t);assert.equal(edited.days.at(-1)?.id,id);assert.equal(edited.days.at(-1)?.title,'');assert.equal(duplicateDayDates(edited.days).size,0);assert.deepEqual(edited.dayItems,before.dayItems);
+ const newStop=idea('New stop');act('schedule',{idea_id:newStop,day_id:null,new_day:{title:'',date:null}});
+ assert.equal(appState(lance,t).days.at(-1)?.title,'');assert.equal(appState(lance,t).days.at(-1)?.date,null);
+});
+test('shared pages label unnamed days without exposing hidden legacy dates through a title',()=>{
+ const source={title:'Trip',destination:'Somewhere',dates:'Jan 4–5',cover:null,ideas:[],days:[{id:'a',title:'Monday, Jan 4',date:'2027-01-04',items:[]},{id:'b',title:'',date:'2027-01-05',items:[]},{id:'c',title:'A custom day',date:null,items:[]}]};
+ const page=projectTripPage(source,{...emptyTripPageOptions(),showDates:false});
+ assert.deepEqual(page.days.map(d=>d.title),['Day 1','Day 2','A custom day']);assert.ok(page.days.every(d=>d.date===null));
+});
+test('Scout day requests and saved drafts accept an optional name',()=>{
+ const {t}=fixture();
+ const requested=act('createJob',{trip_id:t,kind:'day',brief:'A relaxed afternoon',selected_ids:[],planning:{day_id:null,title:'',date:'2027-04-04'}});
+ assert.equal(appState(lance,t).jobs.find(j=>j.id===requested.jobId)?.planning?.title,'');
+ const j=job(t,null);act('saveDayDraft',{job_id:j,version:1,draft:{title:'',date:'2027-04-04',stops:[]}});
+ const result=act('applyDayDraft',{job_id:j,version:2,draft:{title:'',date:'2027-04-04',stops:[]}});
+ assert.equal(appState(lance,t).days.find(d=>d.id===result.dayId)?.title,'');
 });
 
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});
+
+test('cascade moves flexible plans around fixed bookings and Undo restores the entire previous plan',()=>{
+ const {t,a,b,idea}=fixture();
+ const c=String(act('addDay',{trip_id:t,title:'Booked tour',date:'2027-04-04'}).dayId),d=String(act('addDay',{trip_id:t,title:'Joshua Tree',date:'2027-04-05'}).dayId),e=String(act('addDay',{trip_id:t,title:'Departure',date:'2027-04-06'}).dayId);
+ const walk=idea('Walk and lunch');act('schedule',{idea_id:walk,day_id:d,timing:'10:00 · Bring water'});act('reaction',{idea_id:walk,response:'love'});act('comment',{idea_id:walk,body:'Keep this note'});
+ const flight=String(act('createIdea',{trip_id:t,title:'Arrival',category:'flight',booked:true,details:{departure:'2027-04-02T09:00',arrival:'2027-04-02T12:00'}}).ideaId);act('schedule',{idea_id:flight,day_id:a,timing:'09:00'});
+ const tour=String(act('createIdea',{trip_id:t,title:'Reserved tour',category:'tour',booked:true}).ideaId);act('schedule',{idea_id:tour,day_id:c,timing:'14:00'});
+ act('createIdea',{trip_id:t,title:'Condo',category:'stay',booked:true,details:{checkInDate:'2027-04-02',checkOutDate:'2027-04-06'}});
+ const before=appState(lance,t),result=act('reorderDays',{trip_id:t,revision:before.trip!.revision,day_ids:[a,d,b,c,e],cascade:true,moved_id:d}),after=appState(lance,t);
+ assert.deepEqual(after.days.map(day=>day.id),[a,d,c,b,e]);assert.deepEqual(after.days.map(day=>day.date),before.days.map(day=>day.date));assert.equal(result.datesUpdated,true);
+ assert.deepEqual(after.dayItems,before.dayItems);assert.deepEqual(after.ideas,before.ideas);assert.deepEqual(after.comments,before.comments);assert.equal(conflictingDayDates(after.days).size,0);
+ act('reorderDays',{trip_id:t,revision:result.revision,day_ids:before.days.map(day=>day.id),restore:before.days});
+ const restored=appState(lance,t);assert.deepEqual(restored.days,before.days);assert.deepEqual(restored.dayItems,before.dayItems);assert.deepEqual(restored.ideas,before.ideas);
+});
+test('cascade protects transport departure and arrival, stay boundaries, and any booked stop',()=>{
+ const {t,a,b}=fixture(),c=String(act('addDay',{trip_id:t,title:'Stay check-out',date:'2027-04-04'}).dayId),d=String(act('addDay',{trip_id:t,title:'Dinner',date:'2027-04-05'}).dayId),e=String(act('addDay',{trip_id:t,title:'Free day',date:'2027-04-06'}).dayId);
+ const train=String(act('createIdea',{trip_id:t,title:'Overnight train',category:'train',booked:false,details:{departure:'2027-04-02T23:00',arrival:'2027-04-03T07:00'}}).ideaId);
+ const stay=String(act('createIdea',{trip_id:t,title:'Hotel',category:'stay',booked:true,details:{checkInDate:'2027-04-02',checkOutDate:'2027-04-04'}}).ideaId);
+ const dinner=String(act('createIdea',{trip_id:t,title:'Dinner reservation',category:'food',booked:true}).ideaId);act('schedule',{idea_id:dinner,day_id:d,timing:'19:00'});
+ const before=appState(lance,t);assert.deepEqual([...fixedBookingDays(before.days,before.dayItems,before.ideas)].sort(),[a,b,c,d].sort());
+ for(const moved of [a,b,c,d])assert.throws(()=>act('reorderDays',{trip_id:t,revision:before.trip!.revision,day_ids:[e,d,c,b,a],cascade:true,moved_id:moved}),/fixed booking/);
+ assert.deepEqual(appState(lance,t).days,before.days);
+ act('reaction',{idea_id:train,response:'pass'});act('reaction',{idea_id:stay,response:'pass'});
+ const active=appState(lance,t);assert.deepEqual([...fixedBookingDays(active.days,active.dayItems,active.ideas.filter(i=>!i.reactions.some(r=>r.response==='pass')))], [d]);
+});
+test('cascade retains duplicate dates and undated calendar slots without inventing dates; legacy names undo exactly',()=>{
+ const {t,a,b}=fixture(),c=String(act('addDay',{trip_id:t,title:'',date:'2027-04-03'}).dayId),u=String(act('addDay',{trip_id:t,title:'Whenever'}).dayId);
+ db().prepare('UPDATE trip_days SET title=? WHERE id=?').run(calendarDayTitle('2027-04-03'),b);
+ const before=appState(lance,t),result=act('reorderDays',{trip_id:t,revision:before.trip!.revision,day_ids:[u,a,c,b],cascade:true,moved_id:u});
+ const after=appState(lance,t);assert.deepEqual(after.days.map(d=>d.id),[u,a,c,b]);assert.deepEqual(after.days.map(d=>d.date),before.days.map(d=>d.date));assert.equal(after.days.at(-1)?.title,'');assert.equal(after.days[0].title,'Whenever');
+ act('reorderDays',{trip_id:t,revision:result.revision,day_ids:before.days.map(d=>d.id),restore:before.days});assert.deepEqual(appState(lance,t).days,before.days);
+});
+test('cascade and complete Undo reject stale edits and invalid snapshots atomically',()=>{
+ const {t,a,b}=fixture(),before=appState(lance,t),result=act('reorderDays',{trip_id:t,revision:before.trip!.revision,day_ids:[b,a],cascade:true,moved_id:b});
+ const after=appState(lance,t),restore=(days:unknown)=>act('reorderDays',{trip_id:t,revision:result.revision,day_ids:[a,b],restore:days});
+ assert.throws(()=>restore([before.days[0],before.days[0]]),/days from this trip/);
+ assert.throws(()=>restore(before.days.map(d=>({...d,date:'2029-01-01'}))),/saved calendar/);
+ assert.deepEqual(appState(lance,t).days,after.days);assert.equal(getTrip(t).revision,result.revision);
+ act('editDay',{id:a,revision:result.revision,title:'Tina edited this',date:after.days.find(d=>d.id===a)!.date});
+ assert.throws(()=>restore(before.days),/plan changed/);assert.throws(()=>act('reorderDays',{trip_id:t,revision:result.revision,day_ids:[a,b],cascade:true,moved_id:a}),/plan changed/);
+ assert.equal(appState(lance,t).days.find(d=>d.id===a)?.title,'Tina edited this');
+});
+test('Undo cannot change a fixed calendar date even when the date set matches',()=>{
+ const {t,a,b,idea}=fixture(),fixed=idea('Booked');act('schedule',{idea_id:fixed,day_id:a});db().prepare('UPDATE ideas SET booked=1 WHERE id=?').run(fixed);
+ const before=appState(lance,t),restore=before.days.map(d=>({...d,date:d.id===a?'2027-04-03':'2027-04-02'}));
+ assert.throws(()=>act('reorderDays',{trip_id:t,revision:before.trip!.revision,day_ids:[b,a],restore}),/fixed bookings/);assert.deepEqual(appState(lance,t).days,before.days);
+});
+test('cascade no-ops leave the revision unchanged and legacy out-of-order plans can sort before moving',()=>{
+ const {t,a,b}=fixture(),before=getTrip(t).revision;
+ assert.equal(act('reorderDays',{trip_id:t,revision:before,day_ids:[a,b],cascade:true,moved_id:a}).changed,false);assert.equal(getTrip(t).revision,before);
+ act('reorderDays',{trip_id:t,revision:before,day_ids:[b,a]});
+ assert.throws(()=>act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[a,b],cascade:true,moved_id:a}),/Sort the plan by date/);
+ act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[a,b]});
+ act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,a],cascade:true,moved_id:b});assert.equal(conflictingDayDates(appState(lance,t).days).size,0);
+});

@@ -1,3 +1,4 @@
+import {dayLabel} from './day-order';
 import {isMember,requireTrip,tripPeople} from './access';
 import { z } from 'zod';
 import { db, maintenance } from './db';
@@ -99,7 +100,7 @@ export function recordContentChanges(user:Person,before:ReturnType<typeof captur
   const added=after.trip_days.filter(d=>d.trip_id===daySetupTripId&&!before.trip_days.some(old=>old.id===d.id));
   if(added.length)event(daySetupTripId,'day',added[0].id,`${added.length} ${added.length===1?'day':'days'}`,'set up');
  }
- for(const d of after.trip_days){if(d.trip_id===daySetupTripId)continue;const old=before.trip_days.find(x=>x.id===d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,d.title,old?'updated':'added a day:');}
+ for(const d of after.trip_days){if(d.trip_id===daySetupTripId)continue;const old=before.trip_days.find(x=>x.id===d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,dayLabel({title:String(d.title),date:d.date?String(d.date):null,position:Number(d.position)}),old?'updated':'added a day:');}
  const ids=new Set([...before.day_items,...after.day_items].map(x=>x.idea_id));
  for(const id of ids){const old=before.day_items.find(x=>x.idea_id===id),next=after.day_items.find(x=>x.idea_id===id);if(equal(old,next))continue;const i=after.ideas.find(x=>x.id===id)!;event(i.trip_id,'schedule',i.id,i.title,next?'changed the plan for':'unscheduled');}
 }
