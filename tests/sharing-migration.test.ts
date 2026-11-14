@@ -19,6 +19,8 @@ db().prepare('INSERT INTO app_settings VALUES(?,?)').run('shared-travel-style',J
 const before=db().prepare('SELECT * FROM trips').all();
 const sql=await fs.readFile('migrations/004-trip-sharing.sql','utf8');
 db().transaction(()=>db().exec(sql))();
+// The current appState reader also expects the suggestion-photo cache.
+db().exec(await fs.readFile('migrations/007-scout-photos.sql','utf8'));
 test('migration preserves existing trips, both original owners and their travel preferences',()=>{
  assert.deepEqual(db().prepare('SELECT * FROM trips').all(),before);
  for(const person of [{id:'l',name:'Lance'},{id:'t',name:'Tina'}]){

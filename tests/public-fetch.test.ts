@@ -7,8 +7,10 @@ import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import type {IncomingMessage,ClientRequest,RequestOptions} from 'node:http';
 import {publicGet} from '../src/lib/public-fetch';
+import {assertSourcePhotoUrl,loadSourcePhoto} from '../src/lib/source-photo';
+import sharp from 'sharp';
 
-function sources(t:TestContext,responses:{location?:string;body?:string}[]){
+function sources(t:TestContext,responses:{location?:string;body?:string|Buffer;type?:string}[]){
  const requested:string[]=[];
  t.mock.method(dns,'lookup',async()=>[{address:'8.8.8.8',family:4}]);
  syncBuiltinESMExports();
@@ -20,7 +22,7 @@ function sources(t:TestContext,responses:{location?:string;body?:string}[]){
   request.end=(()=>{setImmediate(()=>{
    const response=new PassThrough() as unknown as IncomingMessage;
    response.statusCode=source.location?302:200;
-   response.headers=source.location?{location:source.location}:{'content-type':'text/html'};
+   response.headers=source.location?{location:source.location}:{'content-type':source.type||'text/html'};
    respond(response);
    (response as unknown as PassThrough).end(source.body||'');
    request.emit('close');
@@ -49,4 +51,19 @@ test('redirects cannot bypass private-address checks or the redirect limit',asyn
  assert.equal(requested.length,1);
  await assert.rejects(publicGet('https://example.com/',100,5),/Too many redirects/);
  assert.equal(requested.length,1);
+});
+
+
+test('photo-source redirects cannot reach Google photo services',async t=>{
+ const requested=sources(t,[{location:'https://places.googleapis.com/v1/places/a/photos/b/media?key=unused'}]);
+ await assert.rejects(publicGet('https://example.com/',100,0,assertSourcePhotoUrl),/Google photos/);
+ assert.deepEqual(requested,['https://example.com/']);
+});
+
+test('source photos follow publisher previews and store the resolved source URL',async t=>{
+ const bytes=await sharp({create:{width:640,height:480,channels:3,background:'#3655ff'}}).jpeg().toBuffer();
+ const requested=sources(t,[{location:'https://example.com/tour'},{body:'<meta property="og:image" content="/logo.png"><meta name="twitter:image" content="/canyon.jpg">'},{body:bytes,type:'image/jpeg'}]);
+ const photo=await loadSourcePhoto('https://vertexaisearch.cloud.google/grounding-api-redirect/example');
+ assert.ok(photo);assert.equal(photo.source,'https://example.com/tour');assert.deepEqual(photo.bytes,bytes);
+ assert.deepEqual(requested,['https://vertexaisearch.cloud.google/grounding-api-redirect/example','https://example.com/tour','https://example.com/canyon.jpg']);
 });

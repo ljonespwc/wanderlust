@@ -8,7 +8,10 @@ import { HttpError } from './auth';
 import { recordActivity } from './companion';
 import { publicGet } from './public-fetch';
 import {previewImageUrls,usablePreviewSize} from './image-preview';
-export async function saveImage(bytes:Buffer,tripId:string,ideaId:string|null,alt:string,source='',actorId?:string,makeCover=false) {
+import {attachCandidatePhoto,candidatePhoto} from './candidate-photo-store';
+import {loadSourcePhoto} from './source-photo';
+import type {Candidate,Media} from './types';
+export async function saveImage(bytes:Buffer,tripId:string,ideaId:string|null,alt:string,source='',actorId?:string,makeCover=false,candidateId?:string) {
   if(maintenance())throw new HttpError('A backup is in progress. Please try again shortly.',503);
   getTrip(tripId);if(ideaId&&getIdea(ideaId).trip_id!==tripId)throw new HttpError('Choose an idea from this trip.');
   if(bytes.length>12_000_000)throw new HttpError('Choose a photo smaller than 12 MB.');
@@ -23,18 +26,30 @@ export async function saveImage(bytes:Buffer,tripId:string,ideaId:string|null,al
   await Promise.all([fs.writeFile(path.join(dir,filename),image,{mode:0o600}),fs.writeFile(path.join(dir,thumbnail),thumb,{mode:0o600})]);
   if(maintenance()){await Promise.all([fs.unlink(path.join(dir,filename)),fs.unlink(path.join(dir,thumbnail))]);throw new HttpError('A backup started. Please upload the photo again shortly.',503);}
   try{getTrip(tripId);}catch(error){await Promise.all([fs.unlink(path.join(dir,filename)),fs.unlink(path.join(dir,thumbnail))]);throw error;}
-  db().transaction(()=>{
+  try{db().transaction(()=>{
+    if(candidateId){
+      const candidate=db().prepare('SELECT trip_id,status FROM ai_candidates WHERE id=?').get(candidateId) as {trip_id:string;status:string}|undefined;
+      if(!candidate||candidate.trip_id!==tripId||candidate.status==='dismissed')throw new HttpError('Suggestion is no longer available.',409);
+    }
     db().prepare('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)').run(mediaId,tripId,ideaId,filename,thumbnail,'image/webp',alt.slice(0,300),source,now());
-    if(!ideaId)db().prepare('UPDATE trips SET cover_id=?,revision=revision+1,updated_at=? WHERE id=?').run(mediaId,now(),tripId);
+    if(candidateId){
+      db().prepare('UPDATE candidate_photos SET media_id=? WHERE candidate_id=?').run(mediaId,candidateId);
+      const candidate=db().prepare('SELECT idea_id,existing_idea_id FROM ai_candidates WHERE id=?').get(candidateId) as Pick<Candidate,'idea_id'|'existing_idea_id'>;
+      const savedId=candidate.idea_id||candidate.existing_idea_id;
+      if(savedId){attachCandidatePhoto(candidateId,savedId);db().prepare('UPDATE trips SET revision=revision+1,updated_at=? WHERE id=?').run(now(),tripId);}
+    }else if(!ideaId)db().prepare('UPDATE trips SET cover_id=?,revision=revision+1,updated_at=? WHERE id=?').run(mediaId,now(),tripId);
     else {
       if(makeCover)db().prepare("UPDATE ideas SET details=json_set(details,'$._photoId',?),revision=revision+1,updated_at=? WHERE id=?").run(mediaId,now(),ideaId);
       db().prepare('UPDATE trips SET revision=revision+1,updated_at=? WHERE id=?').run(now(),tripId);
     }
     if(actorId)recordActivity({tripId,actorId,kind:ideaId?'photo':'trip',entityId:ideaId||tripId,title:ideaId?getIdea(ideaId).title:getTrip(tripId).title});
-  })();return mediaId;
+  })();}catch(error){await Promise.all([fs.unlink(path.join(dir,filename)),fs.unlink(path.join(dir,thumbnail))]);throw error;}return mediaId;
 }
 export async function previewIdea(ideaId:string) {
-  const idea=getIdea(ideaId);if(!idea.url)return {message:'Your idea is saved. Add a photo whenever you like.'};
+  const idea=getIdea(ideaId);
+  const candidate=db().prepare('SELECT id FROM ai_candidates WHERE idea_id=? AND target_idea_id IS NULL LIMIT 1').get(ideaId) as {id:string}|undefined;
+  if(candidate){await previewCandidate(candidate.id);return {message:'Saved. Your Scout photo stays with this idea.'};}
+  if(!idea.url)return {message:'Your idea is saved. Add a photo whenever you like.'};
   if(db().prepare('SELECT id FROM media WHERE idea_id=?').get(ideaId))return {message:'Your idea already has a photo.'};
   try{
     const page=await publicGet(idea.url,4_000_000);if(!page.type.includes('text/html'))return {message:'Saved. This source does not have a usable preview.'};
@@ -49,4 +64,39 @@ export async function previewIdea(ideaId:string) {
     }
     return {message:'Saved. You can add your own photo to this idea.'};
   }catch{return {message:'Your idea is saved. The source could not provide a preview; you can add a photo yourself.'};}
+}
+
+
+const pendingPhotos=new Map<string,Promise<Media|null>>();
+function savedPhoto(ideaId:string|null|undefined):Media|null {
+ if(!ideaId)return null;
+ getIdea(ideaId);
+ return db().prepare(`SELECT m.id,m.idea_id,m.alt,m.source_url FROM media m JOIN ideas i ON i.id=m.idea_id
+  WHERE m.idea_id=? ORDER BY (m.id=json_extract(i.details,'$._photoId')) DESC,m.rowid LIMIT 1`).get(ideaId) as Media|undefined || null;
+}
+export async function previewCandidate(candidateId:string,load=loadSourcePhoto):Promise<Media|null> {
+ const c=db().prepare('SELECT * FROM ai_candidates WHERE id=?').get(candidateId) as Candidate|undefined;
+ if(!c)throw new HttpError('Suggestion not found.',404);
+ getTrip(c.trip_id);
+ if(c.target_idea_id||c.status==='dismissed')return null;
+ const existing=savedPhoto(c.idea_id||c.existing_idea_id);
+ if(existing)return existing;
+ // Authorize each caller before sharing an in-flight lookup or a cached result.
+ if(pendingPhotos.has(c.id))return pendingPhotos.get(c.id)!;
+ if(db().prepare('SELECT 1 FROM candidate_photos WHERE candidate_id=?').get(c.id))return candidatePhoto(c.id);
+ if(maintenance())throw new HttpError('A backup is in progress. Try again shortly.',503);
+ db().prepare('INSERT INTO candidate_photos(candidate_id,attempted_at) VALUES (?,?)').run(c.id,now());
+ const pending=(async()=>{
+  try {
+   const photo=await load(c.url);
+   if(photo)await saveImage(photo.bytes,c.trip_id,null,c.title,photo.source,undefined,false,c.id);
+   // Saving or a manual photo upload may have happened during the download.
+   const latest=db().prepare('SELECT idea_id,existing_idea_id FROM ai_candidates WHERE id=?').get(c.id) as Candidate|undefined;
+   if(!latest)return null;
+   getTrip(c.trip_id);
+   return savedPhoto(latest.idea_id||latest.existing_idea_id)||candidatePhoto(c.id);
+  }catch{return null;}
+ })();
+ pendingPhotos.set(c.id,pending);
+ try{return await pending;}finally{pendingPhotos.delete(c.id);}
 }

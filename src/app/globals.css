@@ -207,11 +207,10 @@ blockquote{font-size:24px;line-height:1.5;margin:24px 0;white-space:pre-line;let
 .suggestion-primary-actions svg{flex-shrink:0}
 .suggestion-secondary-actions{margin-top:10px;gap:10px 22px}
 .suggestion-secondary-actions>.text-button{min-height:44px;font-size:16px;font-weight:500;color:var(--muted)}
-.suggestion-secondary-actions>.suggestion-love[aria-pressed=true]{color:#d92170}
-.suggestion-secondary-actions>.suggestion-must[aria-pressed=true]{color:#a56300}
 .suggestion-saved,.suggestion-planned{color:var(--teal)}
 .suggestion-menu{position:relative;margin:0 0 0 auto}
-.suggestion-menu>summary{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;list-style:none;border-radius:10px}
+.suggestion-menu>summary{display:flex;align-items:center;justify-content:center;gap:5px;min-width:44px;min-height:44px;padding:0 6px;list-style:none;border-radius:10px;font-size:16px;font-weight:500}
+.suggestion-menu>summary:hover{color:var(--blue)}
 .suggestion-menu>summary::-webkit-details-marker{display:none}
 .suggestion-menu[open]>summary{margin-bottom:0;background:#fff;color:var(--ink)}
 .suggestion-menu-items{position:absolute;right:0;top:calc(100% + 5px);z-index:8;display:grid;min-width:210px;padding:7px;background:white;border-radius:14px;box-shadow:0 10px 38px #22244b24}
@@ -596,13 +595,13 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 @keyframes destination-glow{0%,35%{box-shadow:inset 0 0 0 3px #38c6a4;background-color:#d8f7e9}100%{box-shadow:inset 0 0 0 0 transparent}}
 @keyframes bell-nudge{15%{rotate:-28deg}30%{rotate:24deg}45%{rotate:-20deg}60%{rotate:15deg}75%{rotate:-8deg}100%{rotate:0deg}}
 @keyframes pin-pulse{40%{scale:1.45}70%{scale:.92}100%{scale:1}}
-.save-check,.just-saved>svg,.reaction-moment>.reaction-symbol,.suggestion-love.reaction-moment>svg{animation:soft-pop .65s ease-out}
+.save-check,.just-saved>svg,.reaction-moment>.reaction-symbol{animation:soft-pop .65s ease-out}
 .star-moment>svg{animation:star-glint .75s ease-out}
 .bell-moment>svg{transform-origin:50% 15%;animation:bell-nudge .85s ease-out}
 .destination-glow{animation:destination-glow 1.4s ease-out}
 .reaction-symbol{position:relative;display:inline-flex;flex:none}
-.suggestion-saved,.suggestion-love,.suggestion-must{position:relative}
-.suggestion-saved>.moment-burst,.suggestion-love>.moment-burst,.suggestion-must>.moment-burst{left:10px}
+.suggestion-saved{position:relative}
+.suggestion-saved>.moment-burst{left:10px}
 .moment-burst{position:absolute;left:50%;top:50%;width:0;height:0;z-index:3;pointer-events:none;color:#8e70ff}
 .moment-burst-love{color:#ff438d}.moment-burst-star{color:#efb817}
 .moment-burst:before{content:'';position:absolute;left:-15px;top:-15px;width:30px;height:30px;border:2px solid currentColor;border-radius:50%;opacity:0;animation:moment-ring .65s ease-out both}
@@ -772,3 +771,13 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 /* Train journeys use the existing booking card with room for station names. */
 .train-visual{background:#eef8f5}.train-visual .flight-meta>span:first-child{display:flex;align-items:center;gap:8px}.train-visual .flight-route{grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr)}.train-visual .flight-route strong{font-size:25px;line-height:1.25;overflow-wrap:anywhere}.train-visual .flight-route-mark{color:#387c6b}.train-visual .flight-route-mark>svg:last-child{display:block}.category-train{color:var(--teal)}
 @media(max-width:600px){.train-visual .flight-route strong{font-size:20px}.plan-create-actions{flex-wrap:wrap}}
+
+/* Scout photos reuse private saved media; the card never calls a photo provider. */
+.suggestion-photo{aspect-ratio:16/9;overflow:hidden;background:var(--soft);border-radius:18px 18px 0 0}
+.suggestion-photo img{display:block;width:100%;height:100%;object-fit:cover}
+.discover-suggestion{--scout-card-padding:27px;padding:var(--scout-card-padding)}
+.discover-suggestion>.suggestion-photo{margin:calc(-1 * var(--scout-card-padding)) calc(-1 * var(--scout-card-padding)) 22px;width:calc(100% + 2 * var(--scout-card-padding))}
+@media(max-width:600px){.discover-suggestion{--scout-card-padding:22px}}
+.discover-suggestion>.idea-category{margin-bottom:12px}
+.restaurant-content>.idea-category{margin-bottom:12px}
+.restaurant-detail>.suggestion-photo{max-height:440px;border-radius:18px;margin-bottom:24px}

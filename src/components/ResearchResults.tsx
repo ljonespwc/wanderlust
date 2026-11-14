@@ -6,6 +6,8 @@ import {ScoutWait} from './Delight';
 import {RestaurantCard} from './Dining';
 import {passedCandidateIdea} from '@/lib/journeys';
 import {SuggestionActions} from './SuggestionActions';
+import {SuggestionPhoto} from './SuggestionPhoto';
+import {CategoryLabel} from './IdeaPhoto';
 import {hasRestaurantTips,restaurantTipsBrief} from '@/lib/restaurant-tips';
 import {detailUpdateFields,detailUpdatePreview} from '@/lib/detail-review';
 import {PracticalFacts,practicalLabel} from './PracticalFacts';
@@ -26,7 +28,7 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine,showRe
    {job.kind==='extract'?<h3 className="inline-scout-title"><Sparkles size={22}/>{tipsJob?'A few things worth knowing':'Here’s what Scout found'}</h3>:null}
    {job.summary&&job.kind!=='extract'?<p className="job-summary">{job.summary}</p>:null}
    {!candidates.length&&job.kind!=='compare'?<p>{tipsJob?'Scout couldn’t confirm any extra tips. Your saved details haven’t changed.':'Scout didn’t find enough to suggest. Your saved ideas haven’t changed.'}</p>:null}
-   <div className={job.dining?'restaurant-results':'suggestions'}>{active.map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine()} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={()=>onRefine(`Refine ${c.title}: `)} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
+   <div className={job.dining?'restaurant-results':'suggestions'}>{active.map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
    {job.kind==='day'&&!job.planning?<ApplyDay job={job} state={state} act={act}/>:null}
    {passed.length?<details className="dismissed"><summary>Passed · {passed.length}</summary>{passed.map(c=>{const idea=passedCandidateIdea(c,state.ideas);return <div key={c.id}><span>{c.title}</span>{idea?<button className="text-button" onClick={()=>onOpen(idea.id)}>View passed idea</button>:<button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'pending'}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button>}</div>;})}</details>:null}
    {showRefine?<button className="text-button job-refine" onClick={()=>onRefine()}><Sparkles size={18}/>{job.kind==='extract'?'Check the sources again':'Ask Scout to adjust this'}</button>:null}
@@ -45,21 +47,21 @@ export function DetailUpdate({candidate:c,target,act,embedded=false,googleRestau
   <ActionForm label={tips?'Save tips':'Save details'} onSubmit={async()=>{await act('acceptCandidate',{id:c.id,target_revision:target.revision,title:target.title,details:fields});}}>{null}</ActionForm>
  </article>;
 }
-function Suggestion({candidate:c,state,act,onOpen,onDay,onRefine,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onRefine:()=>void;onMore:()=>void}){
+function Suggestion({candidate:c,state,act,onOpen,onDay,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onMore:()=>void}){
  const target=state.ideas.find(i=>i.id===c.target_idea_id);
- return target?<DetailUpdate candidate={c} target={target} act={act} googleRestaurant={target.category==='food'&&Boolean(savedPlaceId(target.details))&&state.mapsReady}/>:<NewSuggestion candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onRefine={onRefine} onMore={onMore}/>;
+ return target?<DetailUpdate candidate={c} target={target} act={act} googleRestaurant={target.category==='food'&&Boolean(savedPlaceId(target.details))&&state.mapsReady}/>:<NewSuggestion candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onMore={onMore}/>;
 }
-function NewSuggestion({candidate:c,state,act,onOpen,onDay,onRefine,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onRefine:()=>void;onMore:()=>void}){
+function NewSuggestion({candidate:c,state,act,onOpen,onDay,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onMore:()=>void}){
  const [review,setReview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const article=useRef<HTMLElement>(null),wasReview=useRef(false);
  useEffect(()=>{if(review)article.current?.querySelector<HTMLElement>('form input:not([disabled])')?.focus();else if(wasReview.current)article.current?.querySelector<HTMLElement>('.suggestion-menu>summary,.suggestion-actions>button')?.focus();wasReview.current=review;},[review]);
  const facts=Object.entries(c.details).filter(([k,v])=>!k.startsWith('_')&&v!==''&&v!==null);
  async function save(data:Record<string,unknown>={}){setBusy(true);setError('');try{const r=await act('acceptCandidate',{id:c.id,...data});void act('preview',{idea_id:r.ideaId}).catch(()=>{});setReview(false);}catch(e){setError((e as Error).message);throw e;}finally{setBusy(false);}}
- return <article ref={article} className="suggestion"><div className="inline-editor-heading"><h3>{c.title}</h3>{review&&c.status!=='accepted'?<button className="icon-button" disabled={busy} aria-label="Close idea editor" onClick={()=>setReview(false)}><X size={20}/></button>:null}</div>{c.location?<p className="location">{c.location}</p>:null}<p>{c.reason}</p>{c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}
+ return <article ref={article} className="suggestion discover-suggestion"><SuggestionPhoto candidate={c} state={state}/><CategoryLabel category={c.category}/><div className="inline-editor-heading"><h3>{c.title}</h3>{review&&c.status!=='accepted'?<button className="icon-button" disabled={busy} aria-label="Close idea editor" onClick={()=>setReview(false)}><X size={20}/></button>:null}</div>{c.location?<p className="location">{c.location}</p>:null}<p>{c.reason}</p>{c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}
   <details><summary>Practical details</summary><>{facts.length?facts.map(([k,v])=><div className="fact" key={k}><span>{label(k)}</span><strong>{String(v)}</strong></div>):<p className="muted">No practical details confirmed yet.</p>}</></details>
   {review&&c.status!=='accepted'?<ActionForm draftKey={`${state.user.id}:candidate-edit:${c.id}`} label="Save idea" onSubmit={async f=>{const details={...c.details};for(const [key,value] of f.entries())if(key.startsWith('detail.'))details[key.slice(7)]=typeof c.details[key.slice(7)]==='number'?Number(value):String(value);await save({title:field(f,'title'),location:field(f,'location'),note:field(f,'note'),details});}}><label>Title<input name="title" defaultValue={c.title} required maxLength={160}/></label><label>Location<input name="location" defaultValue={c.location} maxLength={200}/></label><label>Why it appeals<textarea name="note" defaultValue={c.reason} maxLength={8000} rows={3}/></label>{Object.entries(c.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><label key={k}>{label(k)}<input name={`detail.${k}`} defaultValue={String(v??'')}/></label>)}</ActionForm>:null}
   {error?<p className="form-error" role="alert">{error}</p>:null}
-  {review&&c.status!=='accepted'?null:<SuggestionActions candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onEdit={()=>setReview(true)} onRefine={onRefine} onMore={onMore}/>}
+  {review&&c.status!=='accepted'?null:<SuggestionActions candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onEdit={()=>setReview(true)} onMore={onMore}/>}
  </article>;
 }
 

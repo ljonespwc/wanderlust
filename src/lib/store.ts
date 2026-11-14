@@ -1,4 +1,5 @@
 import {asUser,requireTrip,homePeople,tripPeople} from './access';
+import {attachCandidatePhoto} from './candidate-photo-store';
 import {seedTripStyle} from './travel-style-store';
 import { randomUUID } from 'node:crypto';
 import {bookingError,flightKeys,flightTitle,validLocalTime,trainKeys,trainTitle,type TrainLeg,type FlightLeg} from './bookings';
@@ -66,7 +67,7 @@ export function appState(user:Person,tripId?:string):AppState {
   state.days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',trip.id);
   state.dayItems=rows<DayItem>("SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=di.idea_id AND r.response='pass') ORDER BY di.position,di.id",trip.id);
   state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>({...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning:JSON.parse(context).planning,dining:JSON.parse(context).dining,capture:JSON.parse(context).capture,scout:JSON.parse(context).scout}));
-  state.candidates=rows<Candidate & {details:string;sources:string}>('SELECT * FROM ai_candidates WHERE trip_id=? ORDER BY rowid',trip.id).map(c=>({...c,details:JSON.parse(c.details),sources:JSON.parse(c.sources)}));
+  state.candidates=rows<Candidate & {details:string;sources:string;photo_id:string|null;photo_attempted:string|null}>('SELECT c.*,p.media_id photo_id,p.attempted_at photo_attempted FROM ai_candidates c LEFT JOIN candidate_photos p ON p.candidate_id=c.id WHERE c.trip_id=? ORDER BY c.rowid',trip.id).map(({photo_id,photo_attempted,...c})=>({...c,details:JSON.parse(c.details),sources:JSON.parse(c.sources),photo_checked:Boolean(photo_attempted),photo:media.find(m=>m.id===photo_id)||null}));
   return state;
   });
 }
@@ -400,7 +401,7 @@ function acceptCandidate(user:Person,candidateId:string,edit:{title?:string;cate
     const original=job?.kind==='extract'?getIdea(JSON.parse(job.selected_ids)[0]):null;
     ideaId=randomUUID();db().prepare('INSERT INTO ideas (id,trip_id,title,category,url,location,note,details,sources,contributor_id,origin,enriched,candidate_id,booked,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(ideaId,c.trip_id,title,edit.category??c.category,edit.url??c.url,edit.location??c.location,edit.note??(original?'':capture?.note||c.reason),JSON.stringify(details),c.sources,original?.contributor_id||user.id,original||capture?'human':'ai',original||capture?1:0,c.id,edit.booked?1:0,now(),now());
   }
-  db().prepare("UPDATE ai_candidates SET status='accepted',idea_id=? WHERE id=?").run(ideaId,c.id);changed(c.trip_id);return {ideaId};
+  db().prepare("UPDATE ai_candidates SET status='accepted',idea_id=? WHERE id=?").run(ideaId,c.id);attachCandidatePhoto(c.id,ideaId);changed(c.trip_id);return {ideaId};
 }
 
 function scheduleTransport(user:Person,ideaId:string,flight:Pick<FlightLeg,'departure'|'destination'>,expected:{day_id:string;timing:string}|null){

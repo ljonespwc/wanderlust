@@ -4,6 +4,8 @@ import {ArrowRight,Navigation} from 'lucide-react';
 import {ActionForm,field,request,type Act} from './shared';
 import {savedPlaceId,type Dining,type Place} from '@/lib/place-types';
 import {SuggestionActions} from './SuggestionActions';
+import {SuggestionPhoto} from './SuggestionPhoto';
+import {CategoryLabel} from './IdeaPhoto';
 import {RestaurantDetails} from './RestaurantDetails';
 import {useFormDraft} from './Workspace';
 import type {AppState,Candidate,Day,Idea} from '@/lib/types';
@@ -27,15 +29,15 @@ export function DiningRequest({state,act,day,initial,onStarted}:{state:AppState;
   </ActionForm>
  </section>;
 }
-export function RestaurantCard({candidate:c,state,act,onOpen,onRefine,onDay,onInspect,detail=false}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onRefine:()=>void;onDay:(id:string)=>void;onInspect?:(id:string)=>void;detail?:boolean}){
+export function RestaurantCard({candidate:c,state,act,onOpen,onDay,onInspect,detail=false}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onInspect?:(id:string)=>void;detail?:boolean}){
  const id=savedPlaceId(c.details),connected=state.mapsReady;
  const dayId=state.jobs.find(j=>j.id===c.job_id)?.dining?.day_id;
- const controls=<SuggestionActions candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} dayId={dayId} onRefine={onRefine}/>;
- return <>{!detail?<article className="restaurant-card"><div className="restaurant-content">
+ const controls=<SuggestionActions candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} dayId={dayId}/>;
+ return <>{!detail?<article className="restaurant-card"><SuggestionPhoto candidate={c} state={state}/><div className="restaurant-content"><CategoryLabel category={c.category}/>
   <h3>{c.title}</h3><p className="restaurant-reason">{c.reason}</p>{controls}
   {!state.ideas.some(i=>i.id===(c.idea_id||c.existing_idea_id))?<button className="text-button restaurant-more-button" onClick={()=>onInspect?.(c.id)}>A closer look<ArrowRight size={17}/></button>:null}
  </div></article>:null}
- {detail?<section className="restaurant-detail">
+ {detail?<section className="restaurant-detail"><SuggestionPhoto candidate={c} state={state}/>
   <section className="restaurant-why"><h3>Why Scout picked it</h3><p>{c.reason}</p></section>
   {id&&connected?<RestaurantDetails key={id} tripId={c.trip_id} placeId={id} title={c.title} initiallyOpen/>:c.location?<p className="location">{c.location}</p>:null}
   {c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}

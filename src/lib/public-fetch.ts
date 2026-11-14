@@ -12,9 +12,10 @@ export function publicUrl(value:string) {
   return u;
 }
 export function publicIp(value:string) {try {let ip=ipaddr.parse(value);if(ip.kind()==='ipv6'&&(ip as ipaddr.IPv6).isIPv4MappedAddress())ip=(ip as ipaddr.IPv6).toIPv4Address();return ip.range()==='unicast';}catch{return false;}}
-export async function publicGet(value:string,maxBytes=1_500_000,redirects=0):Promise<{bytes:Buffer;type:string;url:string}> {
+export async function publicGet(value:string,maxBytes=1_500_000,redirects=0,validateUrl?:(url:URL)=>void):Promise<{bytes:Buffer;type:string;url:string}> {
   if(redirects>4)throw new Error('Too many redirects.');
   const u=publicUrl(value),host=u.hostname.replace(/^\[|\]$/g,'');
+  validateUrl?.(u);
   const addresses=await lookup(host,{all:true});
   if(!addresses.length||addresses.some(a=>!publicIp(a.address)))throw new Error('Private addresses cannot be fetched.');
   const address=addresses[0];
@@ -38,6 +39,6 @@ export async function publicGet(value:string,maxBytes=1_500_000,redirects=0):Pro
     const timer=setTimeout(()=>request.destroy(new Error('The source took too long to respond.')),8000);
     request.on('close',()=>clearTimeout(timer));request.on('error',reject);request.end();
   });
-  if(result.location)return publicGet(result.location,maxBytes,redirects+1);
+  if(result.location)return publicGet(result.location,maxBytes,redirects+1,validateUrl);
   return {...result,url:u.href};
 }
