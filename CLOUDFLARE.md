@@ -2,6 +2,22 @@
 
 ## Current checkpoint — November 15, 2026
 
+Protected final-domain testing is approved. Production now has eight encrypted
+auth, email, Google and notification-signing secrets, independently listed by
+Wrangler. The new production email token grants only account Email Sending Edit;
+its value and the existing approved Google values were directly transferred into
+encrypted Worker fields and cleared from agent memory. Hooli keys are untouched.
+This release enables production email, signup and Scout behind the approved
+all-traffic Access restriction. Push remains off pending new-origin opt-in/testing.
+Lance approved replacing the two parked apex A records and attaching wanderlust.day
+for protected testing, plus a bounded email/invitation batch to the primary Gmail
+and existing test alias. Public removal of Access remains a separate final step.
+The earlier gated-bootstrap statements below describe the setup sequence.
+
+Live staging Google Places UI Kit rendered restaurant photos, address, opening
+hours, website and phone. Restaurant/Scout locations remain reviewable; when their
+addresses disagree, conservative automatic pinning does not silently choose one.
+
 Production is not public yet. The staging deployment at commit `4cb0915` passed
 GitHub checks (run 43750657092) and Cloudflare hosted build
 `ef329911-0249-440e-8908-93cebf7caa9d` in 4m7s, active version prefix `68b37d7b`.
