@@ -44,6 +44,79 @@
     "WANDERLUST_PUSH_ENABLED": "false"
   },
   "env": {
+    "production": {
+      "name": "wanderlust-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "images": {
+        "binding": "IMAGES"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "wanderlust-production",
+          "database_id": "ccd5bed6-4bcc-45d6-b240-929b317f007c",
+          "migrations_dir": "migrations/cloudflare"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "UPLOADS",
+          "bucket_name": "wanderlust-production-uploads"
+        }
+      ],
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "wanderlust-production"
+        }
+      ],
+      "vars": {
+        "BETTER_AUTH_URL": "https://wanderlust.day",
+        "WANDERLUST_ORIGINS": "https://wanderlust.day",
+        "CLOUDFLARE_ACCOUNT_ID": "d797a92605515e2f17988d4ce8ced066",
+        "WANDERLUST_EMAIL_FROM": "sign-in@wanderlust.day",
+        "WANDERLUST_EMAIL_ENABLED": "false",
+        "WANDERLUST_PUBLIC_SIGNUP": "false",
+        "WANDERLUST_JOBS_ENABLED": "false",
+        "WANDERLUST_PUSH_ENABLED": "false"
+      },
+      "queues": {
+        "producers": [
+          {
+            "binding": "SCOUT_QUEUE",
+            "queue": "wanderlust-production-scout"
+          },
+          {
+            "binding": "PUSH_QUEUE",
+            "queue": "wanderlust-production-push"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "wanderlust-production-scout",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 3,
+            "retry_delay": 60,
+            "max_concurrency": 1
+          },
+          {
+            "queue": "wanderlust-production-push",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 3,
+            "retry_delay": 60,
+            "max_concurrency": 2
+          }
+        ]
+      },
+      "triggers": {
+        "crons": [
+          "* * * * *"
+        ]
+      }
+    },
     "staging": {
       "name": "wanderlust-staging",
       "workers_dev": true,

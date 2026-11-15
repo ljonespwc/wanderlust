@@ -1,6 +1,47 @@
 # Cloudflare migration — in progress
 
-## November 15 sender and provider checkpoint
+## Current checkpoint — November 15, 2026
+
+Production is not public yet. The staging deployment at commit `4cb0915` passed
+GitHub checks (run 43750657092) and Cloudflare hosted build
+`ef329911-0249-440e-8908-93cebf7caa9d` in 4m7s, active version prefix `68b37d7b`.
+All application source and hosted build inputs are in GitHub. Hooli remains
+development only; preserve its checkout, services, credentials and local data.
+
+Live staging acceptance now verifies magic-link and email-code sign-in, reload
+session persistence, original trip membership, invited-account verification and
+acceptance, and separate private-trip creation. The inviter cannot open the
+recipient's independent trip. A signed-out read-only share shows its dated stops
+and the working "Plan your own trip" link reaches normal signup/sign-in.
+The requested quieter sign-in labels are visually verified on the unlocked form.
+
+Two bounded Scout requests completed with real Google credentials. Closing the
+app while the second showed progress and reopening displayed its persisted result;
+the exact tab-close timestamp was not captured. Saved ideas remain reviewable
+until accepted. Places, manual/automatic pinning and browser Maps work. The
+first-selected-manual-pin zoom fix was reproduced on the deployed bundle and now
+centers Victoria at zoom 14. A synthetic JPEG uploaded through the app and rendered
+in the detail/card views. HEIF/orientation and live push remain unverified. The
+existing Routes endpoint has no caller in the current UI; no new feature was added.
+
+Sign-in emails reached Gmail Inbox with SPF, DKIM and DMARC passing. The one test
+invitation reached Spam despite passing authentication. Final-domain invitation
+delivery must be checked before calling email launch acceptance complete.
+
+Production preparation creates separate `wanderlust-production` D1
+(`ccd5bed6-4bcc-45d6-b240-929b317f007c`), private
+`wanderlust-production-uploads` R2, and `wanderlust-production-scout` /
+`wanderlust-production-push` queues. Cloud migrations 0001/0002 are installed in
+the empty production database. `--env production` is configured with all gates
+off, no workers.dev/preview URL and no custom-domain route. Secrets, hosted
+production deployment, final data transfer and public cutover remain pending.
+
+Staging enables email, open signup and Scout behind all-traffic Cloudflare Access;
+push remains disabled. Production release authorization, new-origin session/push
+expectations and release policy must be settled on a concrete prepared release.
+The following dated checkpoints explain earlier work; current facts above prevail.
+
+## November 15 sender and data evidence
 
 Email-code login and session persistence after reload also passed. The requested
 login alternatives now read "Email me a sign-in code" and "Use a different email
@@ -41,12 +82,9 @@ files or Git. Google server keys are separate from Hooli's IP-restricted keys.
 The existing browser key now allows the exact staging and wanderlust.day origins
 in addition to the existing development origins; its two API restrictions remain.
 
-This commit enables email in protected staging using nonsecret sender/account
-settings in Git. Public signup, Scout and push stay disabled. Real magic-link/code
-sign-in, trip/invitation acceptance and Google provider checks remain to be run.
-The staging D1 is still empty at this source checkpoint; historical acceptance
-data must be imported and verified before real-account sign-in. Hooli is unchanged.
-The remainder of this file records earlier checkpoints and detailed procedures.
+Sender/account settings are nonsecret and committed to Git. Staging email, signup
+and Scout are enabled; push is disabled. Hooli source and services remain intact.
+The remainder of this file records setup history and operating procedures.
 
 This branch starts from `ed933437f1081c12c7f38c49f7991d50f581db2b`.
 It is preparation for migrating production off Hooli; it is **not deployable
@@ -61,9 +99,9 @@ OpenNext 1.20.17 preserves Next.js 16.4.5 and the current application routes.
 Wrangler 4.162.0 runs the generated Worker with `npm run preview:cloudflare`.
 The default configuration is a local migration check: D1, Images and a
 placeholder R2 bucket are emulated by Wrangler. The explicit `staging`
-environment binds only the new isolated resources below. No email credential,
-custom domain, or unprotected public Worker route is bound. Staging queue/cron handlers are
-deployed, with Scout and push execution disabled by their runtime gates.
+environment binds only its isolated resources below. The production environment
+is separately gated with no public route. Staging queue/cron handlers are deployed;
+Scout is enabled and push remains disabled.
 
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
@@ -152,11 +190,9 @@ The staging configuration enables
 saved and verified. It sets Better Auth's URL/trusted origin to the same address.
 A separate random `BETTER_AUTH_SECRET` was piped directly into the staging
 Worker secret store; no value was saved in source, files or chat. Wrangler's
-secret listing confirms its presence. Provider secrets remain pending.
-After deploying this configuration, verify an unauthenticated request reaches
-Access and an authorized browser reaches the app. This check is still pending
-at this source checkpoint. Keep email, signup, Scout and push disabled until
-their own acceptance checks are ready.
+secret listing confirms its presence and all four provider/email secrets above.
+Anonymous requests redirect to Access; an authorized browser reaches the app.
+Public signup inside staging does not remove this perimeter.
 
 ## Isolated staging resources
 
@@ -166,22 +202,23 @@ the key in macOS Keychain. Never copy that credential into source or CI logs.
 
 - D1: `wanderlust-staging`, ID `81dc29fe-60c7-48c7-a549-14742d908537`.
   Applied `0001_application_baseline.sql` and `0002_atomic_write_guards.sql` through Wrangler. Remote verification:
-  zero users/trips, eight application migration records, no foreign-key errors.
-- R2: `wanderlust-staging-uploads`. It contains 61 verified historical backup
-  photos/avatars. `r2.dev` access is disabled and there are no custom domains.
-  No Worker exposes these objects. Haunted Garage remains untouched.
+  the fresh acceptance import matched all 26 source tables/245 rows before test
+  writes. Later test accounts, trips and provider jobs belong only to staging.
+- R2: `wanderlust-staging-uploads`. All 71 fresh-source objects were independently
+  verified before acceptance uploads. `r2.dev` access is disabled and there are no
+  custom domains; authorized app media routes serve private objects. Haunted
+  Garage remains untouched.
 - Isolated historical-data rehearsal D1: `wanderlust-rehearsal-20261115`, ID
   `a8432c54-eb7c-482b-8e44-3c5782ce196b`. Verified 26 application tables and
   227 rows; cloud migrations 0001/0002 adopted after full verification. This
   database has no deployed Worker binding and is not the final production copy.
 - Queues: `wanderlust-staging-scout` and `wanderlust-staging-push`, created
-  November 15. Staging consumers are deployed, but runtime execution gates are
-  false. No messages have been submitted remotely for acceptance yet.
+  November 15. Scout ran two bounded provider acceptance jobs; push remains off.
 - Worker: `wanderlust-staging`. The workers.dev origin is behind the all-traffic
   Access policy above; preview URLs remain disabled.
-  It binds the empty staging D1 and private staging R2, never the historical
-  rehearsal database. Its separate auth secret is configured. No provider
-  credentials or production routes are bound.
+  It binds the staging acceptance D1 and private staging R2, never the historical
+  rehearsal or production database. Its separate auth and approved provider
+  secrets are configured. No production routes are bound.
 
 For a new empty D1 target, use the environment and database name explicitly:
 
