@@ -2,11 +2,22 @@
 
 ## Current checkpoint — November 15, 2026
 
-Lance has now explicitly approved production notification delivery, browser opt-in
-for the current Chrome profile, and one device test. The production push gate is
-enabled in this release; staging stays off. Live device/provider acceptance is
-pending deployment and the authorized test. Earlier pending-approval statements
-below describe the pre-approval checkpoint and no longer apply.
+Production notification delivery is enabled and verified. Lance approved the
+release and Chrome opt-in, then requested a second test after missing the first.
+Both provider deliveries completed on attempt 1; Lance confirmed seeing the second.
+Commit f656aa0 passed GitHub run 43768933218 and deployed production version
+48844fdb-53c2-4291-a180-4558c73a5f6c. Staging push stays off.
+
+At Lance's request, all disposable migration acceptance data was removed from
+production and staging: one production trip, two staging trips, both test-alias
+accounts, dependent ideas/days/comments/reactions/jobs/invitations/share pages,
+and all 12 associated R2 objects (including thumbnails). Both completed test-push
+rows were removed; the real notification subscription remains enabled. D1 guards,
+foreign-key checks and before/after non-test fingerprints passed. Each deleted R2
+object was independently verified absent. Local synthetic databases, uploads,
+fixtures, one-off probes and logs were removed (193 inventoried paths). Source,
+automated regression tests, private migration backups and audit evidence remain.
+The reloaded production homepage shows Lance's three original trips and no test trip.
 
 After public launch, Lance requested a broader production regression pass. It
 passed manual JPEG upload, private comments, dated Plan creation, removing a stop
@@ -15,13 +26,12 @@ edits surviving reload, saved reactions and the Loved filter. A separate signed-
 browser verified the real shared itinerary, included photo/public caption,
 excluded stop and private-note/comment omission, plus the working signup CTA.
 Direct private media required sign-in. Revoking the test share disabled both its
-page and photo URL while preserving the private trip and ideas. Independent D1
+page and photo URL while preserving the private trip and ideas. Before cleanup, independent D1
 readback confirmed two ideas, two planned stops, November 17, one comment, one
 Love and share enabled=0. No blocking defect or application-code change resulted.
 
 This was desktop live-path regression, not exhaustive mobile/HEIF/flight/train/
-booking/provider-failure testing. Device notifications remain disabled pending
-the separate opt-in choice. The durable test matrix is in
+booking/provider-failure testing. Device notifications passed the approved live test. The durable test matrix is in
 [PRODUCTION-REGRESSION.md](PRODUCTION-REGRESSION.md). Screenshots are supporting
 desktop-workspace evidence, never a runtime/build dependency.
 
@@ -77,10 +87,8 @@ WANDERLUST_PUSH_PUBLIC_KEY and WANDERLUST_PUSH_SUBJECT. The production email
 credential has only account Email Sending Edit. Google server credentials are the
 approved Cloudflare-specific keys, separate from unchanged Hooli IP-restricted
 keys. No credential value is in this repository. Email, signup and Scout are on;
-push remains off pending explicit device opt-in/test approval. The required
-follow-up is the one-line production WANDERLUST_PUSH_ENABLED=true change, then
-the approved browser opt-in and bounded provider test. The unapproved draft flag
-was reverted before the release record to leave the checkout clean; staging stays off.
+production push is enabled after the approved opt-in and confirmed device test.
+Staging push stays off. Existing Hooli-origin subscriptions were not imported.
 
 Final-domain acceptance passed primary scanner-safe magic-link sign-in, reload
 session persistence, all three original trip cards/covers and avatar. Production
@@ -90,9 +98,9 @@ Lance approved one disposable Production launch test trip
 b8a32359-6905-4a0e-abe4-3f78a335d876. Scout job
 f2e95225-12b8-44fe-8fd5-054755e30d36 completed on attempt 1 without error;
 Royal BC Museum was saved, automatically matched by Places, and rendered on Maps
-at Victoria zoom 14. The recipient email-code login also passed. Its verified account has exactly one
+at Victoria zoom 14. The recipient email-code login also passed. Before cleanup, its verified account had exactly one
 membership, the invited test trip, independently checked in D1 and the browser.
-No original trip is visible to that account.
+No original trip was visible to that account.
 
 Staging acceptance also passed invitation account verification, private-trip
 isolation (including direct unauthorized navigation), signed-out read-only share
@@ -101,22 +109,19 @@ Scout completion visible after closing/reopening the app. First manual map-pin
 zoom was fixed and reproduced live. Google Places UI Kit rendered actual
 restaurant photos/address/hours/phone. The quieter sign-in alternatives are
 visually verified: Email me a sign-in code / Use a different email address.
-HEIF/orientation and live push are unverified; Routes has no current UI caller.
+HEIF/orientation remains unverified; Routes has no current UI caller.
+Production push was subsequently confirmed as described above.
 
-Optional follow-up: device notification enablement/test awaits Lance's separate
-choice. Do not accept browser notification permission or enable delivery without
-that approval. No old-origin subscriptions were imported. Hooli remains independent
-development; production writes now belong to Cloudflare. Never restore a stale
-Hooli copy over live cloud data. For a code regression, roll back the Worker to a
-known-good compatible version in Cloudflare Deployments; database rollback is a
-separate reviewed recovery operation after preserving current production data.
+Hooli remains independent development; production writes now belong to Cloudflare.
+Never restore a stale Hooli copy over live cloud data. For a code regression, roll
+back the Worker to a known-good compatible version in Cloudflare Deployments;
+database rollback is a separate reviewed recovery operation after preserving
+current production data. Do not recreate test data or send further tests without
+an appropriate task request.
 
-The deliberately named Production launch test trip and Launch Test Friend alias
-remain as approved acceptance data. They are separate from original trips. Do not
-silently delete them or run additional paid provider/email tests. All dated
-checkpoints below are historical; this current section overrides their earlier
-pending/setup statements. The migration and public launch are complete; live push
-is the explicitly pending optional feature, not a Mac dependency.
+All dated checkpoints below are historical. This current section overrides their
+earlier pending/setup statements. Migration, public launch, the approved device
+notification test, and disposable-test-data cleanup are complete.
 
 ## November 15 sender and data evidence
 
