@@ -2,6 +2,12 @@
 
 ## Current checkpoint — November 15, 2026
 
+Lance has now explicitly approved production notification delivery, browser opt-in
+for the current Chrome profile, and one device test. The production push gate is
+enabled in this release; staging stays off. Live device/provider acceptance is
+pending deployment and the authorized test. Earlier pending-approval statements
+below describe the pre-approval checkpoint and no longer apply.
+
 After public launch, Lance requested a broader production regression pass. It
 passed manual JPEG upload, private comments, dated Plan creation, removing a stop
 while preserving its saved idea, re-adding it with a changed time, calendar-field

@@ -79,7 +79,7 @@
         "WANDERLUST_EMAIL_ENABLED": "true",
         "WANDERLUST_PUBLIC_SIGNUP": "true",
         "WANDERLUST_JOBS_ENABLED": "true",
-        "WANDERLUST_PUSH_ENABLED": "false"
+        "WANDERLUST_PUSH_ENABLED": "true"
       },
       "queues": {
         "producers": [
