@@ -40,7 +40,8 @@
   "vars": {
     "WANDERLUST_EMAIL_ENABLED": "false",
     "WANDERLUST_PUBLIC_SIGNUP": "false",
-    "WANDERLUST_JOBS_ENABLED": "false"
+    "WANDERLUST_JOBS_ENABLED": "false",
+    "WANDERLUST_PUSH_ENABLED": "false"
   },
   "env": {
     "staging": {
@@ -73,13 +74,18 @@
       "vars": {
         "WANDERLUST_EMAIL_ENABLED": "false",
         "WANDERLUST_PUBLIC_SIGNUP": "false",
-        "WANDERLUST_JOBS_ENABLED": "false"
+        "WANDERLUST_JOBS_ENABLED": "false",
+        "WANDERLUST_PUSH_ENABLED": "false"
       },
       "queues": {
         "producers": [
           {
             "binding": "SCOUT_QUEUE",
             "queue": "wanderlust-staging-scout"
+          },
+          {
+            "binding": "PUSH_QUEUE",
+            "queue": "wanderlust-staging-push"
           }
         ],
         "consumers": [
@@ -90,6 +96,14 @@
             "max_retries": 3,
             "retry_delay": 60,
             "max_concurrency": 1
+          },
+          {
+            "queue": "wanderlust-staging-push",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 3,
+            "retry_delay": 60,
+            "max_concurrency": 2
           }
         ]
       },
@@ -117,6 +131,10 @@
       {
         "binding": "SCOUT_QUEUE",
         "queue": "wanderlust-migration-local-scout"
+      },
+      {
+        "binding": "PUSH_QUEUE",
+        "queue": "wanderlust-migration-local-push"
       }
     ],
     "consumers": [
@@ -127,6 +145,14 @@
         "max_retries": 3,
         "retry_delay": 60,
         "max_concurrency": 1
+      },
+      {
+        "queue": "wanderlust-migration-local-push",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 3,
+        "retry_delay": 60,
+        "max_concurrency": 2
       }
     ]
   },

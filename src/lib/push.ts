@@ -1,3 +1,4 @@
+import {pushPayload} from './push-content';
 import {pushKey} from '@/lib/push-key';
 import {quietUntil} from './push-values';
 import {subscriptionPlan,testPushPlan} from './push-plan';
@@ -8,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import * as webpush from 'web-push';
 import { db, maintenance } from './db';
 import { preferences } from './companion';
-import { activityCategory, activityLink, type Activity, type Preferences } from './companion-types';
+import { activityCategory, type Activity, type Preferences } from './companion-types';
 import { HttpError } from './errors';
 export {pushKey} from '@/lib/push-key';
 export {validateSubscription,subscriptionId,quietUntil} from './push-values';
@@ -63,25 +64,7 @@ export async function deliverPush(send:typeof webpush.sendNotification=webpush.s
   const after=test?stamp:quietUntil(p,stamp);if(after>stamp){db().prepare('UPDATE push_deliveries SET available_at=? WHERE id=?').run(after,job.id);continue;}
   // Atomic lease prevents simultaneous workers; stable topic/tag makes ambiguous retries replace the same alert.
   const claimed=db().prepare('UPDATE push_deliveries SET available_at=?,attempts=attempts+1 WHERE id=? AND done=0 AND available_at<=?').run(stamp+60_000,job.id,stamp);if(!claimed.changes)continue;
-  const target=events.length===1?activityLink(events[0]):events.length?`/?trip=${encodeURIComponent(job.trip_id)}&updates=1`:'/?updates=1';
-  // Keep lock-screen copy playful without including names, places, comments or booking details.
-  const messages:Record<string,string>={
-   idea:'A new idea for the trip. See what you think.',
-   comment:'There’s a new comment on an idea.',
-   must:'The trip’s priorities changed. Come see.',
-   both:'It’s a match! You both love an idea.',
-   reaction:'Someone’s weighed in. See what they think.',
-   edit:'An idea has a fresh update. Take another look.',
-   photo:'A new photo’s been added. Have a look.',
-   trip:'Your adventure is taking shape. See what’s new.',
-   day:'Another day to look forward to. See the plan.',
-   schedule:'A little change of plans. See what’s new.',
-   booking:'Your plans have an update. Take a peek.',
-   scout_ready:'Scout’s results are ready. See what you think.',
-   scout_failed:'Scout couldn’t finish. Try again.'
-  };
-  const body=test?'Some things to look forward to. Your trip updates are on.':events.length>1?'A few things have changed. Catch up on your trip.':messages[events[0].kind]||'A little nudge from Wanderlust. Come see what’s new.';
-  const payload=JSON.stringify({title:'Wanderlust ✨',body,url:target,tag:job.tag,owner:s.user_id});
+  const payload=pushPayload(events,job.trip_id,job.tag,s.user_id);
   try{
    await send({endpoint:s.endpoint,keys:{p256dh:s.p256dh,auth:s.auth}},payload,{vapidDetails:{subject:key.subject,publicKey:key.publicKey,privateKey:key.privateKey},TTL:3600,urgency:'normal',topic:job.tag.replaceAll('-','').slice(0,32),timeout:15_000});
    db().prepare("UPDATE push_deliveries SET done=1,outcome='sent' WHERE id=?").run(job.id);

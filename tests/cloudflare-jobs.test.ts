@@ -11,7 +11,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {databaseExport} from '../scripts/export-cloudflare';
 
 test('Scout runs independently in queue events with durable D1 leases and scheduled recovery',async t=>{
-  const bundle=await build({entryPoints:['tests/fixtures/cloudflare-jobs-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-jobs',setup(build){
+  const bundle=await build({entryPoints:['tests/fixtures/cloudflare-jobs-worker.ts'],bundle:true,write:false,metafile:true,banner:{js:"import {createRequire as builtinRequire} from 'node:module';const require=builtinRequire('/');"},format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-jobs',setup(build){
     build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads|image-tools|public-fetch|push-key|background-dispatch)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
     build.onResolve({filter:/^@google\/genai$/},()=>({path:fileURLToPath(import.meta.resolve('@google/genai/web'))}));
     build.onResolve({filter:/^cheerio$/},()=>({path:path.resolve('node_modules/cheerio/dist/browser/index.js')}));

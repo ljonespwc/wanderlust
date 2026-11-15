@@ -14,14 +14,14 @@ Wrangler 4.162.0 runs the generated Worker with `npm run preview:cloudflare`.
 The default configuration is a local migration check: D1, Images and a
 placeholder R2 bucket are emulated by Wrangler. The explicit `staging`
 environment binds only the new isolated resources below. No production data,
-email credential, custom domain, or public Worker route is bound. Scout queue
-names are configured, but the remote staging queue has not yet been created.
+email credential, custom domain, or public Worker route is bound. Isolated Scout
+and notification staging queues exist; no consumers are deployed or enabled.
 
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Scout now uses D1 leases, a queue consumer and scheduled recovery. Notification
-background delivery still requires conversion from the continuous Node process. The converted
+Scout and notifications now use D1 leases, separate queue consumers and scheduled
+recovery. Their live-provider and real-data acceptance checks remain outstanding. The converted
 routes below do not establish whole-application acceptance.
 A successful bundle does not establish application compatibility.
 
@@ -61,6 +61,8 @@ the key in macOS Keychain. Never copy that credential into source or CI logs.
   zero users/trips, eight application migration records, no foreign-key errors.
 - R2: `wanderlust-staging-uploads`. `r2.dev` access is disabled and there are
   no custom domains. The existing Haunted Garage resources remain untouched.
+- Queues: `wanderlust-staging-scout` and `wanderlust-staging-push`, created
+  November 15. No deployed consumers or submitted messages.
 - No staging Worker is deployed. `workers_dev` and preview URLs are disabled;
   real data, provider credentials and production routes remain unbound.
 
@@ -87,7 +89,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current Scout-queue checkpoint: **402/402 tests**, TypeScript and both
+- Current background-delivery checkpoint: **412/412 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -263,7 +265,7 @@ Do not delete/recreate an existing target just to make an import succeed.
   `WANDERLUST_PUSH_SUBJECT` from Worker secrets; Node retains its existing private
   key file. No real signing key was transferred, and no notification was sent.
   Browser notification opt-in is specific to the origin; the migration must
-  account for re-enabling it on `wanderlust.day`. Delivery workers remain below.
+  account for re-enabling it on `wanderlust.day`.
 - Scout execution now runs in queue events, independent of the HTTP request or
   a Mac process. D1 conditional claims prevent duplicate paid runs; exact attempt
   leases prevent cancelled/older work from overwriting a retry. Results and
@@ -273,7 +275,21 @@ Do not delete/recreate an existing target just to make an import succeed.
   cancellation, late failures and lost committed responses. The compiled custom
   Worker verifies scheduled recovery with local synthetic D1 data and no provider
   credential. `WANDERLUST_JOBS_ENABLED=false` keeps background work inert by default.
-  Staging queue creation and real-provider verification remain outstanding.
+  Isolated staging queues exist; real-provider verification remains outstanding.
+- Notification grouping and delivery now run on D1 and a separate cloud queue.
+  Grouping, quiet hours, muted trips, historical cutoffs, current membership,
+  session expiry and reaction Undo keep the existing behavior. Guards reject
+  stale eligibility; delivery leases, bounded retry/backoff and stable tags
+  handle duplicates and ambiguous sends. Scheduled recovery dispatches durable
+  pending rows; test notifications dispatch after their database commit. The
+  existing web-push library encrypts/signs payloads while bounded Worker fetch
+  handles transport without redirects. Workerd tests decrypt payloads and verify
+  VAPID signatures against synthetic keys, with all traffic intercepted. They
+  cover concurrent grouping, revocation, rollback, interrupted leases, lost
+  responses and provider failures. The complete compiled OpenNext Worker also
+  passes scheduled grouping, encrypted queue delivery and duplicate suppression.
+  `WANDERLUST_PUSH_ENABLED=false` keeps real delivery inert until deliberately
+  enabled. No real notification was sent or real signing key transferred.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -344,29 +360,21 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 
 ## Next implementation steps
 
-1. Convert notification grouping and background delivery to asynchronous D1.
-   Preserve current job transitions, activity, session/membership checks and
-   notification grouping, quiet hours and stable delivery tags.
-2. Verify the implemented Workers public-fetch adapter on the actual provider,
-   including redirects, public-only connections, deadlines and response caps.
-3. Finish notification queues and verify both background consumers remotely,
-   including leases, retries, cancellation and scheduled recovery. Preserve
-   all user-facing feature behavior; do not disable features to obtain a build.
-4. Complete isolated queue resources, secrets,
-   approved Google access, and email sending-domain configuration. Do not
-   expose the R2 bucket or staging data publicly. Keep email/signup off until
-   their existing gates are deliberately activated and verified.
-5. Complete hosted GitHub deployment controls, rehearse a completed backup import
-   into protected staging, compare table/object fingerprints, and verify auth,
-   collaborator isolation, sharing/revocation, photos, Scout and notifications.
-6. Prepare the concrete cutover, write freeze, final backup/restore and DNS
-   result for `wanderlust.day`. Hooli remains a development box. After the new
-   service accepts writes, rollback requires reconciliation, never blindly
-   returning traffic to an older Hooli database.
+1. Verify actual provider behavior for public fetch, Images, Google APIs and
+   email. Preserve Hooli development credentials; use separate cloud secrets.
+2. Configure hosted GitHub deployment and protected staging. Keep email, public
+   signup and both job gates off until their activation checks are complete.
+3. Rehearse a completed backup import, schema adoption and restore into isolated
+   D1/R2. Compare every table/object fingerprint; preserve accounts and trips.
+4. Exercise real auth, collaborator isolation, sharing/revocation, photos, Scout
+   and notifications on staging. Account for new-origin notification opt-in.
+5. Prepare the concrete write freeze, final backup/restore and DNS cutover for
+   `wanderlust.day`. Hooli stays a development box. After cloud writes start,
+   rollback requires reconciliation, never a return to stale Hooli data.
 
 Workers Paid, CLI access and the empty D1/private R2 staging resources were
-completed November 14, 2026. Actual inbox delivery, the remaining runtime/data
-conversion, protected staging deployment, import/adoption and restore rehearsal,
+completed November 14, 2026. Actual inbox delivery, real-data
+verification, protected staging deployment, import/adoption and restore rehearsal,
 and release remain outstanding. No real messages, Google credential changes,
 DNS changes, Hooli changes or public deployment have occurred.
 
