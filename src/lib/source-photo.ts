@@ -1,5 +1,5 @@
 import {imageMetadata} from '@/lib/image-tools';
-import {publicGet} from './public-fetch';
+import {publicGet} from '@/lib/public-fetch';
 import {previewImageUrls,usablePreviewSize} from './image-preview';
 
 // Applied to the initial URL AND every redirect, before any request is sent.

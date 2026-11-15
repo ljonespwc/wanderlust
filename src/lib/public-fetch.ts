@@ -1,17 +1,8 @@
 import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
-import ipaddr from 'ipaddr.js';
-export function publicUrl(value:string) {
-  const u=new URL(value);
-  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||(u.port&&!['80','443'].includes(u.port)))throw new Error('Only public web links are supported.');
-  const host=u.hostname.toLowerCase().replace(/^\[|\]$/g,'').replace(/\.$/,'');
-  if(!host.includes('.')&&!ipaddr.isValid(host))throw new Error('Local addresses cannot be fetched.');
-  if(/(^|\.)(localhost|local|internal|ts\.net)$/.test(host))throw new Error('Private addresses cannot be fetched.');
-  if(ipaddr.isValid(host)&&!publicIp(host))throw new Error('Private addresses cannot be fetched.');
-  return u;
-}
-export function publicIp(value:string) {try {let ip=ipaddr.parse(value);if(ip.kind()==='ipv6'&&(ip as ipaddr.IPv6).isIPv4MappedAddress())ip=(ip as ipaddr.IPv6).toIPv4Address();return ip.range()==='unicast';}catch{return false;}}
+import {publicUrl,publicIp} from './public-url';
+export {publicUrl,publicIp} from './public-url';
 export async function publicGet(value:string,maxBytes=1_500_000,redirects=0,validateUrl?:(url:URL)=>void):Promise<{bytes:Buffer;type:string;url:string}> {
   if(redirects>4)throw new Error('Too many redirects.');
   const u=publicUrl(value),host=u.hostname.replace(/^\[|\]$/g,'');

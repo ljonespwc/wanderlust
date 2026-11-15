@@ -1,19 +1,19 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
-import { db } from './db';
+import {authDatabase,canRequestSignIn} from '@/lib/auth-database';
 import {magicLink,emailOTP} from 'better-auth/plugins';
 import {createAuthMiddleware,APIError} from 'better-auth/api';
 import {emailReady,publicSignupEnabled,sendSignInLink,sendSignInCode} from './email';
-import {asUser} from './access';
+import {asUser} from './identity';
 import {HttpError} from './errors';
 export {HttpError} from './errors';
 export async function withUser<T>(headers:Headers,fn:(user:Awaited<ReturnType<typeof userFrom>>)=>Promise<T>){const user=await userFrom(headers);return asUser(user,()=>fn(user));}
 let instance: ReturnType<typeof createAuth> | undefined;
 async function deliverEmail(send:()=>Promise<void>){try{await send();}catch{throw new APIError('SERVICE_UNAVAILABLE',{message:'That email could not be sent. Please try again shortly.'});}}
 export function origins() { return (process.env.WANDERLUST_ORIGINS || 'http://localhost:3226,http://127.0.0.1:3226').split(',').map(s=>s.trim()); }
-export function authOptions() {
-    if (!process.env.BETTER_AUTH_SECRET) throw new Error('Sign-in is not configured.');
+export function authOptions(database?:BetterAuthOptions['database'],secret=process.env.BETTER_AUTH_SECRET) {
+    if (!secret) throw new Error('Sign-in is not configured.');
     return {
-      appName: 'Wanderlust', database: db(), secret: process.env.BETTER_AUTH_SECRET,
+      appName: 'Wanderlust', database:database??authDatabase(), secret,
       baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3226',
       trustedOrigins: origins(), emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
       advanced: { cookiePrefix: 'wanderlust' },
@@ -26,7 +26,7 @@ export function authOptions() {
         if(path.startsWith('/email-otp/')&&(path!=='/email-otp/send-verification-otp'||ctx.body?.type!=='sign-in'))throw new APIError('BAD_REQUEST',{message:'Use email sign-in.'});
         const email=typeof ctx.body?.email==='string'?ctx.body.email.trim().toLowerCase():'';
         if(email.endsWith('.local'))throw new APIError('BAD_REQUEST',{message:'Use a real email address.'});
-        if(email&&!publicSignupEnabled()&&!db().prepare('SELECT 1 FROM user WHERE lower(email)=?').get(email)&&!db().prepare("SELECT 1 FROM trip_invitations i JOIN trip_members m ON m.trip_id=i.trip_id AND m.user_id=i.invited_by AND m.role='owner' WHERE i.email=? AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>?").get(email,new Date().toISOString()))throw new APIError('FORBIDDEN',{message:'Use your trip invitation to get started.'});
+        if(email&&!publicSignupEnabled()&&!await canRequestSignIn(email))throw new APIError('FORBIDDEN',{message:'Use your trip invitation to get started.'});
       })},
       rateLimit: { enabled: true, storage: 'database', window: 60, max: 30 },
       session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 }

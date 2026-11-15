@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import {publicUrl} from './public-fetch';
+import {publicUrl} from '@/lib/public-fetch';
 
 // Publisher metadata first, then explicitly designated property/hero galleries.
 export function previewImageUrls(html:string,base:string){

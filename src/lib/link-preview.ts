@@ -1,7 +1,7 @@
 import {HttpError} from './auth';
 import {load} from 'cheerio';
 import {imageMetadata,imageWebp} from '@/lib/image-tools';
-import {publicGet,publicUrl} from './public-fetch';
+import {publicGet,publicUrl} from '@/lib/public-fetch';
 import {previewImageUrls,usablePreviewSize} from './image-preview';
 import {photoToken,imageDigest} from './photo-tokens';
 import type {Category} from './types';

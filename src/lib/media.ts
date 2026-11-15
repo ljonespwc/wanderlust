@@ -5,7 +5,7 @@ import { db, now, maintenance } from './db';
 import { getIdea, getTrip } from './store';
 import { HttpError } from './auth';
 import { recordActivity } from './companion';
-import { publicGet } from './public-fetch';
+import { publicGet } from '@/lib/public-fetch';
 import {previewImageUrls,usablePreviewSize} from './image-preview';
 import {attachCandidatePhoto,candidatePhoto} from './candidate-photo-store';
 import {loadSourcePhoto} from './source-photo';

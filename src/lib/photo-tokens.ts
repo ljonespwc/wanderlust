@@ -1,7 +1,7 @@
 import {createHmac,timingSafeEqual,createHash} from 'node:crypto';
 import {z} from 'zod';
 import {HttpError} from './auth';
-import {publicUrl} from './public-fetch';
+import {publicUrl} from '@/lib/public-fetch';
 
 const schema=z.object({user:z.string(),kind:z.enum(['trip','idea']),tripId:z.string().optional(),ideaId:z.string().optional(),url:z.string().max(6000),source:z.string().max(3000),title:z.string().max(300),digest:z.string().regex(/^[a-f0-9]{64}$/),expires:z.number()});
 type Ticket=z.infer<typeof schema>;

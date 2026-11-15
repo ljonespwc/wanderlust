@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import {publicGet,publicUrl} from './public-fetch';
+import {publicGet,publicUrl} from '@/lib/public-fetch';
 import type {Details,Source} from './types';
 
 type Page = {source:Source;names:string[];text:string};

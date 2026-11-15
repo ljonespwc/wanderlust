@@ -3,7 +3,7 @@ import * as cheerio from 'cheerio';
 import {imageMetadata,imageWebp} from '@/lib/image-tools';
 import {z} from 'zod';
 import {HttpError} from './auth';
-import {publicGet,publicUrl} from './public-fetch';
+import {publicGet,publicUrl} from '@/lib/public-fetch';
 import {usablePreviewSize} from './image-preview';
 import {galleryImages,boundedMap,collectPhotoChoices} from './photo-gallery';
 import {getTrip,getIdea} from './store';

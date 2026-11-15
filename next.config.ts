@@ -13,7 +13,7 @@ const config: NextConfig = {
 };
 if(process.env.WANDERLUST_CLOUDFLARE_BUILD==='1')config.webpack=(build,{webpack})=>{
   // Replace before Next's TypeScript paths plugin resolves @/* to local files.
-  build.plugins.push(new webpack.NormalModuleReplacementPlugin(/^@\/lib\/(image-tools|uploads)$/, (resource:{request:string})=>{
+  build.plugins.push(new webpack.NormalModuleReplacementPlugin(/^@\/lib\/(image-tools|uploads|public-fetch|auth-database)$/, (resource:{request:string})=>{
     resource.request=path.resolve(`src/lib/cloudflare/${resource.request.slice('@/lib/'.length)}.ts`);
   }));
   return build;

@@ -2,7 +2,7 @@ import { GoogleGenAI, ThinkingLevel, Type, type Part, type Schema } from '@googl
 import { z } from 'zod';
 import {readUpload} from '@/lib/uploads';
 import { db, now } from './db';
-import { publicGet, publicUrl } from './public-fetch';
+import { publicGet, publicUrl } from '@/lib/public-fetch';
 import type { Source } from './types';
 import {hasPriority} from './companion-types';
 import {researchContext,type ResearchContext} from './research-context';

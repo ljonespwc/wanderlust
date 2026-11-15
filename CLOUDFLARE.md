@@ -11,20 +11,22 @@ remaining runtime conversion and data rehearsal pass.
 Use Node 22 (`nvm use`), then `npm ci` and `npm run build:cloudflare`.
 OpenNext 1.20.17 preserves Next.js 16.4.5 and the current application routes.
 Wrangler 4.162.0 runs the generated Worker with `npm run preview:cloudflare`.
-The configuration is a local migration check: Images and a placeholder R2
-bucket are emulated by Wrangler. No production database, existing object
-bucket, email credential, queue, custom domain, or public Worker route is bound.
+The default configuration is a local migration check: D1, Images and a
+placeholder R2 bucket are emulated by Wrangler. The explicit `staging`
+environment binds only the new isolated resources below. No production data,
+email credential, queue, custom domain, or public Worker route is bound.
 
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
-The final bundle selects Cloudflare Images/R2 and no longer fails loading
-native Sharp. The data route still returns 500: local SQLite, DNS-pinned Node
-fetching, and polling workers still need their Cloudflare implementations.
+The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
+Trip storage/mutations and polling workers still require conversion from local
+SQLite and continuous Node processes. Auth compatibility is not data-route
+or whole-application acceptance.
 A successful bundle does not establish application compatibility.
 
 The normal Node build retains Sharp and local files. Cloudflare's build uses
 explicit module replacement before Next's TypeScript path resolution. This is
-deliberately limited to image processing and uploads. All image consumers,
+limited to image processing, uploads, public fetching and auth storage. All image consumers,
 including pasted-link previews and Scout image inputs, use those adapters.
 Private media routes retain authorization and no-store headers; trip access
 and avatar visibility are checked again after asynchronous object reads.
@@ -41,10 +43,53 @@ authorization on November 14. The workflow has read-only repository permission,
 no cloud credentials, and no deploy step. Verify its hosted result for each
 commit; a passing build does not establish staging acceptance.
 
+The first hosted run passed at `e67da45`:
+[GitHub checks](https://github.com/ljonespwc/wanderlust/actions/runs/43672017134).
+Later commits must pass their own hosted run.
+
+## Isolated staging resources
+
+Workers Paid is active in account `d797a92605515e2f17988d4ce8ced066`.
+CLI OAuth was approved by Lance; Wrangler stores its credential encrypted with
+the key in macOS Keychain. Never copy that credential into source or CI logs.
+
+- D1: `wanderlust-staging`, ID `81dc29fe-60c7-48c7-a549-14742d908537`.
+  Applied `0001_application_baseline.sql` through Wrangler. Remote verification:
+  zero users/trips, eight application migration records, no foreign-key errors.
+- R2: `wanderlust-staging-uploads`. `r2.dev` access is disabled and there are
+  no custom domains. The existing Haunted Garage resources remain untouched.
+- No staging Worker is deployed. `workers_dev` and preview URLs are disabled;
+  real data, provider credentials and production routes remain unbound.
+
+For a new empty D1 target, use the environment and database name explicitly:
+
+```sh
+npx wrangler d1 migrations apply wanderlust-migration-local --local
+npx wrangler d1 migrations apply wanderlust-staging --env staging --remote
+```
+
+`migrations/cloudflare/` is the cloud migration history; the top-level SQLite
+rebuild migrations are for Node only. The frozen baseline includes Better Auth
+and the final schema from application migrations 001–008. Epoch timestamps in
+its legacy ledger mean a fresh baseline, not a historical data migration.
+Add new numbered cloud migrations; do not rewrite applied files. Tests compare
+the resulting schema/defaults against a fresh Node schema and exercise D1
+constraints. `scripts/d1-schema.ts` creates the baseline only when absent.
+
+An existing exported database must **not** have the empty baseline replayed
+over it. A validated import/adoption procedure that verifies schema and records
+the cloud baseline in `d1_migrations` is still required before real-data import.
+Do not delete/recreate an existing target just to make an import succeed.
+
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Final branch: **352/352 tests**, TypeScript, normal Node production build,
+- Current auth/fetch/schema checkpoint: **365/365 tests**, TypeScript and both
+  production builds passed locally. The compiled loopback Worker serves home,
+  health and email configuration; unauthenticated data returns 401 and D1-backed
+  sign-in rejects a nonexistent fixture account with 401. These are limited
+  runtime checks, not authenticated trip CRUD acceptance.
+- Previous checkpoint: **352/352 tests**, TypeScript, normal Node production build,
   and OpenNext Worker production build passed. Local R2 tests cover byte
   integrity, private metadata, overwrite prevention, traversal rejection, and
   deletion. Local Images tests cover metadata extraction, WebP output, EXIF
@@ -56,10 +101,22 @@ commit; a passing build does not establish staging acceptance.
   and D1's 100 KB statement limit.
 - A disposable workerd D1 check imported all 26 tables, the Better Auth schema,
   and all eight application migrations without foreign-key errors.
-- Better Auth 1.7.19 magic links and email codes were exercised in workerd with
-  local D1 and a fake inbox. Both methods signed into the same verified account;
-  token and code replays were rejected. This proves library compatibility,
-  not the still-unconverted app hooks or real email delivery.
+- The actual application's Better Auth options, signup/invitation hook,
+  confirmation route and sender now run in workerd/D1 tests. Outbound mail is
+  intercepted: no real emails. Checks cover legacy account ID/trip preservation,
+  retirement of its unverified password, secure 30-day cookies, separate new
+  accounts, revoked/expired/accepted/non-owner invitations, signup/mail gates,
+  delivery failure, expiry, wrong-code attempt limits, replay and simultaneous
+  confirmations. Invitation acceptance and trip mutation code still need D1
+  conversion; this does not establish their end-to-end behavior or inbox delivery.
+- Public fetching has separate Node/Worker implementations with shared URL/IP
+  validation. Worker checks cover every redirect, source restrictions, byte
+  caps, abort deadlines, credentials and private/reserved literals. The Worker
+  uses public global `fetch` with `global_fetch_strictly_public`, never a private
+  service/VPC/origin binding. See [Cloudflare's network boundary](https://blog.cloudflare.com/workers-environment-live-object-bindings/)
+  and [compatibility flag](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public).
+  Provider-side DNS/network behavior still needs staging verification; local
+  mocked requests do not establish that boundary.
 - D1 batches were checked for rollback and competing optimistic updates.
   A zero-row conditional UPDATE does **not** abort a batch. The conversion must
   explicitly fail its guard inside the batch before committing associated
@@ -121,16 +178,16 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 
 ## Next implementation steps
 
-1. Convert database access and the existing auth hooks to asynchronous D1.
+1. Convert the remaining application database access to asynchronous D1.
    Preserve IDs, memberships, signup gates, legacy-account verification,
    optimistic versions, Undo, activity, and all eight migration records.
    Prove competing mutations roll back their dependent writes atomically.
-2. Replace Node DNS-pinned fetch with a reviewed Workers SSRF-safe fetch path.
-   Preserve redirect validation, private-address rejection, deadlines and caps.
+2. Verify the implemented Workers public-fetch adapter on the actual provider,
+   including redirects, public-only connections, deadlines and response caps.
 3. Replace Scout/notification polling processes with durable queue leases,
    idempotent writes, retries, cancellation and scheduled recovery. Preserve
    all user-facing feature behavior; do not disable features to obtain a build.
-4. Complete CLI access, isolated D1/R2/Queues resources, secrets,
+4. Complete isolated queue resources, secrets,
    approved Google access, and email sending-domain configuration. Do not
    expose the R2 bucket or staging data publicly. Keep email/signup off until
    their existing gates are deliberately activated and verified.
@@ -142,11 +199,11 @@ adding `wanderlust.day` cannot fix server egress restrictions.
    service accepts writes, rollback requires reconciliation, never blindly
    returning traffic to an older Hooli database.
 
-Workers Paid was purchased by Lance and confirmed active in Cloudflare on
-November 14, 2026. CLI access, actual inbox delivery, the remaining
-runtime/data conversion, protected staging, restore rehearsal, and release
-remain outstanding. No real messages were sent and no cloud resource, Google
-credential, DNS record, or Hooli service was changed by this work.
+Workers Paid, CLI access and the empty D1/private R2 staging resources were
+completed November 14, 2026. Actual inbox delivery, the remaining runtime/data
+conversion, protected staging deployment, import/adoption and restore rehearsal,
+and release remain outstanding. No real messages, Google credential changes,
+DNS changes, Hooli changes or public deployment have occurred.
 
 Dependency audit: npm reports three moderate findings in the OpenNext
 glob/minimatch dependency chain. Its automatic fix proposes a breaking adapter

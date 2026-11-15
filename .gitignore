@@ -24,6 +24,8 @@
 !/scripts/invite.ts
 !/scripts/create-account.ts
 !/scripts/migrate.ts
+!/scripts/sqlite-migrations.ts
+!/scripts/d1-schema.ts
 !/scripts/export-cloudflare.ts
 !/scripts/setup-push.ts
 !/scripts/reset-travel-style.ts

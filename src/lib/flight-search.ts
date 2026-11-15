@@ -1,7 +1,7 @@
 import {GoogleGenAI,Type,ThinkingLevel,type Schema} from '@google/genai';
 import {z} from 'zod';
 import {HttpError} from './auth';
-import {publicUrl} from './public-fetch';
+import {publicUrl} from '@/lib/public-fetch';
 import {flightKeys,validDate,validLocalTime,type FlightLeg} from './bookings';
 import type {Source} from './types';
 

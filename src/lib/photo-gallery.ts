@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import {publicUrl} from './public-fetch';
+import {publicUrl} from '@/lib/public-fetch';
 import {previewImageUrls} from './image-preview';
 
 // Photo picking can inspect galleries; automatic link previews remain metadata-only.

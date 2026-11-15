@@ -1,13 +1,11 @@
-import {AsyncLocalStorage} from 'node:async_hooks';
 import {db} from './db';
 import {HttpError} from './errors';
 import type {Person} from './types';
+import {currentUser} from './identity';
+export {asUser,currentUser} from './identity';
 
 // HTTP handlers establish this scope before reading any trip-owned data.
 // Operator scripts and the queue worker are trusted internal callers.
-const identity=new AsyncLocalStorage<Person>();
-export const asUser=<T>(user:Person,fn:()=>T):T=>identity.run(user,fn);
-export const currentUser=()=>identity.getStore();
 export function isMember(userId:string,tripId:string){
  return Boolean(db().prepare('SELECT 1 FROM trip_members WHERE user_id=? AND trip_id=?').get(userId,tripId));
 }
