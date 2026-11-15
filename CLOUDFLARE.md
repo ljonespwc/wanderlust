@@ -1,13 +1,24 @@
-# Cloudflare migration — protected production acceptance
+# Cloudflare production — live
 
 ## Current checkpoint — November 15, 2026
 
-Production is attached at https://wanderlust.day behind temporary Cloudflare
-Access for existing account members, app 820ac2ab-357c-456f-bd75-aea79095e1f1.
-Public launch/removing that restriction requires Lance's separate final approval.
-Anonymous HTTPS reaches the gate. The two approved parked apex A records were
-replaced; GoDaddy remains registrar and Cloudflare hosts DNS. The preserved www
-CNAME is not a verified custom domain or redirect.
+Production is public at https://wanderlust.day. Lance explicitly approved public
+launch on November 15, 2026. The temporary Worker-specific Access application
+820ac2ab-357c-456f-bd75-aea79095e1f1 was removed through the dashboard. Fresh
+cookie-free checks verified valid HTTPS, homepage HTTP 200, email auth enabled,
+open signup enabled, null anonymous session, and private /api/data HTTP 401.
+The signed-out browser renders the normal email sign-in form. Staging still
+returns HTTP 302 to Cloudflare Access. Anyone may create a verified account;
+private trips remain protected by app authentication and trip membership.
+
+The approved two parked apex A records were replaced. GoDaddy remains registrar
+and Cloudflare hosts DNS. The preserved www CNAME is not a verified custom domain
+or redirect; share the exact https://wanderlust.day address.
+
+Public launch was verified on documentation handoff commit 28a8fd7, GitHub run
+43756869788 successful, hosted production build
+359f761a-eb04-41fc-bca0-68d28ceef96c ready in 3m27s, version prefix 7606293b.
+The application implementation is unchanged from the acceptance commit below.
 
 GitHub commit 904a89b715e32dc62aa44194734054ae6f1a811a passed validation
 43755210268 (typecheck, 413 tests, Node build and Cloudflare build). Production
@@ -43,9 +54,10 @@ WANDERLUST_PUSH_PUBLIC_KEY and WANDERLUST_PUSH_SUBJECT. The production email
 credential has only account Email Sending Edit. Google server credentials are the
 approved Cloudflare-specific keys, separate from unchanged Hooli IP-restricted
 keys. No credential value is in this repository. Email, signup and Scout are on;
-remote push remains off pending explicit device opt-in/test approval. A one-line
-production WANDERLUST_PUSH_ENABLED=true change is prepared locally but must not
-be published until that pending approval is received; staging stays off.
+push remains off pending explicit device opt-in/test approval. The required
+follow-up is the one-line production WANDERLUST_PUSH_ENABLED=true change, then
+the approved browser opt-in and bounded provider test. The unapproved draft flag
+was reverted before the release record to leave the checkout clean; staging stays off.
 
 Final-domain acceptance passed primary scanner-safe magic-link sign-in, reload
 session persistence, all three original trip cards/covers and avatar. Production
@@ -68,11 +80,20 @@ restaurant photos/address/hours/phone. The quieter sign-in alternatives are
 visually verified: Email me a sign-in code / Use a different email address.
 HEIF/orientation and live push are unverified; Routes has no current UI caller.
 
-Remaining: notification opt-in/provider test if approved, then a concrete final
-approval to remove Access and verify public
-signup/share. Anyone may sign up at launch, per Lance. Never remove Access as a
-side effect of acceptance. All dated checkpoints below are historical; this
-section overrides their earlier pending/setup statements.
+Optional follow-up: device notification enablement/test awaits Lance's separate
+choice. Do not accept browser notification permission or enable delivery without
+that approval. No old-origin subscriptions were imported. Hooli remains independent
+development; production writes now belong to Cloudflare. Never restore a stale
+Hooli copy over live cloud data. For a code regression, roll back the Worker to a
+known-good compatible version in Cloudflare Deployments; database rollback is a
+separate reviewed recovery operation after preserving current production data.
+
+The deliberately named Production launch test trip and Launch Test Friend alias
+remain as approved acceptance data. They are separate from original trips. Do not
+silently delete them or run additional paid provider/email tests. All dated
+checkpoints below are historical; this current section overrides their earlier
+pending/setup statements. The migration and public launch are complete; live push
+is the explicitly pending optional feature, not a Mac dependency.
 
 ## November 15 sender and data evidence
 

@@ -3,7 +3,7 @@
 A private travel planner for individuals, couples, and friends. Collect ideas and photos, react and save favourites,
 plan days together, find restaurants, and ask Scout for suggestions you choose to keep.
 
-Cloudflare production is running at `wanderlust.day` behind temporary Access while final launch acceptance finishes. [CLOUDFLARE.md](CLOUDFLARE.md) is the current deployment, verification and recovery handoff. GitHub hosted builds watch `codex/cloudflare-production` for explicit production releases and `codex/cloudflare-migration` for staging. Hooli remains independent development, with no production hosting dependency.
+Cloudflare production is live at [wanderlust.day](https://wanderlust.day), with open signup through verified email links or codes. [CLOUDFLARE.md](CLOUDFLARE.md) is the current deployment, verification and recovery handoff. GitHub hosted builds watch `codex/cloudflare-production` for explicit production releases and `codex/cloudflare-migration` for staging. Hooli remains independent development, with no production hosting dependency.
 
 ## Stack
 
