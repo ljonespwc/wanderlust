@@ -1,4 +1,6 @@
-import {asUser,requireTrip,homePeople} from './access';
+import {asUser,requireTrip} from './access';
+import {tripCreationPlan} from './trip-creation';
+import {commitSync} from './sql';
 import {appState} from './app-state';
 export {appState} from './app-state';
 import {parse} from './validation';
@@ -6,9 +8,8 @@ export {parse} from './validation';
 import {attachCandidatePhoto} from './candidate-photo-store';
 import {suggestionSubjectEdited,differentSubjectDetails} from './suggestion-subject';
 import {proposalIdea,sameValue,planChanged} from './proposal-conflicts';
-import {seedTripStyle} from './travel-style-store';
 import { randomUUID } from 'node:crypto';
-import {bookingError,flightKeys,flightTitle,validLocalTime,trainKeys,trainTitle,type TrainLeg,type FlightLeg} from './bookings';
+import {flightKeys,flightTitle,validLocalTime,trainKeys,trainTitle,type TrainLeg,type FlightLeg} from './bookings';
 import { captureContent,recordContentChanges,companionActions,companionMutate } from './companion';
 import { z } from 'zod';
 import {saveTravelStyle} from './travel-style-store';
@@ -25,13 +26,7 @@ import {isMapIdea,clearMapMatch,mapIdentityChanged} from './place-types';
 import {isTransportCategory} from './types';
 import type { AppState, Candidate, Day, DayItem, Idea, Job, Person, Trip, Details, Planning, DayDraft } from './types';
 
-const text = (max=2000) => z.string().trim().max(max);
-const id = z.string().min(1).max(80);
-const category = z.enum(['stay','flight','train','activity','tour','hike','food','other']);
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>!isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10)===v,'Enter a valid date.').nullable();
-const url = text(3000).refine(v=>!v || validUrl(v),'Use a public http or https link without a username or password.');
-function validUrl(v:string) { try {const u=new URL(v);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password;}catch{return false;} }
-const ideaFields = z.object({title:text(160).min(1),category,url:url.default(''),location:text(200).default(''),note:text(8000).default(''),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).default({})});
+import {text,id,category,date,url,ideaFields,normalizeDetails} from './mutation-values';
 function row<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(sql).get(...args) as T|undefined;}
 function rows<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(sql).all(...args) as T[];}
 export function getTrip(tripId:string) {requireTrip(tripId);const t=row<Trip>('SELECT * FROM trips WHERE id=?',tripId);if(!t)throw new HttpError('This trip was not found.',404);return t;}
@@ -41,25 +36,10 @@ function scoutContext(state:AppState){return {ideas:state.ideas.filter(i=>!isPas
 function saveDayOrder(days:Day[]) {const update=db().prepare('UPDATE trip_days SET position=? WHERE id=?');days.forEach((day,index)=>update.run(index+1,day.id));}
 function changed(tripId:string) {db().prepare('UPDATE trips SET revision=revision+1, updated_at=? WHERE id=?').run(now(),tripId);}
 function writable() {if(maintenance())throw new HttpError('A backup is in progress. Your input is safe; try saving again shortly.',503);}
-function normalizeDetails(input:Details):Details {
-  const d={...input};
-  if(typeof d.price==='string'){
-    if(d.price.trim()===''){d.amount_minor=null;delete d.price;}
-    else {
-    const currency=String(d.currency||'').toUpperCase();
-    if(!/^[A-Z]{3}$/.test(currency))throw new HttpError('Add a three-letter currency, such as CAD or EUR.');
-    const digits=new Intl.NumberFormat('en',{style:'currency',currency}).resolvedOptions().maximumFractionDigits ?? 2;
-    if(!new RegExp(`^\\d{1,9}(?:\\.\\d{1,${Math.max(digits,1)}})?$`).test(d.price) || (digits===0 && d.price.includes('.')))throw new HttpError('Use a non-negative price with the correct decimal places for this currency.');
-    const parts=d.price.split('.');d.amount_minor=Number(parts[0])*10**digits+Number((parts[1]||'').padEnd(digits,'0'));d.currency=currency;d.currency_digits=digits;delete d.price;
-    }
-  }
-  for(const key of ['departureZone','arrivalZone']) if(d[key]) {try {new Intl.DateTimeFormat('en',{timeZone:String(d[key])});}catch{throw new HttpError('Use a valid time zone such as America/Vancouver or Europe/Lisbon.');}}
-  const error=bookingError(d);if(error)throw new HttpError(error);
-  return d;
-}
 export function mutate(user:Person,raw:unknown):Record<string,unknown> {
   return asUser(user,()=>{
   const envelope=parse(z.object({action:text(60).min(1),data:z.unknown()}),raw);
+  if(envelope.action==='createTrip'){const plan=tripCreationPlan(user,envelope.data);commitSync(plan.statements,plan.guards);return {tripId:plan.tripId};}
   if(envelope.action==='saveTravelStyle')return saveTravelStyle(user,envelope.data);
   if(companionActions.has(envelope.action))return companionMutate(user,envelope.action,envelope.data);
   return db().transaction(()=>{
@@ -99,13 +79,6 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
   const envelope=parse(z.object({action:text(60).min(1),data:z.unknown()}),raw);
   const v=envelope.data;
   switch(envelope.action){
-    case 'createTrip':{
-      const p=parse(z.object({title:text(160).min(1),destination:text(200).default(''),description:text(4000).default(''),start_date:date.default(null),end_date:date.default(null)}),v);
-      if(p.start_date&&p.end_date&&p.end_date<p.start_date)throw new HttpError('Choose an end date on or after the start date.');
-      const tripId=randomUUID();db().prepare('INSERT INTO trips (id,title,destination,description,start_date,end_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)').run(tripId,p.title,p.destination,p.description,p.start_date,p.end_date,now(),now());
-      for(const person of homePeople(user.id))db().prepare("INSERT INTO trip_members VALUES (?,?,'owner')").run(tripId,person.id);
-      seedTripStyle(tripId,user.id);return {tripId};
-    }
     case 'editTrip':{
       const p=parse(z.object({id,revision:z.number().int(),title:text(160).min(1),destination:text(200),description:text(4000),start_date:date,end_date:date,archived:z.boolean()}),v);
       getTrip(p.id);if(p.start_date&&p.end_date&&p.end_date<p.start_date)throw new HttpError('Choose an end date on or after the start date.');

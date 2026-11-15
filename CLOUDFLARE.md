@@ -85,7 +85,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current travel-style checkpoint: **376/376 tests**, TypeScript and both
+- Current trip-creation checkpoint: **377/377 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -168,6 +168,14 @@ Do not delete/recreate an existing target just to make an import succeed.
   monotonic timestamps are tested in D1. Its internal Undo marker is deleted in
   the same transaction and never remains in committed activity. The compiled
   Worker passes save/stale-version/unrelated-account travel-style probes.
+- Trip creation now uses one SQL plan on Node and D1, atomically saving the
+  trip, current household ownership, seeded travel preferences and activity.
+  An invited collaborator's new trip has only that person's ownership, unless
+  they already belong to the existing explicit household group. D1 tests prove
+  independent access, household compatibility, preference seeding, maintenance
+  and rollback after activity failure. Actual compiled HTTP creation returns
+  the creator's trip and sharing rights while unrelated accounts receive 404.
+  Editing ideas/days/trips and scheduling still require conversion.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker

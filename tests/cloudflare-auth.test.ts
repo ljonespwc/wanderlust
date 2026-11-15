@@ -292,6 +292,32 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
       await cloud.prepare('UPDATE user SET profile_group=NULL').run();
     });
+    await t.test('an invited collaborator creates independent trips while existing household ownership is preserved',async()=>{
+      const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown,cookie=guestCookie)=>call('/fixture/companion',{action,data},cookie);
+      const guest=await cloud.prepare("SELECT id FROM user WHERE email='guest@example.test'").first<{id:string}>();
+      const personal={...styleValues(emptyTravelStyle()),version:0,dietary:'Guest personal fixture'};
+      assert.equal((await act('saveTravelStyle',personal)).status,200);
+      const created=await act('createTrip',{title:'Guest independent trip',destination:'Synthetic destination'});assert.equal(created.status,200,await created.clone().text());const {tripId}=await created.json() as {tripId:string};
+      assert.deepEqual((await cloud.prepare('SELECT user_id,role FROM trip_members WHERE trip_id=?').bind(tripId).all()).results,[{user_id:guest!.id,role:'owner'}]);
+      const inherited=await cloud.prepare('SELECT value FROM app_settings WHERE key=?').bind('travel-style:trip:'+tripId).first<string>('value');assert.equal(JSON.parse(inherited!).dietary,personal.dietary);
+      assert.equal((await runtime.dispatchFetch(origin+'/api/data?trip='+tripId,{headers:{Cookie:ownerCookie}})).status,404);
+      assert.equal((await runtime.dispatchFetch(origin+'/api/data?trip='+tripId,{headers:{Cookie:guestCookie}})).status,200);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM activity WHERE trip_id=?').bind(tripId).first('n'),0);
+      assert.equal((await act('createTrip',{title:'Invalid dates',start_date:'2027-02-02',end_date:'2027-01-01'})).status,400);
+      await cloud.prepare("UPDATE user SET profile_group='original-household' WHERE id='owner' OR email='collaborator@example.test'").run();
+      const household=await act('createTrip',{title:'Household fixture'},ownerCookie);assert.equal(household.status,200);const householdId=(await household.json() as {tripId:string}).tripId;
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM trip_members WHERE trip_id=?').bind(householdId).first('n'),2);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM activity WHERE trip_id=?').bind(householdId).first('n'),1);
+      const inheritedHousehold=await cloud.prepare('SELECT value FROM app_settings WHERE key=?').bind('travel-style:trip:'+householdId).first<string>('value');assert.equal(JSON.parse(inheritedHousehold!).dietary,'Household fixture');
+      const count=await cloud.prepare('SELECT count(*) n FROM trips').first('n');
+      await cloud.exec("CREATE TRIGGER fail_created_trip_event BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT,'synthetic creation event failure'); END");
+      assert.equal((await act('createTrip',{title:'Must roll back'},ownerCookie)).status,500);assert.equal(await cloud.prepare('SELECT count(*) n FROM trips').first('n'),count);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM app_settings WHERE key LIKE 'travel-style:trip:%' AND substr(key,19) NOT IN (SELECT id FROM trips)").first('n'),0);
+      await cloud.exec('DROP TRIGGER fail_created_trip_event');
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('createTrip',{title:'Blocked'})).status,503);assert.equal(await cloud.prepare('SELECT count(*) n FROM trips').first('n'),count);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();await cloud.prepare('UPDATE user SET profile_group=NULL').run();
+    });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');
       await cloud.batch([
