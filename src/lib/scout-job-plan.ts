@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {first,readBatch,commit} from '@/lib/sql';
+import {researchQueued} from '@/lib/background-dispatch';
 import {query,type Statement} from './sql-types';
 import {writableGuard,memberGuard} from './sql-access';
 import {parse} from './validation';
@@ -109,7 +110,7 @@ export async function mutateScoutJob(user:Person,action:string,input:unknown){
   for(let attempt=0;attempt<3;attempt++){
     const trip=await first<{id:string}>(scoutTripQuery(user,p));if(!trip)throw new HttpError('This item was not found.',404);
     const state=scoutSnapshot(user,trip.id,await readBatch(Object.values(scoutQueries(user,trip.id)))),plan=scoutJobPlan(user,p,state);
-    try{await commit(plan.statements,plan.guards);return plan.result;}
+    try{await commit(plan.statements,plan.guards);if(p.action==='createJob')researchQueued(String(plan.result.jobId));else if(p.action==='retryJob')researchQueued(p.id);return plan.result;}
     catch(error){if(attempt<2&&error instanceof HttpError&&error.code==='SCOUT_CHANGED')continue;throw error;}
   }
   throw scoutChanged();

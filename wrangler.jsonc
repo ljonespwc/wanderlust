@@ -2,38 +2,137 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "wanderlust-migration-check",
   "account_id": "d797a92605515e2f17988d4ce8ced066",
-  "main": ".open-next/worker.js",
+  "main": "src/cloudflare-worker.ts",
   "compatibility_date": "2026-11-14",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
   "workers_dev": false,
   "preview_urls": false,
-  "images": {"binding": "IMAGES"},
-  "d1_databases": [{"binding": "DB", "database_name": "wanderlust-migration-local", "database_id": "00000000-0000-0000-0000-000000000001", "migrations_dir": "migrations/cloudflare"}],
-  "r2_buckets": [{"binding": "UPLOADS", "bucket_name": "wanderlust-migration-local"}],
+  "images": {
+    "binding": "IMAGES"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wanderlust-migration-local",
+      "database_id": "00000000-0000-0000-0000-000000000001",
+      "migrations_dir": "migrations/cloudflare"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "UPLOADS",
+      "bucket_name": "wanderlust-migration-local"
+    }
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
   "services": [
-    {"binding": "WORKER_SELF_REFERENCE", "service": "wanderlust-migration-check"}
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "wanderlust-migration-check"
+    }
   ],
   "vars": {
     "WANDERLUST_EMAIL_ENABLED": "false",
-    "WANDERLUST_PUBLIC_SIGNUP": "false"
+    "WANDERLUST_PUBLIC_SIGNUP": "false",
+    "WANDERLUST_JOBS_ENABLED": "false"
   },
   "env": {
     "staging": {
       "name": "wanderlust-staging",
       "workers_dev": false,
       "preview_urls": false,
-      "images": {"binding": "IMAGES"},
-      "d1_databases": [{"binding": "DB", "database_name": "wanderlust-staging", "database_id": "81dc29fe-60c7-48c7-a549-14742d908537", "migrations_dir": "migrations/cloudflare"}],
-      "r2_buckets": [{"binding": "UPLOADS", "bucket_name": "wanderlust-staging-uploads"}],
-      "services": [{"binding": "WORKER_SELF_REFERENCE", "service": "wanderlust-staging"}],
+      "images": {
+        "binding": "IMAGES"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "wanderlust-staging",
+          "database_id": "81dc29fe-60c7-48c7-a549-14742d908537",
+          "migrations_dir": "migrations/cloudflare"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "UPLOADS",
+          "bucket_name": "wanderlust-staging-uploads"
+        }
+      ],
+      "services": [
+        {
+          "binding": "WORKER_SELF_REFERENCE",
+          "service": "wanderlust-staging"
+        }
+      ],
       "vars": {
         "WANDERLUST_EMAIL_ENABLED": "false",
-        "WANDERLUST_PUBLIC_SIGNUP": "false"
+        "WANDERLUST_PUBLIC_SIGNUP": "false",
+        "WANDERLUST_JOBS_ENABLED": "false"
+      },
+      "queues": {
+        "producers": [
+          {
+            "binding": "SCOUT_QUEUE",
+            "queue": "wanderlust-staging-scout"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "wanderlust-staging-scout",
+            "max_batch_size": 1,
+            "max_batch_timeout": 1,
+            "max_retries": 3,
+            "retry_delay": 60,
+            "max_concurrency": 1
+          }
+        ]
+      },
+      "triggers": {
+        "crons": [
+          "* * * * *"
+        ]
       }
     }
+  },
+  "alias": {
+    "@/lib/sql": "./src/lib/cloudflare/sql.ts",
+    "@/lib/uploads": "./src/lib/cloudflare/uploads.ts",
+    "@/lib/image-tools": "./src/lib/cloudflare/image-tools.ts",
+    "@/lib/public-fetch": "./src/lib/cloudflare/public-fetch.ts",
+    "@/lib/auth-database": "./src/lib/cloudflare/auth-database.ts",
+    "@/lib/app-state-reader": "./src/lib/cloudflare/app-state-reader.ts",
+    "@/lib/push-key": "./src/lib/cloudflare/push-key.ts",
+    "@/lib/background-dispatch": "./src/lib/cloudflare/background-dispatch.ts",
+    "@google/genai": "@google/genai/web",
+    "cheerio": "./node_modules/cheerio/dist/browser/index.js"
+  },
+  "queues": {
+    "producers": [
+      {
+        "binding": "SCOUT_QUEUE",
+        "queue": "wanderlust-migration-local-scout"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "wanderlust-migration-local-scout",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 3,
+        "retry_delay": 60,
+        "max_concurrency": 1
+      }
+    ]
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
   }
 }

@@ -14,20 +14,21 @@ Wrangler 4.162.0 runs the generated Worker with `npm run preview:cloudflare`.
 The default configuration is a local migration check: D1, Images and a
 placeholder R2 bucket are emulated by Wrangler. The explicit `staging`
 environment binds only the new isolated resources below. No production data,
-email credential, queue, custom domain, or public Worker route is bound.
+email credential, custom domain, or public Worker route is bound. Scout queue
+names are configured, but the remote staging queue has not yet been created.
 
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Background research and notification processing still require conversion from
-local SQLite and continuous Node processes. The converted
+Scout now uses D1 leases, a queue consumer and scheduled recovery. Notification
+background delivery still requires conversion from the continuous Node process. The converted
 routes below do not establish whole-application acceptance.
 A successful bundle does not establish application compatibility.
 
 The normal Node build retains Sharp and local files. Cloudflare's build uses
 explicit module replacement before Next's TypeScript path resolution. This is
 limited to image processing, uploads, public fetching, auth storage, the
-shared async SQL adapter, authenticated trip reader, notification key loading, and Worker-compatible
+shared async SQL adapter, authenticated trip reader, notification key loading, background dispatch, and Worker-compatible
 Google SDK/HTML parser entry points. All image consumers,
 including pasted-link previews and Scout image inputs, use those adapters.
 Private media routes retain authorization and no-store headers; trip access
@@ -86,7 +87,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current notification-API checkpoint: **394/394 tests**, TypeScript and both
+- Current Scout-queue checkpoint: **402/402 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -250,7 +251,7 @@ Do not delete/recreate an existing target just to make an import succeed.
   never automatically retried. Workerd tests cover simultaneous requests,
   draft/apply replay and late-failure rollback. The compiled HTTP Worker also
   verifies these paths with synthetic data and no AI-provider calls. Actual
-  research execution still needs the event-driven consumer described below.
+  research execution is covered by the event-driven consumer below.
 - Notification subscriptions, device status, test-delivery queuing and sign-out
   cleanup now use D1. Subscription transfer removes the previous account or
   session's queued deliveries atomically, same-session renewal preserves the
@@ -263,6 +264,16 @@ Do not delete/recreate an existing target just to make an import succeed.
   key file. No real signing key was transferred, and no notification was sent.
   Browser notification opt-in is specific to the origin; the migration must
   account for re-enabling it on `wanderlust.day`. Delivery workers remain below.
+- Scout execution now runs in queue events, independent of the HTTP request or
+  a Mac process. D1 conditional claims prevent duplicate paid runs; exact attempt
+  leases prevent cancelled/older work from overwriting a retry. Results and
+  activity commit atomically. A scheduled dispatcher recovers missed queue sends;
+  expired research fails once for deliberate user retry. Runtime tests exercise
+  the actual Google SDK against intercepted responses, duplicate delivery,
+  cancellation, late failures and lost committed responses. The compiled custom
+  Worker verifies scheduled recovery with local synthetic D1 data and no provider
+  credential. `WANDERLUST_JOBS_ENABLED=false` keeps background work inert by default.
+  Staging queue creation and real-provider verification remain outstanding.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -333,13 +344,13 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 
 ## Next implementation steps
 
-1. Convert the background research and notification writes to asynchronous D1.
+1. Convert notification grouping and background delivery to asynchronous D1.
    Preserve current job transitions, activity, session/membership checks and
    notification grouping, quiet hours and stable delivery tags.
 2. Verify the implemented Workers public-fetch adapter on the actual provider,
    including redirects, public-only connections, deadlines and response caps.
-3. Replace Scout/notification polling processes with durable queue leases,
-   idempotent writes, retries, cancellation and scheduled recovery. Preserve
+3. Finish notification queues and verify both background consumers remotely,
+   including leases, retries, cancellation and scheduled recovery. Preserve
    all user-facing feature behavior; do not disable features to obtain a build.
 4. Complete isolated queue resources, secrets,
    approved Google access, and email sending-domain configuration. Do not
