@@ -58,7 +58,7 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
     }finally{local.close();}
     const cloud=await runtime.getD1Database('DB');
     await cloud.batch(statements.map(sql=>cloud.prepare(sql)));
-    const call=(route:string,body:unknown,cookie='',requestOrigin=origin)=>runtime.dispatchFetch(origin+route,{method:'POST',headers:{Origin:requestOrigin,'Content-Type':'application/json','CF-Connecting-IP':`192.0.2.${ip++}`,'X-Forwarded-For':'203.0.113.1',Cookie:cookie},body:JSON.stringify(body)});
+    const call=(route:string,body:unknown,cookie='',requestOrigin=origin)=>runtime.dispatchFetch(origin+route,{method:'POST',headers:{Origin:requestOrigin,'Content-Type':'application/json','CF-Connecting-IP':`192.0.${Math.floor(ip/254)}.${(ip++%254)+1}`,'X-Forwarded-For':'203.0.113.1',Cookie:cookie},body:JSON.stringify(body)});
     const authCall=(route:string,body:unknown)=>call('/api/auth'+route,body);
     const token=()=>new URLSearchParams(new URL(outbox.at(-1)!.text.match(/Open Wanderlust: (\S+)/)![1]).hash.slice(1)).get('token')!;
     const code=()=>outbox.at(-1)!.subject.match(/^\d{6}/)![0];
@@ -632,6 +632,79 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       const obsolete=await candidate();entered=new Promise<void>(resolve=>{candidateEntered=resolve;});candidateReleased=new Promise(resolve=>{releaseCandidate=resolve;});const expired=preview(obsolete);await entered;const stable=await names();
       await cloud.prepare("UPDATE candidate_photos SET attempts=99,attempted_at='2999-01-01T00:00:00.000Z' WHERE candidate_id=?").bind(obsolete).run();releaseCandidate();assert.equal((await expired).status,200);assert.deepEqual(await names(),stable);
       assert.deepEqual(await cloud.prepare('SELECT attempts,status,media_id FROM candidate_photos WHERE candidate_id=?').bind(obsolete).first(),{attempts:99,status:'pending',media_id:null});candidateEntered=()=>{};
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('D1 Scout requests deduplicate concurrent submissions and refresh retry context without creating ideas',async()=>{
+      const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test'),calls=geminiCalls;
+      const act=(action:string,data:unknown,session=cookie)=>call('/api/data',{action,data},session);
+      const created=await act('createTrip',{title:'Scout request fixture'}),{tripId}=await created.json() as {tripId:string};
+      const guest=await cloud.prepare("SELECT id FROM user WHERE email='guest@example.test'").first<string>('id');await cloud.prepare("INSERT INTO trip_members VALUES(?,?,'editor')").bind(tripId,guest).run();
+      const idea=await act('createIdea',{trip_id:tripId,title:'Saved inspiration',category:'activity'}),{ideaId}=await idea.json() as {ideaId:string};
+      const data={trip_id:tripId,kind:'research',brief:'Some riverside walks',selected_ids:[ideaId],scout:{category:'activity',area:'Porto'}};
+      const responses=await Promise.all([act('createJob',data),act('createJob',data,guestCookie)]);assert.deepEqual(responses.map(r=>r.status),[200,200]);
+      const ids=await Promise.all(responses.map(async r=>(await r.json() as {jobId:string}).jobId));assert.equal(ids[0],ids[1]);
+      const job=()=>cloud.prepare('SELECT * FROM ai_jobs WHERE id=?').bind(ids[0]).first<{status:string;context:string;selected_ids:string;claimed_at:string|null}>();
+      assert.equal((await job())!.status,'queued');assert.equal(JSON.parse((await job())!.context).ideas[0].id,ideaId);
+      assert.equal((await act('cancelJob',{id:ids[0]},guestCookie)).status,200);assert.equal((await job())!.status,'cancelled');
+      await act('reaction',{idea_id:ideaId,response:'pass'});assert.equal((await act('retryJob',{id:ids[0]})).status,409);assert.equal((await job())!.status,'cancelled');
+      await act('reaction',{idea_id:ideaId,response:null});
+      const style=await cloud.prepare('SELECT value FROM app_settings WHERE key=?').bind('travel-style:trip:'+tripId).first<string>('value');
+      const preferences=style?JSON.parse(style):emptyTravelStyle();assert.equal((await act('saveTravelStyle',{trip_id:tripId,version:preferences.version,...styleValues(preferences),dietary:'Updated before retry'})).status,200);
+      assert.equal((await act('retryJob',{id:ids[0]})).status,200);const retried=(await job())!;assert.equal(retried.status,'queued');assert.equal(retried.claimed_at,null);assert.equal(JSON.parse(retried.context).travelStyle.dietary,'Updated before retry');
+      assert.equal((await act('retryJob',{id:ids[0]})).status,400);
+      const capture={trip_id:tripId,kind:'research',brief:'Fill in one idea',capture:{title:'My own capture',category:'activity'}};
+      const captured=await Promise.all([act('createJob',capture),act('createJob',capture,guestCookie)]);assert.deepEqual(captured.map(r=>r.status),[200,200]);assert.notEqual((await captured[0].json() as {jobId:string}).jobId,(await captured[1].json() as {jobId:string}).jobId);
+      const candidate=randomUUID();await cloud.prepare("INSERT INTO ai_candidates(id,job_id,trip_id,title,category,reason,evidence_date,position) VALUES(?,?,?,'Possible walk','activity','Synthetic','now',1)").bind(candidate,ids[0],tripId).run();
+      assert.equal((await act('candidateStatus',{id:candidate,status:'dismissed'})).status,200);
+      assert.equal((await act('candidateStatus',{id:candidate,status:'pending'},guestCookie)).status,200);
+      await cloud.prepare("UPDATE ai_candidates SET status='accepted',idea_id=? WHERE id=?").bind(ideaId,candidate).run();await act('candidateStatus',{id:candidate,status:'dismissed'});assert.equal(await cloud.prepare('SELECT status FROM ai_candidates WHERE id=?').bind(candidate).first('status'),'accepted');
+      await cloud.prepare('DELETE FROM trip_members WHERE trip_id=? AND user_id=?').bind(tripId,guest).run();assert.equal((await act('cancelJob',{id:ids[0]},guestCookie)).status,404);assert.equal((await act('createJob',data,guestCookie)).status,404);
+      await cloud.prepare("INSERT INTO app_settings(key,value) VALUES('maintenance','1') ON CONFLICT(key) DO UPDATE SET value='1'").run();assert.equal((await act('cancelJob',{id:ids[0]})).status,503);await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE trip_id=?').bind(tripId).first('n'),1);assert.equal(geminiCalls,calls);
+    });
+    await t.test('D1 Scout draft revisions, booked stops, Passed items and atomic application match the existing planner',async()=>{
+      const cookie=await signIn('owner@example.test'),act=(action:string,data:unknown)=>call('/api/data',{action,data},cookie);
+      const created=await act('createTrip',{title:'Scout day fixture'}),{tripId}=await created.json() as {tripId:string};
+      const day=await act('addDay',{trip_id:tripId,title:'Porto',date:'2027-04-02'}),{dayId}=await day.json() as {dayId:string};
+      const saved=await act('createIdea',{trip_id:tripId,title:'Booked tour',category:'tour',booked:true}),{ideaId}=await saved.json() as {ideaId:string};
+      await act('schedule',{idea_id:ideaId,day_id:dayId,timing:'10:00'});
+      const hidden=await act('createIdea',{trip_id:tripId,title:'Saved but passed',category:'activity'}),hiddenId=(await hidden.json() as {ideaId:string}).ideaId;
+      await act('schedule',{idea_id:hiddenId,day_id:dayId,timing:'14:00'});await act('reaction',{idea_id:hiddenId,response:'pass'});
+      const hiddenBefore=await cloud.prepare('SELECT * FROM day_items WHERE idea_id=?').bind(hiddenId).first();
+      const research=await act('createJob',{trip_id:tripId,kind:'day',brief:'A relaxed day',planning:{day_id:dayId,title:'Porto',date:'2027-04-02'}}),{jobId}=await research.json() as {jobId:string};
+      await cloud.prepare("UPDATE ai_jobs SET status='ready' WHERE id=?").bind(jobId).run();
+      const cid=randomUUID();await cloud.prepare("INSERT INTO ai_candidates(id,job_id,trip_id,title,category,reason,evidence_date,position) VALUES(?,?,?,'River walk','activity','Synthetic','now',1)").bind(cid,jobId,tripId).run();
+      const draft={title:'Relaxed Porto',date:'2027-04-02',stops:[{idea_id:ideaId,title:'Booked tour',timing:'10:00'},{candidate_id:cid,title:'River walk',timing:'Afternoon'}]};
+      const edits=await Promise.all([act('saveDayDraft',{job_id:jobId,version:1,draft}),act('saveDayDraft',{job_id:jobId,version:1,draft:{...draft,title:'Another title'}})]);assert.deepEqual(edits.map(r=>r.status).sort(),[200,409]);
+      assert.equal((await act('applyDayDraft',{job_id:jobId,version:1,draft})).status,409);
+      assert.equal((await act('applyDayDraft',{job_id:jobId,version:2,draft:{...draft,date:'2027-04-03'}})).status,409);
+      assert.equal((await act('applyDayDraft',{job_id:jobId,version:2,draft:{...draft,stops:draft.stops.slice(1)}})).status,409);
+      const before=await cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first<number>('revision');
+      const applied=await Promise.all([act('applyDayDraft',{job_id:jobId,version:2,draft}),act('applyDayDraft',{job_id:jobId,version:2,draft})]);assert.deepEqual(applied.map(r=>r.status),[200,200]);for(const r of applied)assert.deepEqual(await r.json(),{dayId});
+      assert.equal(await cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision'),before!+2);
+      const candidate=await cloud.prepare('SELECT status,idea_id FROM ai_candidates WHERE id=?').bind(cid).first<{status:string;idea_id:string}>();assert.equal(candidate!.status,'accepted');
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE candidate_id=?').bind(cid).first('n'),1);assert.equal(await cloud.prepare('SELECT timing FROM day_items WHERE idea_id=?').bind(candidate!.idea_id).first('timing'),'Afternoon');
+      assert.deepEqual(await cloud.prepare('SELECT * FROM day_items WHERE idea_id=?').bind(hiddenId).first(),hiddenBefore);assert.equal(await cloud.prepare('SELECT timing FROM day_items WHERE idea_id=?').bind(ideaId).first('timing'),'10:00');
+      assert.equal((await act('saveDayDraft',{job_id:jobId,version:3,draft})).status,409);assert.equal((await act('dismissDayDraft',{job_id:jobId,dismissed:true})).status,200);
+      const context=JSON.parse((await cloud.prepare('SELECT context FROM ai_jobs WHERE id=?').bind(jobId).first<string>('context'))!);assert.equal(context.planning.applied_day_id,dayId);assert.equal(context.planning.dismissed,true);
+    });
+    await t.test('D1 candidate acceptance commits suggestions, photos, new days and reactions together',async()=>{
+      const cookie=await signIn('owner@example.test'),act=(action:string,data:unknown)=>call('/api/data',{action,data},cookie);
+      const created=await act('createTrip',{title:'Scout acceptance fixture'}),{tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const research=await act('createJob',{trip_id:tripId,kind:'research',brief:'A morning walk'}),{jobId}=await research.json() as {jobId:string};await cloud.prepare("UPDATE ai_jobs SET status='ready' WHERE id=?").bind(jobId).run();
+      const cid=randomUUID(),mediaId=randomUUID();await cloud.prepare("INSERT INTO ai_candidates(id,job_id,trip_id,title,category,reason,details,sources,evidence_date,position) VALUES(?,?,?,'River walk','activity','Synthetic','{}','[]','now',1)").bind(cid,jobId,tripId).run();
+      await cloud.prepare("INSERT INTO media VALUES(?,?,NULL,?,?,'image/webp','Synthetic','','now')").bind(mediaId,tripId,mediaId+'.webp',mediaId+'-thumb.webp').run();
+      await cloud.prepare("INSERT INTO candidate_photos(candidate_id,media_id,source_url,attempted_at,status,attempts) VALUES(?,?,'','now','ready',1)").bind(cid,mediaId).run();
+      const data={id:cid,new_day:{title:'A morning',date:'2027-04-02'},timing:'Morning',reaction:{response:'love'},priority:true};
+      const snapshot=async()=>({revision:await cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision'),ideas:(await cloud.prepare('SELECT * FROM ideas WHERE trip_id=?').bind(tripId).all()).results,days:(await cloud.prepare('SELECT * FROM trip_days WHERE trip_id=?').bind(tripId).all()).results,activity:(await cloud.prepare('SELECT * FROM activity WHERE trip_id=?').bind(tripId).all()).results,candidate:await cloud.prepare('SELECT status,idea_id FROM ai_candidates WHERE id=?').bind(cid).first(),media:await cloud.prepare('SELECT idea_id FROM media WHERE id=?').bind(mediaId).first()});
+      const before=await snapshot();await cloud.exec(`CREATE TRIGGER reject_scout_activity BEFORE INSERT ON activity WHEN NEW.trip_id='${tripId}' BEGIN SELECT RAISE(ABORT,'synthetic scout rollback'); END`);
+      try{assert.equal((await act('acceptCandidate',data)).status,500);assert.deepEqual(await snapshot(),before);}finally{await cloud.exec('DROP TRIGGER reject_scout_activity');}
+      const responses=await Promise.all([act('acceptCandidate',data),act('acceptCandidate',data)]);assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+      const accepted=responses.find(r=>r.status===200)!,{ideaId,dayId}=await accepted.json() as {ideaId:string;dayId:string};
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE candidate_id=?').bind(cid).first('n'),1);assert.equal(await cloud.prepare('SELECT count(*) n FROM trip_days WHERE trip_id=?').bind(tripId).first('n'),1);assert.equal(await cloud.prepare('SELECT idea_id FROM media WHERE id=?').bind(mediaId).first('idea_id'),ideaId);
+      assert.deepEqual(await cloud.prepare('SELECT response,must_do FROM reactions WHERE idea_id=?').bind(ideaId).first(),{response:'love',must_do:1});assert.equal(await cloud.prepare('SELECT day_id FROM day_items WHERE idea_id=?').bind(ideaId).first('day_id'),dayId);
+      await act('reaction',{idea_id:ideaId,response:'pass'});assert.equal((await act('acceptCandidate',{id:cid})).status,409);
       assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{

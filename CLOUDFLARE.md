@@ -19,7 +19,7 @@ email credential, queue, custom domain, or public Worker route is bound.
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Scout mutations and polling workers still require
+Notification subscriptions/sign-out cleanup and polling workers still require
 conversion from local SQLite and continuous Node processes. The converted
 routes below do not establish whole-application acceptance.
 A successful bundle does not establish application compatibility.
@@ -86,7 +86,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current media-write checkpoint: **389/389 tests**, TypeScript and both
+- Current Scout-action checkpoint: **392/392 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -94,7 +94,7 @@ Do not delete/recreate an existing target just to make an import succeed.
   rejecting the wrong account, accepting only once, denying editor invitations,
   and removing access. The latest compiled Worker also returns authenticated
   home/selected-trip data with 200, preserves no-store headers, and returns 404
-  for removed and unrelated accounts. Remaining Scout writes are listed below. The
+  for removed and unrelated accounts. Background processing remains below. The
   loopback preview was stopped after verification.
 - Previous checkpoint: **352/352 tests**, TypeScript, normal Node production build,
   and OpenNext Worker production build passed. Local R2 tests cover byte
@@ -130,8 +130,8 @@ Do not delete/recreate an existing target just to make an import succeed.
   A rich synthetic database round-trip compares Node/D1 home and trip state,
   ordering, Passed filtering, selected and Scout photos, household/personal/trip
   preferences, activity pagination, private defaults and revocation. Existing
-  synchronous Node mutation callers retain their API. Cloudflare GET requests
-  do not load the still-unconverted mutation or media-write modules.
+  synchronous Node mutation callers retain their API. Cloudflare's complete
+  data GET/POST routes do not load the native database or legacy store.
 - Cloudflare auth throttling uses `CF-Connecting-IP`, retaining the existing
   Node header behavior. A runtime test varies forged `X-Forwarded-For` values
   and still reaches the same limit. Preserve the edge-supplied header; see
@@ -239,6 +239,18 @@ Do not delete/recreate an existing target just to make an import succeed.
   uploads a synthetic PNG through its real route, converts it with local Images,
   reads the WebP from private R2, persists the selected cover and denies another
   account. Real-provider image fidelity remains a staging check.
+- Scout request creation, cancellation/retry, dismissal, candidate acceptance,
+  draft edits and day application now share guarded Node/D1 plans. Request
+  context is a consistent, membership-scoped snapshot. Concurrent duplicate
+  requests converge; individual captures remain private to their initiator.
+  Acceptance, optional scheduling/reactions, photo attachment, revisions and
+  activity commit together. Draft versions, existing bookings, Passed items,
+  manual edits and reviewed proposal conflicts retain their prior behavior.
+  Guard failures may rebase only after proven rollback; unknown outcomes are
+  never automatically retried. Workerd tests cover simultaneous requests,
+  draft/apply replay and late-failure rollback. The compiled HTTP Worker also
+  verifies these paths with synthetic data and no AI-provider calls. Actual
+  research execution still needs the event-driven consumer described below.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -252,7 +264,7 @@ Do not delete/recreate an existing target just to make an import succeed.
   explicitly fail its guard inside the batch before committing associated
   writes/activity, and recheck permissions and relevant versions. A prototype
   constraint guard admitted one competing mutation and rejected the other.
-  This strategy protects converted application writes. Remaining Scout and
+  This strategy protects converted application writes. Notification API and
   background writes still need conversion.
 
 The detailed execution record and local proof programs are in the project
@@ -309,7 +321,8 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 
 ## Next implementation steps
 
-1. Convert the remaining application database access to asynchronous D1.
+1. Convert notification subscription/test/status and sign-out cleanup to D1;
+   move push keys from the development filesystem to Worker secrets.
    Preserve IDs, memberships, signup gates, legacy-account verification,
    optimistic versions, Undo, activity, and all eight migration records.
    Prove competing mutations roll back their dependent writes atomically.

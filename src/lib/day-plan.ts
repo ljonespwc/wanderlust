@@ -51,6 +51,10 @@ function changes<T extends {id:string}>(table:'trip_days'|'day_items',columns:(k
   return {removed,saved};
 }
 export const dayContent=(s:DayState):ContentSnapshot=>({...emptyContent(),trips:[s.trip],ideas:s.ideas,reactions:s.reactions,trip_days:s.days,day_items:s.items}) as ContentSnapshot;
+export function dayChangeStatements(before:Pick<DayState,'days'|'items'>,after:Pick<DayState,'days'|'items'>){
+  const days=changes('trip_days',['id','trip_id','title','date','position'],before.days,after.days),items=changes('day_items',['id','day_id','idea_id','timing','position'],before.items,after.items);
+  return [...items.removed,...days.removed,...days.saved,...items.saved];
+}
 
 export function dayMutationPlan(user:Person,p:Input,before:DayState,includeEffects=true){
   const state=structuredClone(before),trip=state.trip,passed=new Set(state.reactions.filter(r=>r.response==='pass').map(r=>r.idea_id));
@@ -129,8 +133,7 @@ export function dayMutationPlan(user:Person,p:Input,before:DayState,includeEffec
     }
     revisions++;result={dayId,...(p.placement?{revision:trip.revision+revisions}:{})};
   }
-  const dayChanges=changes('trip_days',['id','trip_id','title','date','position'],before.days,state.days),itemChanges=changes('day_items',['id','day_id','idea_id','timing','position'],before.items,state.items);
-  const statements=[...itemChanges.removed,...dayChanges.removed,...dayChanges.saved,...itemChanges.saved];
+  const statements=dayChangeStatements(before,state);
   if(revisions){trip.revision+=revisions;statements.push(query('UPDATE trips SET revision=revision+?,updated_at=? WHERE id=?',revisions,new Date().toISOString(),trip.id));}
   if(receipt)statements.push(receipt);
   if(includeEffects)statements.push(...contentChangeStatements(user,dayContent(before),dayContent(state),()=>[],p.action==='createTripDays'?trip.id:undefined));

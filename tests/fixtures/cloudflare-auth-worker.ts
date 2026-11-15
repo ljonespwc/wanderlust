@@ -4,7 +4,7 @@ import {auth,withUser,checkOrigin} from '../../src/lib/auth';
 import {POST as confirm} from '../../src/app/api/email-auth/route';
 import {GET as sharingState,POST as sharing} from '../../src/app/api/sharing/route';
 import {POST as join} from '../../src/app/api/join/route';
-import {GET as data} from '../../src/app/api/data/route';
+import {GET as data,POST as mutateData} from '../../src/app/api/data/route';
 import {GET as pageSettings,POST as pageSave} from '../../src/app/api/trip-page/route';
 import {GET as pagePhoto} from '../../src/app/api/trip-page/[token]/media/[id]/route';
 import {publicTripPage} from '../../src/lib/trip-pages';
@@ -14,15 +14,6 @@ import {GET as avatar} from '../../src/app/api/avatar/[id]/route';
 import {POST as uploadAvatar,DELETE as removeAvatar} from '../../src/app/api/avatar/route';
 import {POST as enroll} from '../../src/app/api/enroll/route';
 import {GET as activity} from '../../src/app/api/activity/route';
-import {mutateCompanion} from '../../src/lib/companion-reader';
-import {saveTravelStyleAsync} from '../../src/lib/travel-style-actions';
-import {createTrip} from '../../src/lib/trip-creation';
-import {editTrip} from '../../src/lib/trip-edit';
-import {createIdea} from '../../src/lib/idea-creation';
-import {ideaFeedbackActions,mutateIdeaFeedback} from '../../src/lib/idea-feedback';
-import {dayActions,mutateDays} from '../../src/lib/day-plan';
-import {ideaEditActions,mutateIdeaEdit} from '../../src/lib/idea-edit';
-import {transportEntryActions,saveTransportEntry} from '../../src/lib/transport-entry';
 import {POST as places} from '../../src/app/api/places/route';
 import {GET as placePhoto} from '../../src/app/api/places/photo/route';
 import {searchContext} from '../../src/lib/photo-search';
@@ -84,12 +75,10 @@ export default {
     if(pathname==='/fixture/photo-context'){
       try{checkOrigin(request);return await withUser(request.headers,async()=>Response.json(await searchContext(await request.json())));}catch(error){return failure(error);}
     }
-    if(pathname==='/fixture/companion'){
-      try{checkOrigin(request);return await withUser(request.headers,async user=>{const body=await request.json() as {action:string;data:unknown};return Response.json(await (ideaEditActions.has(body.action)?mutateIdeaEdit(user,body.action,body.data):transportEntryActions.has(body.action)?saveTransportEntry(user,body.action,body.data):dayActions.has(body.action)?mutateDays(user,body.action,body.data):ideaFeedbackActions.has(body.action)?mutateIdeaFeedback(user,body.action,body.data):body.action==='createIdea'?createIdea(user,body.data):body.action==='editTrip'?editTrip(user,body.data):body.action==='createTrip'?createTrip(user,body.data):body.action==='saveTravelStyle'?saveTravelStyleAsync(user,body.data):mutateCompanion(user,body.action,body.data)));});}catch(error){return failure(error);}
-    }
+    if(pathname==='/fixture/companion')return mutateData(request);
     if(pathname==='/api/sharing')return request.method==='GET'?sharingState(request):sharing(request);
     if(pathname==='/api/join')return join(request);
-    if(pathname==='/api/data')return data(request);
+    if(pathname==='/api/data')return request.method==='GET'?data(request):mutateData(request);
     if(pathname==='/api/avatar')return request.method==='POST'?uploadAvatar(request):removeAvatar(request);
     const privateMedia=pathname.match(/^\/api\/media\/([^/]+)$/);
     if(privateMedia)return privatePhoto(request,{params:Promise.resolve({id:privateMedia[1]})});

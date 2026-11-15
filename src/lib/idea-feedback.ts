@@ -44,7 +44,7 @@ export function ideaFeedbackPlan(user:Person,p:ReturnType<typeof parseIdeaFeedba
     statements.push(query('INSERT INTO reactions(idea_id,user_id,response,must_do) VALUES(?,?,?,0) ON CONFLICT(idea_id,user_id) DO UPDATE SET response=excluded.response',p.idea_id,user.id,p.response));
   }else if(p.action==='priority'){
     if(p.enabled&&reactions.some(row=>row.response==='pass'))throw new HttpError('This idea was passed. Bring it back from Passed in Ideas first.',409);
-    if(reactions.some(row=>Boolean(row.must_do))===p.enabled)return {statements,guards};
+    if(reactions.some(row=>Boolean(row.must_do))===p.enabled)return {statements,guards,after,changed:false};
     if(p.enabled){
       if(actor)actor.must_do=1;else after.reactions.push({idea_id:p.idea_id,user_id:user.id,response:null,must_do:1});
       statements.push(query('INSERT INTO reactions(idea_id,user_id,response,must_do) VALUES(?,?,NULL,1) ON CONFLICT(idea_id,user_id) DO UPDATE SET must_do=1',p.idea_id,user.id));
@@ -58,7 +58,7 @@ export function ideaFeedbackPlan(user:Person,p:ReturnType<typeof parseIdeaFeedba
   }
   statements.push(query('UPDATE trips SET revision=revision+1,updated_at=? WHERE id=?',stamp,tripId));
   if(includeEffects)statements.push(...contentChangeStatements(user,before,after,()=>people));
-  return {statements,guards};
+  return {statements,guards,after,changed:true};
 }
 export async function mutateIdeaFeedback(user:Person,action:string,input:unknown){
   const p=parseIdeaFeedback(action,input);
