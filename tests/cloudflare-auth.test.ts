@@ -9,6 +9,7 @@ import {databaseExport} from '../scripts/export-cloudflare';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {hashPassword} from 'better-auth/crypto';
 import {emptyTravelStyle,styleValues,type TravelStyle} from '../src/lib/travel-style';
+import {emptyFlight,emptyTrain} from '../src/lib/bookings';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
@@ -398,6 +399,121 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();assert.equal((await reaction('love',guestCookie)).status,404);
       await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await reaction('love')).status,503);
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('D1 calendar setup, date cascades and Undo retain booked travel and saved ideas',async()=>{
+      const ownerCookie=await signIn('owner@example.test');
+      const act=(action:string,data:unknown)=>call('/fixture/companion',{action,data},ownerCookie);
+      const created=await act('createTrip',{title:'Calendar fixture',start_date:'2027-01-01',end_date:'2027-01-05'});
+      assert.equal(created.status,200);const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const setup={trip_id:tripId,start_date:'2027-01-01',end_date:'2027-01-05'};
+      const raced=await Promise.all([act('createTripDays',setup),act('createTripDays',setup)]);assert.deepEqual(raced.map(r=>r.status),[200,200]);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM activity WHERE trip_id=? AND kind='day'").bind(tripId).first('n'),1);
+      type CalendarDay={id:string;title:string;date:string;position:number};
+      const days=async()=>(await cloud.prepare('SELECT id,title,date,position FROM trip_days WHERE trip_id=? ORDER BY position,id').bind(tripId).all<CalendarDay>()).results;
+      const revision=()=>cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first<number>('revision');
+      const original=await days();assert.equal(original.length,5);assert.equal(await revision(),2);
+      const add={trip_id:tripId,entry_id:randomUUID(),title:'Extra day',date:'2027-01-07'};
+      const retries=await Promise.all([act('addDay',add),act('addDay',add)]);assert.deepEqual(retries.map(r=>r.status),[200,200]);
+      assert.deepEqual(await retries[0].json(),await retries[1].json());assert.equal((await days()).length,6);
+      const idea=async(title:string,category:string,booked=false)=>{const r=await act('createIdea',{trip_id:tripId,title,category,booked});assert.equal(r.status,200,await r.clone().text());return (await r.json() as {ideaId:string}).ideaId;};
+      const flight=await idea('Booked flight','flight',true),walk=await idea('Flexible walk','activity');
+      assert.equal((await act('schedule',{idea_id:flight,day_id:original[2].id,timing:'09:00'})).status,200);
+      assert.equal((await act('schedule',{idea_id:walk,day_id:original[0].id,timing:'Afternoon'})).status,200);
+      await act('reaction',{idea_id:walk,response:'love'});await act('comment',{idea_id:walk,body:'Keep this saved note'});
+      const before=await days(),ids=before.map(day=>day.id),requested=[...ids.slice(1,4),ids[0],...ids.slice(4)];
+      const moved=await act('reorderDays',{trip_id:tripId,revision:await revision(),day_ids:requested,cascade:true,moved_id:ids[0]});
+      assert.equal(moved.status,200,await moved.clone().text());const after=await days();
+      assert.deepEqual(after.map(day=>day.date),before.map(day=>day.date));assert.deepEqual(after[2],before[2]);
+      assert.equal(after[3].id,ids[0]);assert.equal(after[3].date,'2027-01-04');
+      assert.equal(await cloud.prepare('SELECT day_id FROM day_items WHERE idea_id=?').bind(flight).first('day_id'),ids[2]);
+      const undoRevision=await revision(),undo={trip_id:tripId,revision:undoRevision,day_ids:ids,restore:before};
+      assert.equal((await act('reorderDays',undo)).status,200);assert.deepEqual(await days(),before);
+      assert.equal((await act('reorderDays',undo)).status,409);
+      assert.equal((await act('reorderDays',{trip_id:tripId,revision:await revision(),day_ids:requested,cascade:true,moved_id:ids[2]})).status,400);
+      assert.equal((await act('schedule',{idea_id:walk,day_id:null,expected:{day_id:ids[0],timing:'Afternoon'}})).status,200);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE id=?').bind(walk).first('n'),1);
+      assert.equal((await act('schedule',{idea_id:walk,day_id:ids[0],timing:'Later',expected:null})).status,200);
+      const count=(await days()).length;
+      assert.equal((await act('schedule',{idea_id:walk,day_id:null,expected:null,new_day:{title:'Must not exist',date:'2027-01-08'}})).status,409);
+      assert.equal((await days()).length,count);
+      assert.equal((await act('deleteDay',{id:ids[0],revision:await revision()})).status,200);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM day_items WHERE idea_id=?').bind(walk).first('n'),0);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE id=?').bind(walk).first('n'),1);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM reactions WHERE idea_id=?').bind(walk).first('n'),1);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM comments WHERE idea_id=?').bind(walk).first('n'),1);
+      assert.equal(await cloud.prepare('SELECT booked FROM ideas WHERE id=?').bind(flight).first('booked'),1);
+    });
+    await t.test('D1 day writes roll back placements, receipts, revisions and activity together',async()=>{
+      const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown,cookie=ownerCookie)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Calendar rollback fixture'});assert.equal(created.status,200);const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const saved=await act('createIdea',{trip_id:tripId,title:'Keep this idea',category:'activity'});const {ideaId}=await saved.json() as {ideaId:string};
+      const state=async()=>Promise.all([
+        cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision'),
+        cloud.prepare('SELECT count(*) n FROM trip_days WHERE trip_id=?').bind(tripId).first('n'),
+        cloud.prepare('SELECT count(*) n FROM day_items WHERE idea_id=?').bind(ideaId).first('n'),
+        cloud.prepare('SELECT count(*) n FROM activity WHERE trip_id=?').bind(tripId).first('n'),
+        cloud.prepare('SELECT count(*) n FROM creation_receipts WHERE trip_id=?').bind(tripId).first('n')
+      ]);
+      const before=await state(),add={trip_id:tripId,entry_id:randomUUID(),title:'Must roll back',date:'2027-01-01'};
+      await cloud.exec("CREATE TRIGGER fail_day_event BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT,'synthetic day event failure'); END");
+      assert.equal((await act('addDay',add)).status,500);assert.deepEqual(await state(),before);
+      assert.equal((await act('schedule',{idea_id:ideaId,day_id:null,new_day:{title:'Must roll back',date:'2027-01-01'}})).status,500);assert.deepEqual(await state(),before);
+      await cloud.exec('DROP TRIGGER fail_day_event');
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('addDay',add)).status,503);assert.deepEqual(await state(),before);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+      await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();
+      assert.equal((await act('addDay',add,guestCookie)).status,404);assert.deepEqual(await state(),before);
+      assert.equal((await act('addDay',add)).status,200);assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('D1 flight and train saves preserve atomic bookings, duplicate retries and placement conflicts',async()=>{
+      const cookie=await signIn('owner@example.test'),act=(action:string,data:unknown)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Transport fixture'});assert.equal(created.status,200);const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const flight={...emptyFlight(),flightNumber:'AC 123',origin:'YVR',destination:'LHR',departure:'2027-04-02T20:00',arrival:'2027-04-03T13:00',confirmation:'PRIVATE-FLIGHT'};
+      const payload={trip_id:tripId,entry_id:randomUUID(),booked:true,add_to_plan:true,flights:[flight,{...flight,origin:'LHR',destination:'YVR',departure:'2027-04-25T11:00',arrival:'2027-04-25T13:00'}]};
+      const raced=await Promise.all([act('saveFlights',payload),act('saveFlights',payload)]);assert.deepEqual(raced.map(r=>r.status),[200,200]);
+      const ids=await Promise.all(raced.map(async r=>(await r.json() as {ideaIds:string[]}).ideaIds));assert.deepEqual([...ids[0]].sort(),[...ids[1]].sort());
+      const snapshot=async()=>{
+        const response=await runtime.dispatchFetch(origin+'/api/data?trip='+tripId,{headers:{Cookie:cookie}});assert.equal(response.status,200);return await response.json() as import('../src/lib/types').AppState;
+      };
+      let state=await snapshot();assert.equal(state.ideas.length,2);assert.equal(state.days.length,2);assert.equal(state.dayItems.length,2);assert.ok(state.ideas.every(idea=>idea.booked===1));
+      const stable=state;assert.equal((await act('saveFlights',{...payload,entry_id:randomUUID(),flights:[flight,{...flight,destination:'YVR'}]})).status,400);
+      assert.deepEqual(await snapshot(),stable,'invalid later leg cannot leave a partial booking');
+      const train={...emptyTrain(),operator:'JR Central',origin:'東京 / Tokyo',destination:'京都 / Kyoto',departure:'2027-04-03T09:12',arrival:'2027-04-03T11:25',seat:'PRIVATE-SEAT'};
+      const trainPayload={trip_id:tripId,entry_id:randomUUID(),train,booked:true,add_to_plan:true};
+      const trains=await Promise.all([act('saveTrain',trainPayload),act('saveTrain',trainPayload)]);assert.deepEqual(trains.map(r=>r.status),[200,200]);assert.deepEqual(await trains[0].json(),await trains[1].json());
+      state=await snapshot();const saved=state.ideas.find(idea=>idea.category==='train')!,item=state.dayItems.find(item=>item.idea_id===saved.id)!;
+      const expected={day_id:item.day_id,timing:item.timing};
+      assert.equal((await act('editIdea',{...saved,booked:true,details:{...saved.details,departure:'2027-04-04T10:10',arrival:'2027-04-04T12:30'},train_schedule:expected})).status,200);
+      state=await snapshot();const updated=state.ideas.find(idea=>idea.id===saved.id)!;assert.equal(updated.details.seat,'PRIVATE-SEAT');
+      assert.equal(state.days.find(day=>day.id===state.dayItems.find(item=>item.idea_id===saved.id)!.day_id)!.date,'2027-04-04');
+      assert.equal((await act('editIdea',{...updated,booked:true,details:{...updated.details,departure:'2027-04-05T10:10',arrival:'2027-04-05T12:30'},train_schedule:expected})).status,409);
+      assert.deepEqual(await snapshot(),state,'stale placement does not leave an edited idea or orphan day');
+      await cloud.exec("CREATE TRIGGER fail_transport_event BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT,'synthetic transport event failure'); END");
+      assert.equal((await act('saveFlights',{...payload,entry_id:randomUUID(),flights:[{...flight,departure:'2027-04-10T20:00'}]})).status,500);
+      assert.deepEqual(await snapshot(),state);await cloud.exec('DROP TRIGGER fail_transport_event');
+    });
+    await t.test('D1 idea edits and manual pins preserve optimistic revisions, privacy and matching rules',async()=>{
+      const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown,session=cookie)=>call('/fixture/companion',{action,data},session);
+      const created=await act('createTrip',{title:'Idea editing fixture'});const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const saved=await act('createIdea',{trip_id:tripId,title:'A specific place',category:'activity',location:'Original address'});const {ideaId}=await saved.json() as {ideaId:string};
+      const read=async()=>{const row=(await cloud.prepare('SELECT * FROM ideas WHERE id=?').bind(ideaId).first<Record<string,any>>())!;return {...row,id:ideaId,note:String(row.note),revision:Number(row.revision),details:JSON.parse(row.details),booked:Boolean(row.booked)};};
+      const pin={id:ideaId,revision:1,place_id:'ChIJmanualPin123456',pin_kind:'area'};
+      const raced=await Promise.all([act('linkPlace',pin),act('linkPlace',{...pin,place_id:'ChIJotherPin123456'},guestCookie)]);assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+      let current=await read();const placeId=current.details._placeId;assert.ok(placeId);assert.equal(current.details._pinKind,'area');
+      assert.equal((await act('editIdea',{...current,note:'A private note'})).status,200);current=await read();assert.equal(current.details._placeId,placeId);
+      assert.equal((await act('editIdea',{...current,location:'A different address'})).status,200);current=await read();assert.equal(current.details._placeId,undefined);assert.equal(current.details._pinKind,undefined);
+      assert.equal((await act('editIdea',{...current,revision:current.revision-1,note:'Stale note'})).status,409);assert.equal((await read()).note,'A private note');
+      await cloud.exec("CREATE TRIGGER fail_edit_event BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT,'synthetic edit event failure'); END");
+      assert.equal((await act('editIdea',{...current,title:'Must roll back'})).status,500);assert.deepEqual(await read(),current);await cloud.exec('DROP TRIGGER fail_edit_event');
+      await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();assert.equal((await act('editIdea',current,guestCookie)).status,404);
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('linkPlace',{...pin,revision:current.revision})).status,503);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.deepEqual(await read(),current);assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');

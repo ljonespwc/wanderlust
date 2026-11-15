@@ -8,11 +8,13 @@ import {parse} from './validation';
 import {ideaFields,id,normalizeDetails} from './mutation-values';
 import {HttpError} from './errors';
 import type {Person} from './types';
+import type {StoredIdea} from './day-plan';
 
 export const parseIdeaCreation=(input:unknown)=>parse(ideaFields.extend({trip_id:id,entry_id:z.string().uuid().optional(),booked:z.boolean().default(false)}),input);
 const receiptQuery=(user:Person,p:ReturnType<typeof parseIdeaCreation>)=>query("SELECT entity_id FROM creation_receipts WHERE user_id=? AND trip_id=? AND action='createIdea' AND entry_id=?",user.id,p.trip_id,p.entry_id!);
 export function ideaCreationPlan(user:Person,p:ReturnType<typeof parseIdeaCreation>,includeEffects=true){
   const ideaId=randomUUID(),stamp=new Date().toISOString(),details=normalizeDetails(p.details);
+  const idea:StoredIdea={id:ideaId,trip_id:p.trip_id,title:p.title,category:p.category,url:p.url,location:p.location,note:p.note,details:JSON.stringify(details),sources:'[]',contributor_id:user.id,origin:'human',enriched:0,candidate_id:null,booked:p.booked?1:0,revision:1,created_at:stamp,updated_at:stamp};
   const guards:WriteGuard[]=[writableGuard(),memberGuard(user.id,p.trip_id)];
   const statements=[
     query('INSERT INTO ideas(id,trip_id,title,category,url,location,note,details,contributor_id,booked,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',ideaId,p.trip_id,p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),user.id,p.booked?1:0,stamp,stamp),
@@ -27,7 +29,7 @@ export function ideaCreationPlan(user:Person,p:ReturnType<typeof parseIdeaCreati
     const before=emptyContent(),after={...emptyContent(),ideas:[{id:ideaId,trip_id:p.trip_id,title:p.title}]};
     statements.push(...contentChangeStatements(user,before,after,()=>[]));
   }
-  return {ideaId,statements,guards};
+  return {ideaId,idea,statements,guards};
 }
 export async function createIdea(user:Person,input:unknown){
   const p=parseIdeaCreation(input),access=[writableGuard(),memberGuard(user.id,p.trip_id)];

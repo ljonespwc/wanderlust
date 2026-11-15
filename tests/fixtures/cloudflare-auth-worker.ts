@@ -20,6 +20,9 @@ import {createTrip} from '../../src/lib/trip-creation';
 import {editTrip} from '../../src/lib/trip-edit';
 import {createIdea} from '../../src/lib/idea-creation';
 import {ideaFeedbackActions,mutateIdeaFeedback} from '../../src/lib/idea-feedback';
+import {dayActions,mutateDays} from '../../src/lib/day-plan';
+import {ideaEditActions,mutateIdeaEdit} from '../../src/lib/idea-edit';
+import {transportEntryActions,saveTransportEntry} from '../../src/lib/transport-entry';
 export default {
   async fetch(request:Request,env:Record<string,unknown>){
     const pathname=new URL(request.url).pathname;
@@ -49,7 +52,7 @@ export default {
     if(pathname==='/api/enroll')return enroll(request);
     if(pathname==='/api/activity')return activity(request);
     if(pathname==='/fixture/companion'){
-      try{checkOrigin(request);return await withUser(request.headers,async user=>{const body=await request.json() as {action:string;data:unknown};return Response.json(await (ideaFeedbackActions.has(body.action)?mutateIdeaFeedback(user,body.action,body.data):body.action==='createIdea'?createIdea(user,body.data):body.action==='editTrip'?editTrip(user,body.data):body.action==='createTrip'?createTrip(user,body.data):body.action==='saveTravelStyle'?saveTravelStyleAsync(user,body.data):mutateCompanion(user,body.action,body.data)));});}catch(error){return failure(error);}
+      try{checkOrigin(request);return await withUser(request.headers,async user=>{const body=await request.json() as {action:string;data:unknown};return Response.json(await (ideaEditActions.has(body.action)?mutateIdeaEdit(user,body.action,body.data):transportEntryActions.has(body.action)?saveTransportEntry(user,body.action,body.data):dayActions.has(body.action)?mutateDays(user,body.action,body.data):ideaFeedbackActions.has(body.action)?mutateIdeaFeedback(user,body.action,body.data):body.action==='createIdea'?createIdea(user,body.data):body.action==='editTrip'?editTrip(user,body.data):body.action==='createTrip'?createTrip(user,body.data):body.action==='saveTravelStyle'?saveTravelStyleAsync(user,body.data):mutateCompanion(user,body.action,body.data)));});}catch(error){return failure(error);}
     }
     if(pathname==='/api/sharing')return request.method==='GET'?sharingState(request):sharing(request);
     if(pathname==='/api/join')return join(request);

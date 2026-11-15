@@ -1,3 +1,4 @@
+import {HttpError} from './errors';
 export type Coordinates = {lat:number;lng:number};
 export type Dining = {area:string;day_id?:string;idea_id?:string;near?:Coordinates};
 export type Place = {
@@ -10,6 +11,7 @@ export type RouteLeg = {from:string;to:string;minutes:number;metres:number};
 export type TripRoute = {path:Coordinates[];legs:RouteLeg[]};
 export function isMapIdea(idea:{category:string}){return idea.category!=='flight'&&idea.category!=='train';}
 export const placeIdPattern=/^[A-Za-z0-9_-]{10,200}$/;
+export function validPlaceId(value:unknown){if(typeof value!=='string'||!placeIdPattern.test(value))throw new HttpError('Choose a place from the results.');return value;}
 export function savedPlaceId(details:Record<string,unknown>):string|undefined {
  const value=details._placeId;return typeof value==='string'&&placeIdPattern.test(value)?value:undefined;
 }

@@ -19,9 +19,9 @@ email credential, queue, custom domain, or public Worker route is bound.
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Trip mutations, media metadata writes and polling workers still require conversion from local
-SQLite and continuous Node processes. Auth compatibility is not data-route
-or whole-application acceptance.
+Scout mutations, media metadata writes and polling workers still require
+conversion from local SQLite and continuous Node processes. The converted
+routes below do not establish whole-application acceptance.
 A successful bundle does not establish application compatibility.
 
 The normal Node build retains Sharp and local files. Cloudflare's build uses
@@ -85,7 +85,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current idea-feedback checkpoint: **380/380 tests**, TypeScript and both
+- Current calendar/booking checkpoint: **384/384 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -93,7 +93,7 @@ Do not delete/recreate an existing target just to make an import succeed.
   rejecting the wrong account, accepting only once, denying editor invitations,
   and removing access. The latest compiled Worker also returns authenticated
   home/selected-trip data with 200, preserves no-store headers, and returns 404
-  for removed and unrelated accounts. Trip writes remain unconverted. The
+  for removed and unrelated accounts. Remaining Scout writes are listed below. The
   loopback preview was stopped after verification.
 - Previous checkpoint: **352/352 tests**, TypeScript, normal Node production build,
   and OpenNext Worker production build passed. Local R2 tests cover byte
@@ -113,8 +113,8 @@ Do not delete/recreate an existing target just to make an import succeed.
   retirement of its unverified password, secure 30-day cookies, separate new
   accounts, revoked/expired/accepted/non-owner invitations, signup/mail gates,
   delivery failure, expiry, wrong-code attempt limits, replay and simultaneous
-  confirmations. Invitation acceptance is covered separately below; trip
-  mutations and actual inbox delivery remain outstanding.
+  confirmations. Invitation acceptance is covered separately below; actual
+  inbox delivery remains outstanding.
 - Invitation info/creation/revocation, selected-trip acceptance, member removal
   and sharing state now use one async implementation for Node and D1. Permission,
   maintenance, current invitation, account and membership guards are checked
@@ -175,7 +175,6 @@ Do not delete/recreate an existing target just to make an import succeed.
   independent access, household compatibility, preference seeding, maintenance
   and rollback after activity failure. Actual compiled HTTP creation returns
   the creator's trip and sharing rights while unrelated accounts receive 404.
-  Editing ideas/days and scheduling still require conversion.
 - Trip editing also uses one guarded SQL plan. A stale revision, removed member,
   maintenance or later SQL failure rolls back the edit and activity together.
   Identical field saves keep the existing revision-increment behavior without
@@ -197,6 +196,17 @@ Do not delete/recreate an existing target just to make an import succeed.
   preserve both users' contributions, shared priority/Passed semantics, reaction
   Undo, comments, revocation and late-failure rollback. Compiled HTTP checks
   confirm persistence and revision increments for all three actions.
+- Calendar creation/editing, date cascading and Undo, deletion and scheduling
+  now share Node/D1 plans. Competing initial day creation and retry receipts
+  avoid duplicates. Booked travel anchors and calendar slots stay intact;
+  deleting a day or unscheduling preserves ideas, bookings and contributions.
+  Flight/train entries and idea edits compose these same rules in one guarded
+  transaction, including new days, placements, revision and activity effects.
+  Manual map pins retain optimistic versions and are cleared only by the
+  existing identity-change rules. D1 tests cover concurrent submissions, stale
+  placements, revoked membership, maintenance and late-failure rollback. The
+  compiled Worker passes actual HTTP calendar setup, train replay, manual pin,
+  idea edit, cascade/Undo, day deletion, flight save/edit and stale-edit checks.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
