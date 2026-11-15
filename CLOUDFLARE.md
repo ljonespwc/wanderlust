@@ -1,5 +1,27 @@
 # Cloudflare migration — in progress
 
+## November 15 sender and provider checkpoint
+
+Cloudflare Email Sending for `wanderlust.day` is enabled. SPF, DKIM and bounce
+records are installed; the existing single DMARC record was accepted and retained.
+The approved test reached Lance's Gmail inbox (also confirmed by Lance). SPF and
+DMARC passed; the first message preceded DKIM propagation, so a subsequent real
+auth message must verify the domain signature. Google's public DNS now resolves it.
+
+Staging has encrypted `BETTER_AUTH_SECRET`, `CLOUDFLARE_EMAIL_TOKEN`,
+`GEMINI_API_KEY`, `GOOGLE_MAPS_SERVER_KEY` and `GOOGLE_MAPS_BROWSER_KEY`.
+The email token grants only account Email Sending Edit. Its value never entered
+files or Git. Google server keys are separate from Hooli's IP-restricted keys.
+The existing browser key now allows the exact staging and wanderlust.day origins
+in addition to the existing development origins; its two API restrictions remain.
+
+This commit enables email in protected staging using nonsecret sender/account
+settings in Git. Public signup, Scout and push stay disabled. Real magic-link/code
+sign-in, trip/invitation acceptance and Google provider checks remain to be run.
+The staging D1 is still empty at this source checkpoint; historical acceptance
+data must be imported and verified before real-account sign-in. Hooli is unchanged.
+The remainder of this file records earlier checkpoints and detailed procedures.
+
 This branch starts from `ed933437f1081c12c7f38c49f7991d50f581db2b`.
 It is preparation for migrating production off Hooli; it is **not deployable
 production software yet**. Hooli's development checkout and running services
