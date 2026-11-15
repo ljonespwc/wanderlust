@@ -1,5 +1,6 @@
 import {asUser,requireTrip} from './access';
 import {tripCreationPlan} from './trip-creation';
+import {tripEditPlan} from './trip-edit';
 import {commitSync} from './sql';
 import {appState} from './app-state';
 export {appState} from './app-state';
@@ -40,6 +41,7 @@ export function mutate(user:Person,raw:unknown):Record<string,unknown> {
   return asUser(user,()=>{
   const envelope=parse(z.object({action:text(60).min(1),data:z.unknown()}),raw);
   if(envelope.action==='createTrip'){const plan=tripCreationPlan(user,envelope.data);commitSync(plan.statements,plan.guards);return {tripId:plan.tripId};}
+  if(envelope.action==='editTrip'){const plan=tripEditPlan(user,envelope.data);commitSync(plan.statements,plan.guards);return {};}
   if(envelope.action==='saveTravelStyle')return saveTravelStyle(user,envelope.data);
   if(companionActions.has(envelope.action))return companionMutate(user,envelope.action,envelope.data);
   return db().transaction(()=>{
@@ -79,12 +81,6 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
   const envelope=parse(z.object({action:text(60).min(1),data:z.unknown()}),raw);
   const v=envelope.data;
   switch(envelope.action){
-    case 'editTrip':{
-      const p=parse(z.object({id,revision:z.number().int(),title:text(160).min(1),destination:text(200),description:text(4000),start_date:date,end_date:date,archived:z.boolean()}),v);
-      getTrip(p.id);if(p.start_date&&p.end_date&&p.end_date<p.start_date)throw new HttpError('Choose an end date on or after the start date.');
-      const result=db().prepare('UPDATE trips SET title=?,destination=?,description=?,start_date=?,end_date=?,archived=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(p.title,p.destination,p.description,p.start_date,p.end_date,p.archived?1:0,now(),p.id,p.revision);
-      if(!result.changes)throw new HttpError('This trip changed while you were editing. Your input is still here. Close and reopen to compare the latest version.',409);return {};
-    }
     case 'createIdea':{
       const p=parse(ideaFields.extend({trip_id:id,entry_id:z.string().uuid().optional(),booked:z.boolean().default(false)}),v);getTrip(p.trip_id);const prior=priorCreation(user,p.trip_id,'createIdea',p.entry_id);if(prior)return {ideaId:prior};const ideaId=randomUUID();const details=normalizeDetails(p.details);
       db().transaction(()=>{db().prepare('INSERT INTO ideas (id,trip_id,title,category,url,location,note,details,contributor_id,booked,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(ideaId,p.trip_id,p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),user.id,p.booked?1:0,now(),now());changed(p.trip_id);rememberCreation(user,p.trip_id,'createIdea',p.entry_id,ideaId);})();return {ideaId};

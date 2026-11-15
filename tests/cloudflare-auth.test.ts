@@ -318,6 +318,26 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('createTrip',{title:'Blocked'})).status,503);assert.equal(await cloud.prepare('SELECT count(*) n FROM trips').first('n'),count);
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();await cloud.prepare('UPDATE user SET profile_group=NULL').run();
     });
+    await t.test('trip edits atomically reject stale versions and revoked members without orphan activity',async()=>{
+      const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown,cookie=ownerCookie)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Edit fixture'});assert.equal(created.status,200);const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const input={id:tripId,revision:1,title:'First edit',destination:'Fixture',description:'',start_date:null,end_date:null,archived:false};
+      const raced=await Promise.all([act('editTrip',input),act('editTrip',{...input,title:'Other edit'},guestCookie)]);assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+      const current=()=>cloud.prepare('SELECT title,destination,description,start_date,end_date,archived,revision FROM trips WHERE id=?').bind(tripId).first<Record<string,string|number|null>>();
+      const eventCount=()=>cloud.prepare('SELECT count(*) n FROM activity WHERE trip_id=?').bind(tripId).first('n');
+      let trip=await current();assert.equal(trip!.revision,2);assert.equal(await eventCount(),1);
+      assert.equal((await act('editTrip',{...trip,id:tripId,archived:false})).status,200);trip=await current();assert.equal(trip!.revision,3);assert.equal(await eventCount(),1,'identical fields do not invent activity');
+      await cloud.exec("CREATE TRIGGER fail_trip_update BEFORE UPDATE ON trips BEGIN SELECT RAISE(ABORT,'synthetic trip update failure'); END");
+      assert.equal((await act('editTrip',{...trip,id:tripId,archived:false,title:'Must roll back'})).status,500);assert.deepEqual(await current(),trip);assert.equal(await eventCount(),1);
+      await cloud.exec('DROP TRIGGER fail_trip_update');
+      await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();
+      assert.equal((await act('editTrip',{...trip,id:tripId,archived:false,title:'Revoked'},guestCookie)).status,404);assert.deepEqual(await current(),trip);
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('editTrip',{...trip,id:tripId,archived:true})).status,503);assert.deepEqual(await current(),trip);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal((await act('editTrip',{...trip,id:tripId,archived:true})).status,200);assert.equal((await current())!.archived,1);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');
       await cloud.batch([

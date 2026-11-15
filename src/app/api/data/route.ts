@@ -5,6 +5,7 @@ import {companionActions} from '@/lib/companion-plan';
 import {mutateCompanion} from '@/lib/companion-reader';
 import {saveTravelStyleAsync} from '@/lib/travel-style-actions';
 import {createTrip} from '@/lib/trip-creation';
+import {editTrip} from '@/lib/trip-edit';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(request:Request){try{return await withUser(request.headers,async user=>{return Response.json(await readAppState(user,new URL(request.url).searchParams.get('trip')||undefined),{headers:{'Cache-Control':'private, no-store'}});});}catch(e){return failure(e);}}
@@ -12,6 +13,7 @@ export async function POST(request:Request){try{checkOrigin(request);return awai
   if(companionActions.has(body.action))return Response.json(await mutateCompanion(user,body.action,body.data));
   if(body.action==='saveTravelStyle')return Response.json(await saveTravelStyleAsync(user,body.data));
   if(body.action==='createTrip')return Response.json(await createTrip(user,body.data));
+  if(body.action==='editTrip')return Response.json(await editTrip(user,body.data));
   if(body.action==='candidatePhoto'){if(typeof body.data?.candidate_id!=='string'||body.data.candidate_id.length>80)throw new HttpError('Choose a suggestion.');const {previewCandidate}=await import('@/lib/media');return Response.json({photo:await previewCandidate(body.data.candidate_id)},{headers:{'Cache-Control':'private, no-store'}});}
   if(body.action==='preview'){if(typeof body.data?.idea_id!=='string')throw new HttpError('Choose an idea.');const {previewIdea}=await import('@/lib/media');return Response.json(await previewIdea(body.data.idea_id));}
   const {mutate}=await import('@/lib/store');return Response.json(mutate(user,body));
