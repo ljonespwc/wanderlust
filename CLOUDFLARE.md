@@ -19,7 +19,7 @@ email credential, queue, custom domain, or public Worker route is bound.
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Scout mutations, media metadata writes and polling workers still require
+Scout mutations and polling workers still require
 conversion from local SQLite and continuous Node processes. The converted
 routes below do not establish whole-application acceptance.
 A successful bundle does not establish application compatibility.
@@ -86,7 +86,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current Maps/AI request checkpoint: **386/386 tests**, TypeScript and both
+- Current media-write checkpoint: **389/389 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -225,6 +225,20 @@ Do not delete/recreate an existing target just to make an import succeed.
   Gemini response; no real API key or paid call is used. Compiled Worker probes
   verify D1 map paths and the photo/flight credential gates. Live production
   credential compatibility, quotas and provider responses remain unverified.
+- Trip photos and source previews now use shared asynchronous D1/R2 writes.
+  Media records, cover references, candidate attachments, revisions and activity
+  commit together with current permission/maintenance guards. Scout-photo
+  attempts use the existing persisted attempt fields as a guarded lease;
+  obsolete downloads cannot replace newer attempts, changed subjects or manual
+  choices. Known failures remove newly uploaded objects. An uncertain D1
+  response preserves them because the transaction may already have committed;
+  the same protection now applies to avatars. Tests simulate a successful
+  commit followed by a lost response and verify the saved object still exists.
+  Full regression and workerd tests cover revocation during upload, late SQL
+  rollback, manual-choice preservation and lease expiry. The compiled Worker
+  uploads a synthetic PNG through its real route, converts it with local Images,
+  reads the WebP from private R2, persists the selected cover and denies another
+  account. Real-provider image fidelity remains a staging check.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -238,8 +252,8 @@ Do not delete/recreate an existing target just to make an import succeed.
   explicitly fail its guard inside the batch before committing associated
   writes/activity, and recheck permissions and relevant versions. A prototype
   constraint guard admitted one competing mutation and rejected the other.
-  This strategy protects converted application writes. Remaining Scout,
-  media and background writes still need conversion.
+  This strategy protects converted application writes. Remaining Scout and
+  background writes still need conversion.
 
 The detailed execution record and local proof programs are in the project
 workspace's `research/cloudflare-migration-2026-11-14/`. The owning migration

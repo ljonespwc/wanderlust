@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {databaseBinding} from './bindings';
 import {HttpError} from '../errors';
 import type {Statement,WriteGuard} from '../sql-types';
+import {uncertainWrite} from '../sql-types';
 
 export async function first<T>(query:Statement):Promise<T|undefined>{
   return await databaseBinding().prepare(query.sql).bind(...query.values).first<T>()??undefined;
@@ -26,7 +27,12 @@ export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
     ]);
     return results.slice(guards.length,guards.length+statements.length).map(result=>result.results);
   }catch(error){
-    if(!String(error).includes('wanderlust_write_guard'))throw error;
+    if(!String(error).includes('wanderlust_write_guard')){
+      // A reported SQL constraint/statement failure aborts the batch. Transport
+      // errors and unclassified failures may follow a successful commit.
+      if(/D1_ERROR:.*\bSQLITE_(?:CONSTRAINT|ERROR|MISMATCH|TOOBIG|RANGE)\b/s.test(String(error)))throw error;
+      throw uncertainWrite(error);
+    }
     // The batch already rolled back. Fresh reads are for the user-facing error,
     // never to decide whether an earlier partial write should be kept.
     for(const guard of guards)if(!await first(guard.query))throw guard.error;

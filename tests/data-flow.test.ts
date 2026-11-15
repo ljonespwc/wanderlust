@@ -72,11 +72,12 @@ test('changing a suggestion subject requires a choice and drops old evidence, ca
 });
 test('a late photo cannot attach to a different subject; manual photos still win',async()=>{
  const {trip}=fixture(),id=candidate(trip);let finish!:(photo:typeof photoValue)=>void;const photoValue=photo;
- const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;}));
+ let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
+ const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;entered();}));await started;
  const saved=String(accept(id,{title:'Different Hotel',same_subject:false,note:'My own note.'}).ideaId);
  const manual=await saveImage(bytes,trip,saved,'My photo','',owner.id,true);finish(photo);await pending;
  const idea=appState(owner,trip).ideas.find(i=>i.id===saved)!;assert.equal(idea.media.length,1);assert.equal(idea.media[0].id,manual);assert.equal(idea.note,'My own note.');
- const second=candidate(trip);let finishSecond!:(value:typeof photo)=>void;const download=previewCandidate(second,()=>new Promise(resolve=>{finishSecond=resolve;}));
+ const second=candidate(trip);let finishSecond!:(value:typeof photo)=>void;let enteredSecond!:()=>void;const secondStarted=new Promise<void>(resolve=>{enteredSecond=resolve;});const download=previewCandidate(second,()=>new Promise(resolve=>{finishSecond=resolve;enteredSecond();}));await secondStarted;
  const other=String(accept(second,{title:'Another Place',same_subject:false}).ideaId);finishSecond(photo);await download;
  assert.equal(appState(owner,trip).ideas.find(i=>i.id===other)!.media.length,0);
 });

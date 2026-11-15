@@ -26,11 +26,15 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
   let mapReleased=Promise.resolve(),releaseMap=()=>{},mapEntered=()=>{};
   const foundPlace={id:'ChIJwhaler12345',displayName:{text:'The Whaler on Kaanapali Beach'},formattedAddress:'2481 Kaanapali Pkwy, Lahaina, HI 96761, USA',location:{latitude:20.923,longitude:-156.694},types:['lodging']};
   let geminiCalls=0;
+  let uploadReleased=Promise.resolve(),releaseUpload=()=>{},uploadEntered=()=>{};
+  let candidateReleased=Promise.resolve(),releaseCandidate=()=>{},candidateEntered=()=>{},candidateCalls=0;
   const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['UPLOADS'],bindings:{
     BETTER_AUTH_SECRET:'isolated-workerd-auth-test-secret-not-for-live',BETTER_AUTH_URL:origin,WANDERLUST_ORIGINS:origin,
     WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-never-sent',WANDERLUST_EMAIL_FROM:'Wanderlust <hello@wanderlust.test>',GOOGLE_MAPS_SERVER_KEY:'fake-never-sent',GEMINI_API_KEY:'fake-never-sent'
   },outboundService:async request=>{
     if(request.url==='https://fixture-hold.invalid/photo'){photoEntered();await photoReleased;return new Response('released');}
+    if(request.url==='https://fixture-hold.invalid/upload'){uploadEntered();await uploadReleased;return new Response('released');}
+    if(request.url==='https://fixture-hold.invalid/candidate'){candidateCalls++;candidateEntered();await candidateReleased;return new Response('released');}
     if(new URL(request.url).hostname==='generativelanguage.googleapis.com'){
       geminiCalls++;assert.equal(request.headers.get('x-goog-api-key'),'fake-never-sent');assert.ok(!request.url.includes('fake-never-sent'));
       return Response.json({candidates:[{content:{role:'model',parts:[{text:JSON.stringify({message:'Synthetic draft',flights:[{...emptyFlight(),flightNumber:'AC 123',origin:'YVR',destination:'LHR',departure:'2027-04-02T20:00',arrival:'2027-04-03T13:00'}]})}]}}]});
@@ -64,6 +68,11 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.equal((await authCall('/sign-in/magic-link',{email})).status,200);
       const response=await call('/api/email-auth',{token:token()});assert.equal(response.status,200);
       return cookies(response);
+    };
+    const uploadMedia=async(tripId:string,ideaId:string|null,cookie:string)=>{
+      const body=new FormData();body.set('trip_id',tripId);if(ideaId)body.set('idea_id',ideaId);body.set('make_cover','1');body.set('file',new File(['synthetic-image'],'trip.png',{type:'image/png'}));
+      const request=new Request(origin+'/api/media',{method:'POST',headers:{Origin:origin,Cookie:cookie},body});
+      return runtime.dispatchFetch(request.url,{method:'POST',headers:Object.fromEntries(request.headers),body:new Uint8Array(await request.arrayBuffer())});
     };
     await t.test('one-use magic links preserve an existing account and retire unverified credentials',async()=>{
       await cloud.batch([
@@ -257,6 +266,19 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
       assert.equal((await remove()).status,200);assert.equal(await current(),null);assert.deepEqual(await names(),[]);
       assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('a lost D1 commit response never deletes an avatar that the database saved',async()=>{
+      const cookie=await signIn('owner@example.test'),uploads=await runtime.getR2Bucket('UPLOADS');
+      await gates({TEST_AVATAR_RESPONSE_LOST:'1'});
+      const body=new FormData();body.set('file',new File(['synthetic-image'],'avatar.png',{type:'image/png'}));
+      const request=new Request(origin+'/api/avatar',{method:'POST',headers:{Origin:origin,Cookie:cookie},body});
+      const response=await runtime.dispatchFetch(request.url,{method:'POST',headers:Object.fromEntries(request.headers),body:new Uint8Array(await request.arrayBuffer())});
+      assert.equal(response.status,500);
+      const image=await cloud.prepare("SELECT image FROM user WHERE id='owner'").first<string>('image');assert.ok(image);
+      const filename='avatar-'+image.split('/').at(-1)+'.webp';assert.ok(await uploads.head(filename),'uncertain response must preserve the potentially committed object');
+      assert.equal((await runtime.dispatchFetch(origin+image,{headers:{Cookie:cookie}})).status,200);
+      await gates({TEST_AVATAR_RESPONSE_LOST:'0'});
+      assert.equal((await runtime.dispatchFetch(origin+'/api/avatar',{method:'DELETE',headers:{Origin:origin,Cookie:cookie}})).status,200);assert.equal(await uploads.head(filename),null);
     });
     await t.test('companion settings and activity preserve personal state, cutoffs and concurrent merges',async()=>{
       const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
@@ -571,6 +593,46 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       const response=await call('/api/flights',{mode:'confirmation',text:'Synthetic confirmation: AC123 YVR to LHR, April 2, 2027, departing 20:00.'},cookie);
       assert.equal(response.status,200,await response.clone().text());const draft=await response.json() as {flights:{departure:string;origin:string}[]};assert.equal(draft.flights[0].departure,'2027-04-02T20:00');assert.equal(draft.flights[0].origin,'YVR');assert.equal(geminiCalls,1);
       assert.equal((await call('/api/flights',{mode:'confirmation',text:'too short'},cookie)).status,400);assert.equal(geminiCalls,1);
+    });
+    await t.test('trip photo uploads atomically preserve covers, privacy and R2 objects across failures',async()=>{
+      const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test'),uploads=await runtime.getR2Bucket('UPLOADS');
+      const act=(action:string,data:unknown)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Photo write fixture'});const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const saved=await act('createIdea',{trip_id:tripId,title:'Photo idea',category:'activity',details:{access:'Keep this detail'}});const {ideaId}=await saved.json() as {ideaId:string};
+      const cover=await uploadMedia(tripId,null,cookie);assert.equal(cover.status,200,await cover.clone().text());const {mediaId}=await cover.json() as {mediaId:string};assert.equal(await cloud.prepare('SELECT cover_id FROM trips WHERE id=?').bind(tripId).first('cover_id'),mediaId);
+      const pictures=await Promise.all([uploadMedia(tripId,ideaId,cookie),uploadMedia(tripId,ideaId,cookie)]);assert.deepEqual(pictures.map(r=>r.status),[200,200]);
+      const ids=await Promise.all(pictures.map(async r=>(await r.json() as {mediaId:string}).mediaId));
+      const details=JSON.parse((await cloud.prepare('SELECT details FROM ideas WHERE id=?').bind(ideaId).first<string>('details'))!);assert.ok(ids.includes(details._photoId));assert.equal(details.access,'Keep this detail');
+      assert.equal((await runtime.dispatchFetch(origin+'/api/media/'+ids[0],{headers:{Cookie:guestCookie}})).status,200);
+      const names=async()=>(await uploads.list()).objects.map(o=>o.key).sort(),snapshot=async()=>({names:await names(),count:await cloud.prepare('SELECT count(*) n FROM media WHERE trip_id=?').bind(tripId).first('n'),revision:await cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision')});
+      const before=await snapshot();await cloud.exec("CREATE TRIGGER fail_media_activity BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT,'synthetic photo activity failure'); END");
+      assert.equal((await uploadMedia(tripId,ideaId,cookie)).status,500);assert.deepEqual(await snapshot(),before);await cloud.exec('DROP TRIGGER fail_media_activity');
+      await gates({TEST_AVATAR_RESPONSE_LOST:'1'});assert.equal((await uploadMedia(tripId,ideaId,cookie)).status,500);await gates({TEST_AVATAR_RESPONSE_LOST:'0'});
+      const committed=await cloud.prepare('SELECT id,filename,thumbnail FROM media WHERE idea_id=? ORDER BY rowid DESC LIMIT 1').bind(ideaId).first<{id:string;filename:string;thumbnail:string}>();assert.ok(committed);assert.ok(await uploads.head(committed.filename));assert.ok(await uploads.head(committed.thumbnail));assert.equal((await snapshot()).count,Number(before.count)+1);
+      const entered=new Promise<void>(resolve=>{uploadEntered=resolve;});uploadReleased=new Promise(resolve=>{releaseUpload=resolve;});await gates({TEST_UPLOAD_PAUSE:'1'});
+      const stable=await snapshot(),inFlight=uploadMedia(tripId,ideaId,guestCookie);await entered;
+      await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();releaseUpload();assert.equal((await inFlight).status,404);await gates({TEST_UPLOAD_PAUSE:'0'});assert.deepEqual(await snapshot(),stable);
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await uploadMedia(tripId,ideaId,cookie)).status,503);assert.deepEqual(await snapshot(),stable);await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('D1 Scout photo leases retain manual choices and reject obsolete downloads',async()=>{
+      const cookie=await signIn('owner@example.test'),uploads=await runtime.getR2Bucket('UPLOADS');
+      const act=(action:string,data:unknown)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Scout photo lease fixture'});const {tripId}=await created.json() as {tripId:string};
+      const job=randomUUID();await cloud.prepare("INSERT INTO ai_jobs(id,trip_id,user_id,kind,brief,trip_revision,context,status,created_at,updated_at) VALUES(?,?,'owner','research','Synthetic',1,'{}','ready','now','now')").bind(job,tripId).run();
+      const candidate=async(existing:string|null=null)=>{const id=randomUUID();await cloud.prepare("INSERT INTO ai_candidates(id,job_id,trip_id,title,category,url,reason,details,evidence_date,position,existing_idea_id) VALUES(?,?,?,'Source place','activity','https://source.example.invalid/place','Synthetic','{}','now',0,?)").bind(id,job,tripId,existing).run();return id;};
+      const preview=(id:string)=>call('/fixture/candidate-photo',{id},cookie),names=async()=>(await uploads.list()).objects.map(o=>o.key).sort();
+      const id=await candidate(),calls=candidateCalls,first=await Promise.all([preview(id),preview(id)]);assert.deepEqual(first.map(r=>r.status),[200,200]);const photo=await first[0].json() as {id:string;idea_id:string|null};assert.deepEqual(await first[1].json(),photo);assert.equal(candidateCalls,calls+1);assert.equal(photo.idea_id,null);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE trip_id=?').bind(tripId).first('n'),0);assert.equal(await cloud.prepare('SELECT cover_id FROM trips WHERE id=?').bind(tripId).first('cover_id'),null);
+      const saved=await act('createIdea',{trip_id:tripId,title:'Human choice',category:'activity'});const {ideaId}=await saved.json() as {ideaId:string};const late=await candidate(ideaId);
+      let entered=new Promise<void>(resolve=>{candidateEntered=resolve;});candidateReleased=new Promise(resolve=>{releaseCandidate=resolve;});const inFlight=preview(late);await entered;
+      const manual=await uploadMedia(tripId,ideaId,cookie);assert.equal(manual.status,200);const {mediaId}=await manual.json() as {mediaId:string};releaseCandidate();const after=await inFlight;assert.equal(after.status,200);assert.equal((await after.json() as {id:string}).id,mediaId);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM media WHERE idea_id=?').bind(ideaId).first('n'),1);
+      const obsolete=await candidate();entered=new Promise<void>(resolve=>{candidateEntered=resolve;});candidateReleased=new Promise(resolve=>{releaseCandidate=resolve;});const expired=preview(obsolete);await entered;const stable=await names();
+      await cloud.prepare("UPDATE candidate_photos SET attempts=99,attempted_at='2999-01-01T00:00:00.000Z' WHERE candidate_id=?").bind(obsolete).run();releaseCandidate();assert.equal((await expired).status,200);assert.deepEqual(await names(),stable);
+      assert.deepEqual(await cloud.prepare('SELECT attempts,status,media_id FROM candidate_photos WHERE candidate_id=?').bind(obsolete).first(),{attempts:99,status:'pending',media_id:null});candidateEntered=()=>{};
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');

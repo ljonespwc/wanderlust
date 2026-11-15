@@ -1,7 +1,7 @@
 import { checkOrigin, withUser, HttpError } from '@/lib/auth';
 import { limitedBody, failure } from '@/lib/http';
-import { saveImage } from '@/lib/media';
-import {getTrip,getIdea} from '@/lib/store';
+import { saveImage } from '@/lib/media-write';
+import {readTrip,readIdea} from '@/lib/sql-access';
 import {publicGet} from '@/lib/public-fetch';
 import {readPhotoToken,imageDigest} from '@/lib/photo-tokens';
 export const runtime='nodejs';
@@ -9,7 +9,7 @@ export async function POST(request:Request){try{checkOrigin(request);return awai
   const bytes=await limitedBody(request,12_100_000);
   const form=await new Response(bytes,{headers:{'Content-Type':request.headers.get('content-type')||''}}).formData();
   const tripId=String(form.get('trip_id')||''),ideaId=form.get('idea_id')?String(form.get('idea_id')):undefined;
-  getTrip(tripId);if(ideaId&&getIdea(ideaId).trip_id!==tripId)throw new HttpError('Choose an idea from this trip.');
+  await readTrip(tripId);if(ideaId&&(await readIdea(ideaId)).trip_id!==tripId)throw new HttpError('Choose an idea from this trip.');
   const token=form.get('photo_token'),file=form.get('file');let photo:Buffer,alt:string,source='';
   if(typeof token==='string'&&token){
     const ticket=readPhotoToken(token,user.id,{tripId,ideaId});

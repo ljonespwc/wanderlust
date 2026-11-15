@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {imageMetadata,imageWebp} from '@/lib/image-tools';
 import {writeUpload,deleteUpload} from '@/lib/uploads';
 import {first,commit} from '@/lib/sql';
-import {query} from './sql-types';
+import {query,hasUncertainWrite} from './sql-types';
 import {writableGuard} from './sql-access';
 import {HttpError} from './errors';
 import {avatarFilename} from './avatar-values';
@@ -34,7 +34,7 @@ export async function saveAvatar(userId:string,bytes:Buffer){
   let previous:string|null=null;
   try{
     previous=await updateAvatar(userId,image);
-  }catch(error){await deleteUpload(filename).catch(()=>{});throw error;}
+  }catch(error){if(!hasUncertainWrite(error))await deleteUpload(filename).catch(()=>{});throw error;}
   await discard(previous);
   return image;
 }

@@ -55,7 +55,8 @@ test('Save and Add to the plan retain the same photo for every discovery categor
 
 test('saving during a photo download attaches the eventual photo to the new idea',async()=>{
  const {trip,id}=fixture();let finish!:(value:typeof photo)=>void;
- const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;}));
+ let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
+ const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;entered();}));await started;
  const result=accept(id);const savedPreview=previewIdea(String(result.ideaId));
  assert.equal(appState(user,trip).ideas[0].media.length,0);
  finish(photo);const image=await pending;await savedPreview;
@@ -64,7 +65,8 @@ test('saving during a photo download attaches the eventual photo to the new idea
 
 test('a manually selected photo wins over a late Scout download and later refreshes',async()=>{
  const {trip,id}=fixture();let finish!:(value:typeof photo)=>void;
- const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;}));
+ let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
+ const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;entered();}));await started;
  const idea=String(accept(id).ideaId),manual=await saveImage(bytes,trip,idea,'My choice','',user.id,true);
  finish(photo);assert.equal((await pending)?.id,manual);
  assert.equal(appState(user,trip).ideas[0].media[0].id,manual);
@@ -82,7 +84,8 @@ test('missing, blocked, or failed source previews are remembered across refresh 
 
 test('passing while loading does not create an idea or retain a late image',async()=>{
  const {trip,id}=fixture();let finish!:(value:typeof photo)=>void;
- const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;}));
+ let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
+ const pending=previewCandidate(id,()=>new Promise(resolve=>{finish=resolve;entered();}));await started;
  mutate(user,{action:'candidateStatus',data:{id,status:'dismissed'}});finish(photo);
  assert.equal(await pending,null);assert.equal(appState(user,trip).ideas.length,0);
  assert.equal((db().prepare('SELECT count(*) n FROM media WHERE trip_id=?').get(trip) as {n:number}).n,0);
