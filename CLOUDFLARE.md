@@ -14,7 +14,7 @@ Wrangler 4.162.0 runs the generated Worker with `npm run preview:cloudflare`.
 The default configuration is a local migration check: D1, Images and a
 placeholder R2 bucket are emulated by Wrangler. The explicit `staging`
 environment binds only the new isolated resources below. No email credential,
-custom domain, or public Worker route is bound. Staging queue/cron handlers are
+custom domain, or unprotected public Worker route is bound. Staging queue/cron handlers are
 deployed, with Scout and push execution disabled by their runtime gates.
 
 OpenNext's production build passed on November 14, 2026. In local workerd,
@@ -75,8 +75,11 @@ Node is pinned by `.nvmrc`. The separate GitHub Actions workflow also checks the
 normal Node build. Cloudflare runs builds, migrations and deployment in hosted
 infrastructure; no Mac, local path, tunnel or local CLI credential is required.
 Verify the exact commit and deployment result in Workers Builds before treating
-a push as released. The first hosted redeployment is being verified at this
-checkpoint. The initial manual staging version was
+a push as released. The first hosted redeployment succeeded for `2f18cff` in
+2m46s: build `849c9985-f0e7-4296-b57c-eb556dc78fc1`, deployed version
+`db7451c9-3c44-4caa-ac7a-5b0a8aa35fbb`. Independent GitHub checks also passed:
+[run 43740100451](https://github.com/ljonespwc/wanderlust/actions/runs/43740100451).
+The initial manual staging version was
 `22f1002a-ec44-4d51-924f-3e0f7384ff10`.
 
 The Cloudflare-managed build token was reduced to the explicitly approved
@@ -85,6 +88,27 @@ permissions before builds were enabled. No zone, email, AI, container, user-prof
 or unrelated product permissions remain. Its value stays in Cloudflare. A separate
 custom token created during setup is unused and has no saved value; record its
 cleanup separately rather than confusing it with the managed build credential.
+
+### Protected staging origin
+
+Lance activated Zero Trust Free on November 15. The staging Worker now has a
+Worker-level Access policy covering **all traffic**, including all domains and
+previews, allowing only existing Cloudflare account members. This policy is
+attached to `wanderlust-staging`, not every Worker in the account. The Access app
+ID is `a492a452-eddd-4360-9cee-52b7d87a2b95`; its team domain is
+`flat-bird-4299.cloudflareaccess.com`. Do not remove this policy while staging
+has a reachable URL or private test data.
+
+The staging configuration enables
+`https://wanderlust-staging.lancecj-github.workers.dev` only after that policy was
+saved and verified. It sets Better Auth's URL/trusted origin to the same address.
+A separate random `BETTER_AUTH_SECRET` was piped directly into the staging
+Worker secret store; no value was saved in source, files or chat. Wrangler's
+secret listing confirms its presence. Provider secrets remain pending.
+After deploying this configuration, verify an unauthenticated request reaches
+Access and an authorized browser reaches the app. This check is still pending
+at this source checkpoint. Keep email, signup, Scout and push disabled until
+their own acceptance checks are ready.
 
 ## Isolated staging resources
 
@@ -105,9 +129,11 @@ the key in macOS Keychain. Never copy that credential into source or CI logs.
 - Queues: `wanderlust-staging-scout` and `wanderlust-staging-push`, created
   November 15. Staging consumers are deployed, but runtime execution gates are
   false. No messages have been submitted remotely for acceptance yet.
-- Worker: `wanderlust-staging`. `workers_dev` and preview URLs are disabled.
+- Worker: `wanderlust-staging`. The workers.dev origin is behind the all-traffic
+  Access policy above; preview URLs remain disabled.
   It binds the empty staging D1 and private staging R2, never the historical
-  rehearsal database. No provider credentials or production routes are bound.
+  rehearsal database. Its separate auth secret is configured. No provider
+  credentials or production routes are bound.
 
 For a new empty D1 target, use the environment and database name explicitly:
 

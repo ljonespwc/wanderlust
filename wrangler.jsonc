@@ -46,7 +46,7 @@
   "env": {
     "staging": {
       "name": "wanderlust-staging",
-      "workers_dev": false,
+      "workers_dev": true,
       "preview_urls": false,
       "images": {
         "binding": "IMAGES"
@@ -72,6 +72,8 @@
         }
       ],
       "vars": {
+        "BETTER_AUTH_URL": "https://wanderlust-staging.lancecj-github.workers.dev",
+        "WANDERLUST_ORIGINS": "https://wanderlust-staging.lancecj-github.workers.dev",
         "WANDERLUST_EMAIL_ENABLED": "false",
         "WANDERLUST_PUBLIC_SIGNUP": "false",
         "WANDERLUST_JOBS_ENABLED": "false",
