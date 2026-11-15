@@ -15,12 +15,14 @@ import {authReturn} from '../src/lib/auth-return';
 
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-email-'));
 const origin='https://wanderlust.test';
-Object.assign(process.env,{WANDERLUST_DATA_DIR:directory,BETTER_AUTH_SECRET:'isolated-email-test-secret-not-for-live',BETTER_AUTH_URL:origin,WANDERLUST_ORIGINS:origin,WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-token-never-sent',WANDERLUST_EMAIL_FROM:'Wanderlust <hello@wanderlust.test>'});
+Object.assign(process.env,{WANDERLUST_DATA_DIR:directory,BETTER_AUTH_SECRET:'isolated-email-test-secret-not-for-live',BETTER_AUTH_URL:origin,WANDERLUST_ORIGINS:origin,WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-token-never-sent',WANDERLUST_EMAIL_FROM:'hello@wanderlust.test',WANDERLUST_EMAIL_FROM_NAME:'Wanderlust',WANDERLUST_EMAIL_REPLY_TO:'hello@wanderlust.test'});
 await import('../scripts/migrate');
 const realFetch=globalThis.fetch;let outbox:{to:string;subject:string;html:string;text:string}[]=[],failDelivery=false,ip=1;
 globalThis.fetch=async(input,init)=>{
  assert.equal(String(input),'https://api.cloudflare.com/client/v4/accounts/test-account/email/sending/send');
  const mail=JSON.parse(String(init?.body));outbox.push(mail);
+ assert.deepEqual(mail.from,{address:'hello@wanderlust.test',name:'Wanderlust'});
+ assert.equal(mail.reply_to,'hello@wanderlust.test');
  return Response.json({success:!failDelivery,result:failDelivery?null:{delivered:[mail.to],queued:[],permanent_bounces:[]}},{status:failDelivery?503:200});
 };
 const req=(route:string,body?:unknown,cookie='',requestOrigin=origin)=>new Request(origin+route,{method:body?'POST':'GET',headers:{Origin:requestOrigin,'Content-Type':'application/json','X-Forwarded-For':`192.0.2.${ip++}`,Cookie:cookie},body:body?JSON.stringify(body):undefined});

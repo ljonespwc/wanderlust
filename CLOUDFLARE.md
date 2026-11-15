@@ -2,6 +2,16 @@
 
 ## Current checkpoint — November 15, 2026
 
+Approved email identity update: both hosted environments configure sender
+`Wanderlust <hello@wanderlust.day>` and Reply-To `hello@wanderlust.day`.
+The shared mail helper uses the Cloudflare REST named-address object (`address`,
+`name`) and `reply_to`, covering magic links, codes and invitations. Cloudflare
+Email Routing forwards only the hello address to the owner's verified Gmail
+destination; catch-all forwarding is disabled. Images and Hooli are unchanged.
+Typecheck, all 413 tests and both builds passed locally. Final hosted deployment
+and inbox evidence are recorded in the workspace email setup record. The
+email-auth tests validate sender/reply headers on every exercised email flow.
+
 Production notification delivery is enabled and verified. Lance approved the
 release and Chrome opt-in, then requested a second test after missing the first.
 Both provider deliveries completed on attempt 1; Lance confirmed seeing the second.

@@ -11,7 +11,9 @@ function message(title:string,body:string,action?:{label:string;url:string}){
 export async function sendEmail(to:string,subject:string,content:{html:string;text:string}){
  if(!emailReady())throw new HttpError('Email sign-in is not available yet. Use your password for now.',503);
  try{
-  const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID!)}/email/sending/send`,{method:'POST',headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_EMAIL_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({to,from:process.env.WANDERLUST_EMAIL_FROM,subject,...content}),signal:AbortSignal.timeout(15_000)});
+  // The REST API uses address for named senders (the Workers binding uses email).
+  const from=process.env.WANDERLUST_EMAIL_FROM_NAME?{address:process.env.WANDERLUST_EMAIL_FROM,name:process.env.WANDERLUST_EMAIL_FROM_NAME}:process.env.WANDERLUST_EMAIL_FROM;
+  const response=await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(process.env.CLOUDFLARE_ACCOUNT_ID!)}/email/sending/send`,{method:'POST',headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_EMAIL_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({to,from,reply_to:process.env.WANDERLUST_EMAIL_REPLY_TO||undefined,subject,...content}),signal:AbortSignal.timeout(15_000)});
   const result=await response.json() as {success?:boolean;result?:{delivered?:string[];queued?:string[];permanent_bounces?:string[]}};
   const contains=(list?:string[])=>list?.some(address=>address.toLowerCase()===to.toLowerCase());
   if(!response.ok||!result.success||contains(result.result?.permanent_bounces)||!(contains(result.result?.delivered)||contains(result.result?.queued)))throw new Error('Delivery unavailable');
