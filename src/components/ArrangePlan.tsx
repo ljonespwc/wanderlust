@@ -62,7 +62,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   window.addEventListener('popstate',restore);return()=>window.removeEventListener('popstate',restore);
  },[scope]);
  useEffect(()=>{if(!revealDay)return;setOpenDays(current=>new Set(current).add(revealDay.id));const frame=requestAnimationFrame(()=>scrollToDay(revealDay.id));return()=>cancelAnimationFrame(frame);},[revealDay]);
- useEffect(()=>{if(!notice||notice.undo||notice.dayUndo)return;const timer=setTimeout(()=>setNotice(current=>current===notice?null:current),3000);return()=>clearTimeout(timer);},[notice]);
+ useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(current=>current===notice?null:current),notice.undo||notice.dayUndo?10_000:3000);return()=>clearTimeout(timer);},[notice]);
  useEffect(()=>{setNotice(current=>current?.dayUndo&&current.dayUndo.revision!==state.trip!.revision?null:current);},[state.trip!.revision]);
  function clearHover(){if(hover.current?.timer)clearTimeout(hover.current.timer);hover.current=null;setPeekDay(null);}
  function clearDrag(){stopDayPointer();clearHover();picked.current=null;dayPicked.current=null;setDragging('');setTarget(null);setDraggingDay('');setDayTarget(undefined);}

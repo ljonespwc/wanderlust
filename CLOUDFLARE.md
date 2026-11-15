@@ -2,6 +2,12 @@
 
 ## Current checkpoint — November 15, 2026
 
+Plan Undo notices now dismiss after 10 seconds for both stop moves and day
+reorders. Previously the expiry effect skipped notices with Undo actions.
+A newer notice gets a fresh timer; ordinary notices retain their 3-second expiry.
+Typecheck, all 413 tests and the production build passed. Isolated browser checks
+verified day-notice expiry, timer reset, and Undo restoring the order and dates.
+
 Approved email identity update: both hosted environments configure sender
 `Wanderlust <hello@wanderlust.day>` and Reply-To `hello@wanderlust.day`.
 The shared mail helper uses the Cloudflare REST named-address object (`address`,
