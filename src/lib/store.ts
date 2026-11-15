@@ -2,7 +2,8 @@ import {asUser,requireTrip} from './access';
 import {tripCreationPlan} from './trip-creation';
 import {tripEditPlan} from './trip-edit';
 import {parseIdeaCreation,ideaCreationPlan} from './idea-creation';
-import {commitSync} from './sql';
+import {commitSync,readBatchSync} from './sql';
+import {parseIdeaFeedback,feedbackQueries,feedbackSnapshot,ideaFeedbackPlan} from './idea-feedback';
 import {appState} from './app-state';
 export {appState} from './app-state';
 import {parse} from './validation';
@@ -124,21 +125,9 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
       if(mapIdentityChanged({...idea,details:JSON.parse(idea.details as unknown as string)},p)){clearMapMatch(details);if(row('SELECT 1 FROM ai_candidates WHERE idea_id=? AND target_idea_id IS NULL',idea.id))details._candidateSubjectChanged='1';}
       db().transaction(()=>{const result=db().prepare('UPDATE ideas SET title=?,category=?,url=?,location=?,note=?,details=?,booked=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?').run(p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),p.booked?1:0,now(),p.id,p.revision);if(!result.changes)throw new HttpError('This idea was updated while you were editing. Copy your changes before closing, then reopen it to see the latest version.',409);if(p.flight_schedule!==undefined){if(p.category!=='flight'||details._flight!=='1')throw new HttpError('Choose a flight to update its date in Plan.');scheduleTransport(user,p.id,details as FlightLeg,p.flight_schedule);}if(p.train_schedule!==undefined){if(p.category!=='train'||details._train!=='1')throw new HttpError('Choose a train to update its date in Plan.');scheduleTransport(user,p.id,details as TrainLeg,p.train_schedule);}changed(idea.trip_id);})();return {};
     }
-    case 'reaction':{
-      const p=parse(z.object({idea_id:id,response:z.enum(['love','interested','pass']).nullable()}),v);const idea=getIdea(p.idea_id);
-      db().prepare('INSERT INTO reactions (idea_id,user_id,response,must_do) VALUES (?,?,?,0) ON CONFLICT(idea_id,user_id) DO UPDATE SET response=excluded.response').run(p.idea_id,user.id,p.response);changed(idea.trip_id);return {};
-    }
-    case 'priority':{
-      const p=parse(z.object({idea_id:id,enabled:z.boolean()}),v);const idea=getIdea(p.idea_id);
-      if(p.enabled)requireActiveIdea(p.idea_id);
-      const enabled=Boolean(row('SELECT 1 FROM reactions WHERE idea_id=? AND must_do=1 LIMIT 1',p.idea_id));
-      if(enabled===p.enabled)return {};
-      if(p.enabled)db().prepare('INSERT INTO reactions (idea_id,user_id,response,must_do) VALUES (?,?,NULL,1) ON CONFLICT(idea_id,user_id) DO UPDATE SET must_do=1').run(p.idea_id,user.id);
-      else db().prepare('UPDATE reactions SET must_do=0 WHERE idea_id=?').run(p.idea_id);
-      changed(idea.trip_id);return {};
-    }
-    case 'comment':{
-      const p=parse(z.object({idea_id:id,body:text(4000).min(1)}),v);const idea=getIdea(p.idea_id);db().transaction(()=>{db().prepare('INSERT INTO comments VALUES (?,?,?,?,?)').run(randomUUID(),p.idea_id,user.id,p.body,now());changed(idea.trip_id);})();return {};
+    case 'reaction':case 'priority':case 'comment':{
+      const p=parseIdeaFeedback(envelope.action,v),snapshot=feedbackSnapshot(readBatchSync(feedbackQueries(user,p.idea_id)));
+      const plan=ideaFeedbackPlan(user,p,snapshot,false);commitSync(plan.statements,plan.guards);return {};
     }
     case 'addDay':{
       const p=parse(z.object({trip_id:id,entry_id:z.string().uuid().optional(),title:text(120),date:date.default(null)}),v);getTrip(p.trip_id);const prior=priorCreation(user,p.trip_id,'addDay',p.entry_id);if(prior){if(!row('SELECT 1 FROM trip_days WHERE id=?',prior))throw new HttpError('This day was saved and later deleted. Close this form to start a new day.',409);return {dayId:prior};}const dayId=randomUUID();

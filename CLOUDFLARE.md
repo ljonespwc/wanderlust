@@ -85,7 +85,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current idea-creation checkpoint: **379/379 tests**, TypeScript and both
+- Current idea-feedback checkpoint: **380/380 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -190,6 +190,13 @@ Do not delete/recreate an existing target just to make an import succeed.
   compiled Worker passes concurrent HTTP saves and persistence checks. Node
   composite flight/train operations retain their enclosing activity transaction.
   Existing content-to-activity rules are shared with the D1 plans.
+- Reactions, shared priorities and comments now share Node/D1 SQL plans.
+  Consistent snapshots and transaction guards protect the contribution and its
+  guide/activity effects. Concurrent changes without a client revision rebase
+  only after a proven guard rollback, with at most three attempts. D1 tests
+  preserve both users' contributions, shared priority/Passed semantics, reaction
+  Undo, comments, revocation and late-failure rollback. Compiled HTTP checks
+  confirm persistence and revision increments for all three actions.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker

@@ -366,6 +366,39 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('createIdea',values)).status,503);
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
+    await t.test('reactions, shared priorities and comments preserve concurrent contributions and transactional activity',async()=>{
+      const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown,cookie=ownerCookie)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Feedback fixture'});assert.equal(created.status,200);const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const saved=await act('createIdea',{trip_id:tripId,title:'Feedback idea',category:'activity'});assert.equal(saved.status,200);const {ideaId}=await saved.json() as {ideaId:string};
+      await cloud.prepare('DELETE FROM activity WHERE trip_id=?').bind(tripId).run();
+      const reaction=(response:string|null,cookie=ownerCookie)=>act('reaction',{idea_id:ideaId,response},cookie);
+      const races=await Promise.all([reaction('love'),reaction('love',guestCookie)]);assert.deepEqual(races.map(r=>r.status),[200,200]);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM reactions WHERE idea_id=? AND response='love'").bind(ideaId).first('n'),2);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM activity WHERE trip_id=? AND kind='both'").bind(tripId).first('n'),1);
+      assert.equal((await act('priority',{idea_id:ideaId,enabled:true})).status,200);
+      const revision=()=>cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision');
+      const stable=await revision();assert.equal((await act('priority',{idea_id:ideaId,enabled:true},guestCookie)).status,200);assert.equal(await revision(),stable);
+      assert.equal((await reaction('pass',guestCookie)).status,200);
+      assert.equal((await act('priority',{idea_id:ideaId,enabled:true})).status,409);
+      assert.equal(await cloud.prepare('SELECT SUM(must_do) n FROM reactions WHERE idea_id=?').bind(ideaId).first('n'),1);
+      assert.equal((await act('priority',{idea_id:ideaId,enabled:false},guestCookie)).status,200);
+      assert.equal(await cloud.prepare('SELECT SUM(must_do) n FROM reactions WHERE idea_id=?').bind(ideaId).first('n'),0);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE id=?').bind(ideaId).first('n'),1,'passing retains the saved idea');
+      await reaction(null);await reaction(null,guestCookie);await cloud.prepare('DELETE FROM activity WHERE trip_id=?').bind(tripId).run();
+      await reaction('love');await reaction(null);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM activity WHERE trip_id=?').bind(tripId).first('n'),0,'Undo removes only the coalesced reaction event');
+      const comments=await Promise.all([act('comment',{idea_id:ideaId,body:'First comment'}),act('comment',{idea_id:ideaId,body:'Second comment'},guestCookie)]);assert.deepEqual(comments.map(r=>r.status),[200,200]);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM comments WHERE idea_id=?').bind(ideaId).first('n'),2);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM activity WHERE trip_id=? AND kind='comment'").bind(tripId).first('n'),2);
+      const beforeFailure=await revision();await cloud.exec("CREATE TRIGGER fail_feedback_event BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT,'synthetic feedback event failure'); END");
+      assert.equal((await act('comment',{idea_id:ideaId,body:'Must roll back'})).status,500);assert.equal(await revision(),beforeFailure);assert.equal(await cloud.prepare('SELECT count(*) n FROM comments WHERE idea_id=?').bind(ideaId).first('n'),2);
+      await cloud.exec('DROP TRIGGER fail_feedback_event');
+      await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();assert.equal((await reaction('love',guestCookie)).status,404);
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await reaction('love')).status,503);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');
       await cloud.batch([
