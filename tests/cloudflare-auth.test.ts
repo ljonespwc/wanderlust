@@ -8,6 +8,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {databaseExport} from '../scripts/export-cloudflare';
 import {createHash,randomBytes} from 'node:crypto';
 import {hashPassword} from 'better-auth/crypto';
+import {emptyTravelStyle,styleValues,type TravelStyle} from '../src/lib/travel-style';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
@@ -266,6 +267,30 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await act('dismissActivity',{tripId:'original-trip',through:10});assert.equal((await state()).companion.preferences.dismissedCards['original-trip'],205);
       await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('guide',{mode:'done'})).status,503);assert.equal((await state()).companion.preferences.guide.mode,'active');
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('travel style keeps personal, household and trip scopes with atomic version and activity writes',async()=>{
+      const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const save=(values:unknown,session=cookie)=>call('/fixture/companion',{action:'saveTravelStyle',data:values},session);
+      const values={...styleValues(emptyTravelStyle()),version:0,dietary:'Synthetic preference'};
+      const personal=await save(values);assert.equal(personal.status,200,await personal.clone().text());assert.equal(await cloud.prepare("SELECT count(*) n FROM app_settings WHERE key='travel-style:user:owner'").first('n'),1);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM app_settings WHERE key='shared-travel-style'").first('n'),0);
+      await cloud.prepare("UPDATE user SET profile_group='original-household' WHERE id='owner' OR email='guest@example.test'").run();
+      assert.equal((await save({...values,dietary:'Household fixture'})).status,200);
+      assert.equal((await save(values,guestCookie)).status,409);
+      const trip={...values,trip_id:'original-trip'};
+      assert.equal((await save(trip,guestCookie)).status,404);
+      await cloud.prepare("INSERT INTO trip_members SELECT 'original-trip',id,'editor' FROM user WHERE email='guest@example.test'").run();
+      const raced=await Promise.all([save(trip),save({...trip,dietary:'Other writer'})]);assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+      const row=await cloud.prepare("SELECT value FROM app_settings WHERE key='travel-style:trip:original-trip'").first<string>('value'),current=JSON.parse(row!) as TravelStyle;
+      assert.equal(current.version,1);assert.equal(await cloud.prepare("SELECT count(*) n FROM activity WHERE kind='travel_style'").first('n'),1);
+      assert.equal((await save({...styleValues(current),version:current.version,trip_id:'original-trip'})).status,200);assert.equal(await cloud.prepare("SELECT count(*) n FROM activity WHERE kind='travel_style'").first('n'),1);
+      await cloud.exec("CREATE TRIGGER fail_style_event BEFORE INSERT ON activity BEGIN SELECT RAISE(ABORT,'synthetic style event failure'); END");
+      assert.equal((await save({...trip,version:1,dietary:'Must roll back'})).status,500);
+      assert.equal(await cloud.prepare("SELECT value FROM app_settings WHERE key='travel-style:trip:original-trip'").first('value'),row);
+      await cloud.exec('DROP TRIGGER fail_style_event');
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await save({...trip,version:1})).status,503);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+      await cloud.prepare('UPDATE user SET profile_group=NULL').run();
     });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');

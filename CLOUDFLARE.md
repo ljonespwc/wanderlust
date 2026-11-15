@@ -85,7 +85,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current companion checkpoint: **374/374 tests**, TypeScript and both
+- Current travel-style checkpoint: **376/376 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -159,6 +159,15 @@ Do not delete/recreate an existing target just to make an import succeed.
   preserve each other. Tests cover personal isolation, current membership,
   maintenance, pagination, read cutoffs, quoted keys and contribution flags.
   The compiled Worker also passes actual data-POST and activity-route probes.
+- Travel-style saves use the same validated SQL plan on Node and D1, retaining
+  personal/legacy-household/trip scopes, unchanged-save behavior, version checks
+  and guide/activity updates in one transaction. Actual D1 tests verify stale
+  concurrent saves, membership, maintenance and rollback after activity failure.
+  Activity coalescing itself now uses transactional SQL: current recipients,
+  merged edit/photo events, unread reset, reaction Undo, push/age boundaries and
+  monotonic timestamps are tested in D1. Its internal Undo marker is deleted in
+  the same transaction and never remains in committed activity. The compiled
+  Worker passes save/stale-version/unrelated-account travel-style probes.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker

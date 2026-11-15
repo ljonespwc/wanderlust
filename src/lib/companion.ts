@@ -1,5 +1,6 @@
 import {dayLabel} from './day-order';
-import {isMember,requireTrip,tripPeople} from './access';
+import {requireTrip,tripPeople} from './access';
+import {activityStatements,type ActivityEvent} from './activity-plan';
 import {db} from './db';
 import {commitSync} from './sql';
 import {companionPlan,guideStatements} from './companion-plan';
@@ -23,21 +24,7 @@ export function companionState(userId:string):CompanionState{
 export function companionMutate(user:Person,action:string,data:unknown){
  const plan=companionPlan(user,action,data);commitSync(plan.statements,plan.guards);return {};
 }
-type Event={tripId:string;actorId:string|null;kind:string;entityId:string;title:string;detail?:string;recipientId?:string;baseline?:string;latest?:string};
-export function recordActivity(e:Event){
- const recipients=e.recipientId?[{id:e.recipientId}]:tripPeople(e.tripId).filter(p=>p.id!==e.actorId);
- for(const recipient of recipients){
-  if(!isMember(recipient.id,e.tripId))continue;
-  const stamp=Math.max(Date.now(),((db().prepare('SELECT COALESCE(MAX(updated_at),0) n FROM activity').get() as {n:number}).n)+1);
-  const previous=db().prepare('SELECT * FROM activity WHERE recipient_id=? AND actor_id IS ? AND trip_id=? AND entity_id=? AND created_at>? AND push_done=0 ORDER BY id DESC LIMIT 1').get(recipient.id,e.actorId,e.tripId,e.entityId,stamp-60_000) as {id:number;kind:string;baseline:string;read_at:number|null}|undefined;
-  const reactionKinds=['reaction','must','both'];
-  const merge=previous&&((reactionKinds.includes(previous.kind)&&reactionKinds.includes(e.kind))||(['idea','edit','photo'].includes(previous.kind)&&['edit','photo'].includes(e.kind)));
-  if(merge){
-   if(reactionKinds.includes(e.kind)&&previous.baseline===e.latest){db().prepare('DELETE FROM activity WHERE id=?').run(previous.id);continue;}
-   db().prepare('UPDATE activity SET kind=?,title=?,detail=?,latest=?,updated_at=?,read_at=NULL WHERE id=?').run(previous.kind==='idea'?'idea':e.kind,e.title,e.detail||'',e.latest||'',stamp,previous.id);
-  }else db().prepare('INSERT INTO activity(trip_id,actor_id,recipient_id,kind,entity_id,title,detail,baseline,latest,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(e.tripId,e.actorId,recipient.id,e.kind,e.entityId,e.title,e.detail||'',e.baseline||'',e.latest||'',stamp,stamp);
- }
-}
+export function recordActivity(event:ActivityEvent){commitSync(activityStatements(event));}
 // Snapshot only the affected trip, inside the mutation transaction.
 type Row=Record<string,string|number|null>;
 const contentTables=['trips','ideas','reactions','comments','trip_days','day_items'] as const;
