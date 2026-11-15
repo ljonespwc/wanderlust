@@ -2,6 +2,24 @@
 
 ## November 15 sender and provider checkpoint
 
+Lance approved open registration at production launch and the separate staging
+test alias. Protected staging now enables public signup for recipient/account
+acceptance; the Cloudflare Access perimeter still blocks unapproved visitors.
+Magic-link delivery and sign-in passed with the existing account: all three trip
+memberships retained, first verification retired the old password, and one new
+session exists. Gmail verified SPF, domain DKIM and DMARC. Email-body previews
+were disabled in Cloudflare; delivery metadata remains available.
+
+A fresh completed Hooli backup was copied without notification signing keys;
+all 73 files matched SHA-256. Staging D1's business tables were empty, schema
+matched, and its pre-import state was exported privately. A guarded data-only
+import preserved the installed schema/cloud ledger and replaced only the empty
+baseline settings/application ledger plus one disposable test throttle row.
+Independent D1 readback matched all 26 tables/245 rows, rowids and sequences.
+Private R2 readback matched all 71 referenced objects (61 existing, 10 added).
+The separate historical rehearsal database remains unbound and untouched.
+This fresh copy is still acceptance data, not the final cutover snapshot.
+
 Cloudflare Email Sending for `wanderlust.day` is enabled. SPF, DKIM and bounce
 records are installed; the existing single DMARC record was accepted and retained.
 The approved test reached Lance's Gmail inbox (also confirmed by Lance). SPF and

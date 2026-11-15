@@ -77,7 +77,7 @@
         "CLOUDFLARE_ACCOUNT_ID": "d797a92605515e2f17988d4ce8ced066",
         "WANDERLUST_EMAIL_FROM": "sign-in@wanderlust.day",
         "WANDERLUST_EMAIL_ENABLED": "true",
-        "WANDERLUST_PUBLIC_SIGNUP": "false",
+        "WANDERLUST_PUBLIC_SIGNUP": "true",
         "WANDERLUST_JOBS_ENABLED": "false",
         "WANDERLUST_PUSH_ENABLED": "false"
       },
