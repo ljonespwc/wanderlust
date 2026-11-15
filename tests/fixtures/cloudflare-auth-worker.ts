@@ -1,6 +1,8 @@
 // Test harness only. Never deploy: it permits changing the fixture's gates.
 // Auth, confirmation, eligibility checks and the sender are actual app modules.
-import {auth,withUser,checkOrigin} from '../../src/lib/auth';
+import {withUser,checkOrigin} from '../../src/lib/auth';
+import {GET as authGet,POST as authPost} from '../../src/app/api/auth/[...all]/route';
+import {GET as notificationKey,POST as notifications} from '../../src/app/api/notifications/route';
 import {POST as confirm} from '../../src/app/api/email-auth/route';
 import {GET as sharingState,POST as sharing} from '../../src/app/api/sharing/route';
 import {POST as join} from '../../src/app/api/join/route';
@@ -43,6 +45,10 @@ export default {
       const uploads=env.UPLOADS as {put(...args:unknown[]):Promise<unknown>;delete(key:string):Promise<void>};
       contextEnv={...contextEnv,UPLOADS:{put:async(...args:unknown[])=>{const saved=await uploads.put(...args);await fetch('https://fixture-hold.invalid/upload');return saved;},delete:(key:string)=>uploads.delete(key)}};
     }
+    if(env.TEST_PUSH_PAUSE==='1'&&pathname==='/api/notifications'){
+      const db=env.DB as {prepare(sql:string):unknown;batch(statements:unknown[]):Promise<unknown>};
+      contextEnv={...contextEnv,DB:{prepare:(sql:string)=>db.prepare(sql),batch:async(statements:unknown[])=>{await fetch('https://fixture-hold.invalid/push');return db.batch(statements);}}};
+    }
     if(env.TEST_PHOTO_PAUSE==='1'&&(pathname.includes('/media/')||pathname.startsWith('/api/avatar/'))){
       const uploads=env.UPLOADS as {get(key:string):Promise<unknown>};
       contextEnv={...contextEnv,UPLOADS:{get:async(key:string)=>{
@@ -59,12 +65,13 @@ export default {
     }
     if(pathname==='/fixture/gates'){
       const values=await request.json() as Record<string,string>;
-      for(const key of ['WANDERLUST_PUBLIC_SIGNUP','WANDERLUST_EMAIL_ENABLED','TEST_AVATAR_RESPONSE_LOST','TEST_UPLOAD_PAUSE'])if(values[key])env[key]=process.env[key]=values[key];
+      for(const key of ['WANDERLUST_PUBLIC_SIGNUP','WANDERLUST_EMAIL_ENABLED','TEST_AVATAR_RESPONSE_LOST','TEST_UPLOAD_PAUSE','TEST_PUSH_PAUSE'])if(values[key])env[key]=process.env[key]=values[key];
       return new Response('fixture updated');
     }
     if(pathname==='/api/email-auth')return confirm(request);
     if(pathname==='/api/enroll')return enroll(request);
     if(pathname==='/api/activity')return activity(request);
+    if(pathname==='/api/notifications')return request.method==='GET'?notificationKey(request):notifications(request);
     if(pathname==='/api/places')return places(request);
     if(pathname==='/api/flights')return flights(request);
     if(pathname==='/api/media')return uploadMedia(request);
@@ -90,6 +97,6 @@ export default {
     if(pathname.startsWith('/fixture/public-page/')){
       try{return Response.json(await publicTripPage(pathname.split('/').at(-1)!));}catch(error){return failure(error);}
     }
-    return auth().handler(request);
+    return request.method==='GET'?authGet(request):authPost(request);
   }
 };

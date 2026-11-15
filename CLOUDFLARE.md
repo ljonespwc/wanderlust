@@ -19,15 +19,15 @@ email credential, queue, custom domain, or public Worker route is bound.
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Notification subscriptions/sign-out cleanup and polling workers still require
-conversion from local SQLite and continuous Node processes. The converted
+Background research and notification processing still require conversion from
+local SQLite and continuous Node processes. The converted
 routes below do not establish whole-application acceptance.
 A successful bundle does not establish application compatibility.
 
 The normal Node build retains Sharp and local files. Cloudflare's build uses
 explicit module replacement before Next's TypeScript path resolution. This is
 limited to image processing, uploads, public fetching, auth storage, the
-shared async SQL adapter and authenticated trip reader, and Worker-compatible
+shared async SQL adapter, authenticated trip reader, notification key loading, and Worker-compatible
 Google SDK/HTML parser entry points. All image consumers,
 including pasted-link previews and Scout image inputs, use those adapters.
 Private media routes retain authorization and no-store headers; trip access
@@ -86,7 +86,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current Scout-action checkpoint: **392/392 tests**, TypeScript and both
+- Current notification-API checkpoint: **394/394 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -251,6 +251,18 @@ Do not delete/recreate an existing target just to make an import succeed.
   draft/apply replay and late-failure rollback. The compiled HTTP Worker also
   verifies these paths with synthetic data and no AI-provider calls. Actual
   research execution still needs the event-driven consumer described below.
+- Notification subscriptions, device status, test-delivery queuing and sign-out
+  cleanup now use D1. Subscription transfer removes the previous account or
+  session's queued deliveries atomically, same-session renewal preserves the
+  historical-activity cutoff, and concurrent test requests admit one delivery.
+  Session validity and maintenance are checked in the write transaction; guide
+  progress commits with subscription creation. Workerd tests cover late session
+  revocation and rollback. Compiled HTTP checks cover ownership and sign-out.
+  Cloudflare reads `WANDERLUST_PUSH_PUBLIC_KEY`, `WANDERLUST_PUSH_PRIVATE_KEY` and
+  `WANDERLUST_PUSH_SUBJECT` from Worker secrets; Node retains its existing private
+  key file. No real signing key was transferred, and no notification was sent.
+  Browser notification opt-in is specific to the origin; the migration must
+  account for re-enabling it on `wanderlust.day`. Delivery workers remain below.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -264,8 +276,8 @@ Do not delete/recreate an existing target just to make an import succeed.
   explicitly fail its guard inside the batch before committing associated
   writes/activity, and recheck permissions and relevant versions. A prototype
   constraint guard admitted one competing mutation and rejected the other.
-  This strategy protects converted application writes. Notification API and
-  background writes still need conversion.
+  This strategy protects converted application writes. Background processing
+  still needs conversion.
 
 The detailed execution record and local proof programs are in the project
 workspace's `research/cloudflare-migration-2026-11-14/`. The owning migration
@@ -321,11 +333,9 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 
 ## Next implementation steps
 
-1. Convert notification subscription/test/status and sign-out cleanup to D1;
-   move push keys from the development filesystem to Worker secrets.
-   Preserve IDs, memberships, signup gates, legacy-account verification,
-   optimistic versions, Undo, activity, and all eight migration records.
-   Prove competing mutations roll back their dependent writes atomically.
+1. Convert the background research and notification writes to asynchronous D1.
+   Preserve current job transitions, activity, session/membership checks and
+   notification grouping, quiet hours and stable delivery tags.
 2. Verify the implemented Workers public-fetch adapter on the actual provider,
    including redirects, public-only connections, deadlines and response caps.
 3. Replace Scout/notification polling processes with durable queue leases,

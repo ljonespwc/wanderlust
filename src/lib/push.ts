@@ -1,44 +1,23 @@
+import {pushKey} from '@/lib/push-key';
+import {quietUntil} from './push-values';
+import {subscriptionPlan,testPushPlan} from './push-plan';
+import {commitSync} from './sql';
+import {query} from './sql-types';
 import {isMember} from './access';
-import fs from 'node:fs';
-import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import * as webpush from 'web-push';
-import { db, dataDir, maintenance } from './db';
+import { db, maintenance } from './db';
 import { preferences } from './companion';
 import { activityCategory, activityLink, type Activity, type Preferences } from './companion-types';
-import { HttpError } from './auth';
-export type PushKey={publicKey:string;privateKey:string;subject:string};
-export function pushKey():PushKey|null{try{return JSON.parse(fs.readFileSync(path.join(dataDir(),'push-key.json'),'utf8'))}catch{return null}}
-export function validateSubscription(input:unknown){
- const s=input as {endpoint?:unknown;keys?:{p256dh?:unknown;auth?:unknown}};
- if(typeof s?.endpoint!=='string'||s.endpoint.length>4096||typeof s.keys?.p256dh!=='string'||typeof s.keys?.auth!=='string')throw new HttpError('This browser did not provide a valid subscription.');
- let u:URL;try{u=new URL(s.endpoint)}catch{throw new HttpError('Invalid notification service.');}
- const host=u.hostname.toLowerCase();
- const allowed=host==='fcm.googleapis.com'||host==='updates.push.services.mozilla.com'||host.endsWith('.push.services.mozilla.com')||host==='web.push.apple.com'||host.endsWith('.push.apple.com')||host.endsWith('.notify.windows.com');
- if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||!allowed)throw new HttpError('Unsupported notification service.');
- if(!/^[\w=-]+$/.test(s.keys.p256dh)||! /^[\w=-]+$/.test(s.keys.auth)||Buffer.from(s.keys.p256dh,'base64url').length!==65||Buffer.from(s.keys.auth,'base64url').length!==16)throw new HttpError('Invalid notification keys.');
- return {endpoint:s.endpoint,keys:{p256dh:s.keys.p256dh,auth:s.keys.auth}};
-}
-export function subscriptionId(endpoint:string){return createHash('sha256').update(endpoint).digest('hex');}
+import { HttpError } from './errors';
+export {pushKey} from '@/lib/push-key';
+export {validateSubscription,subscriptionId,quietUntil} from './push-values';
+export type {PushKey} from './push-values';
 export function saveSubscription(userId:string,sessionId:string,input:unknown){
  if(!pushKey())throw new HttpError('Notifications are not configured yet.');
- const s=validateSubscription(input),id=subscriptionId(s.endpoint);
- const existing=db().prepare('SELECT user_id,session_id FROM push_subscriptions WHERE id=?').get(id) as {user_id:string;session_id:string}|undefined;
- if(existing&&(existing.user_id!==userId||existing.session_id!==sessionId))db().prepare('DELETE FROM push_subscriptions WHERE id=?').run(id);
- const after=(db().prepare('SELECT COALESCE(MAX(id),0) n FROM activity').get() as {n:number}).n;
- db().prepare('INSERT INTO push_subscriptions(id,user_id,session_id,endpoint,p256dh,auth,created_at,start_activity_id) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET session_id=excluded.session_id,p256dh=excluded.p256dh,auth=excluded.auth').run(id,userId,sessionId,s.endpoint,s.keys.p256dh,s.keys.auth,Date.now(),after);
- return id;
+ const plan=subscriptionPlan(userId,sessionId,input);commitSync(plan.statements,plan.guards);return plan.id;
 }
-export function removeSessionSubscriptions(sessionId:string){db().prepare('DELETE FROM push_subscriptions WHERE session_id=?').run(sessionId);}
-export function quietUntil(p:Preferences,stamp:number){
- if(p.quietStart===p.quietEnd)return stamp;
- const formatter=new Intl.DateTimeFormat('en-GB',{timeZone:p.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
- const inside=(ms:number)=>{const hhmm=formatter.format(new Date(ms));return p.quietStart<p.quietEnd?hhmm>=p.quietStart&&hhmm<p.quietEnd:hhmm>=p.quietStart||hhmm<p.quietEnd};
- if(!inside(stamp))return stamp;
- // Walk real minutes: DST gaps and repeated hours follow the chosen time zone.
- for(let i=1;i<=1500;i++){const next=Math.floor(stamp/60_000)*60_000+i*60_000;if(!inside(next))return next;}
- return stamp+86_400_000;
-}
+export function removeSessionSubscriptions(sessionId:string){commitSync([query('DELETE FROM push_subscriptions WHERE session_id=?',sessionId)]);}
 type StoredActivity=Activity & {recipient_id:string;push_done:number};
 type Subscription={id:string;user_id:string;session_id:string;endpoint:string;p256dh:string;auth:string;created_at:number;start_activity_id:number;expiresAt:number|string};
 type Delivery={id:string;subscription_id:string;activity_ids:string;trip_id:string;tag:string;attempts:number;available_at:number;done:number};
@@ -69,12 +48,7 @@ export function queuePendingPush(stamp=Date.now()){
  }
  })();
 }
-export function queueTest(userId:string,sessionId:string,endpoint:string){
- const s=db().prepare('SELECT * FROM push_subscriptions WHERE id=? AND user_id=? AND session_id=?').get(subscriptionId(endpoint),userId,sessionId) as {id:string;last_test_at:number}|undefined;
- if(!s)throw new HttpError('Turn on notifications on this device first.');
- if(Date.now()-s.last_test_at<30_000)throw new HttpError('Give the test a moment before trying again.');
- const id=randomUUID();db().transaction(()=>{db().prepare('UPDATE push_subscriptions SET last_test_at=? WHERE id=?').run(Date.now(),s.id);db().prepare('INSERT INTO push_deliveries(id,subscription_id,activity_ids,trip_id,tag,available_at) VALUES(?,?,?,?,?,?)').run(id,s.id,'[]','',id,Date.now())})();return id;
-}
+export function queueTest(userId:string,sessionId:string,endpoint:string){const plan=testPushPlan(userId,sessionId,endpoint);commitSync(plan.statements,plan.guards);return plan.id;}
 export async function deliverPush(send:typeof webpush.sendNotification=webpush.sendNotification,stamp=Date.now()){
  if(maintenance())return;
  const key=pushKey();if(!key)return;

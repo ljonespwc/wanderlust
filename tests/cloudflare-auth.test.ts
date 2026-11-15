@@ -7,14 +7,14 @@ import Database from 'better-sqlite3';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {databaseExport} from '../scripts/export-cloudflare';
-import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {createHash,createECDH,randomBytes,randomUUID} from 'node:crypto';
 import {hashPassword} from 'better-auth/crypto';
 import {emptyTravelStyle,styleValues,type TravelStyle} from '../src/lib/travel-style';
 import {emptyFlight,emptyTrain} from '../src/lib/bookings';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
-    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads|image-tools|public-fetch)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
+    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads|image-tools|public-fetch|push-key)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
     build.onResolve({filter:/^@google\/genai$/},()=>({path:fileURLToPath(import.meta.resolve('@google/genai/web'))}));
     build.onResolve({filter:/^cheerio$/},()=>({path:path.resolve('node_modules/cheerio/dist/browser/index.js')}));
   }}]});
@@ -28,13 +28,17 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
   let geminiCalls=0;
   let uploadReleased=Promise.resolve(),releaseUpload=()=>{},uploadEntered=()=>{};
   let candidateReleased=Promise.resolve(),releaseCandidate=()=>{},candidateEntered=()=>{},candidateCalls=0;
+  let pushReleased=Promise.resolve(),releasePush=()=>{},pushEntered=()=>{};
+  const pushPair=createECDH('prime256v1');pushPair.generateKeys();
   const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['UPLOADS'],bindings:{
     BETTER_AUTH_SECRET:'isolated-workerd-auth-test-secret-not-for-live',BETTER_AUTH_URL:origin,WANDERLUST_ORIGINS:origin,
-    WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-never-sent',WANDERLUST_EMAIL_FROM:'Wanderlust <hello@wanderlust.test>',GOOGLE_MAPS_SERVER_KEY:'fake-never-sent',GEMINI_API_KEY:'fake-never-sent'
+    WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-never-sent',WANDERLUST_EMAIL_FROM:'Wanderlust <hello@wanderlust.test>',GOOGLE_MAPS_SERVER_KEY:'fake-never-sent',GEMINI_API_KEY:'fake-never-sent',
+    WANDERLUST_PUSH_PUBLIC_KEY:pushPair.getPublicKey().toString('base64url'),WANDERLUST_PUSH_PRIVATE_KEY:pushPair.getPrivateKey().toString('base64url'),WANDERLUST_PUSH_SUBJECT:origin
   },outboundService:async request=>{
     if(request.url==='https://fixture-hold.invalid/photo'){photoEntered();await photoReleased;return new Response('released');}
     if(request.url==='https://fixture-hold.invalid/upload'){uploadEntered();await uploadReleased;return new Response('released');}
     if(request.url==='https://fixture-hold.invalid/candidate'){candidateCalls++;candidateEntered();await candidateReleased;return new Response('released');}
+    if(request.url==='https://fixture-hold.invalid/push'){pushEntered();await pushReleased;return new Response('released');}
     if(new URL(request.url).hostname==='generativelanguage.googleapis.com'){
       geminiCalls++;assert.equal(request.headers.get('x-goog-api-key'),'fake-never-sent');assert.ok(!request.url.includes('fake-never-sent'));
       return Response.json({candidates:[{content:{role:'model',parts:[{text:JSON.stringify({message:'Synthetic draft',flights:[{...emptyFlight(),flightNumber:'AC 123',origin:'YVR',destination:'LHR',departure:'2027-04-02T20:00',arrival:'2027-04-03T13:00'}]})}]}}]});
@@ -706,6 +710,39 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.deepEqual(await cloud.prepare('SELECT response,must_do FROM reactions WHERE idea_id=?').bind(ideaId).first(),{response:'love',must_do:1});assert.equal(await cloud.prepare('SELECT day_id FROM day_items WHERE idea_id=?').bind(ideaId).first('day_id'),dayId);
       await act('reaction',{idea_id:ideaId,response:'pass'});assert.equal((await act('acceptCandidate',{id:cid})).status,409);
       assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('D1 device subscriptions keep session ownership, historical cutoffs and sign-out cleanup',async()=>{
+      const owner=await signIn('owner@example.test'),second=await signIn('owner@example.test'),guest=await signIn('guest@example.test');
+      const notify=(data:unknown,cookie=owner)=>call('/api/notifications',data,cookie);
+      const key=await runtime.dispatchFetch(origin+'/api/notifications',{headers:{Cookie:owner}});assert.equal(key.status,200);assert.deepEqual(await key.json(),{publicKey:pushPair.getPublicKey().toString('base64url')});assert.match(key.headers.get('cache-control')!,/no-store/);
+      assert.equal((await runtime.dispatchFetch(origin+'/api/notifications')).status,401);
+      const pair=createECDH('prime256v1');pair.generateKeys();const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/'+randomUUID(),keys:{p256dh:pair.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}},endpoint=subscription.endpoint;
+      assert.equal((await notify({action:'subscribe',subscription:{...subscription,endpoint:'https://127.0.0.1/private'}})).status,400);
+      const cutoff=await cloud.prepare('SELECT COALESCE(MAX(id),0) n FROM activity').first('n');
+      assert.equal((await notify({action:'subscribe',subscription})).status,200);let saved=await cloud.prepare('SELECT * FROM push_subscriptions WHERE endpoint=?').bind(endpoint).first<{id:string;session_id:string;start_activity_id:number;created_at:number}>();assert.equal(saved!.start_activity_id,cutoff);
+      assert.equal(JSON.parse((await cloud.prepare("SELECT guide FROM companion_preferences WHERE user_id='owner'").first<string>('guide'))!).notificationsAsked,true);
+      const tests=await Promise.all([notify({action:'test',endpoint}),notify({action:'test',endpoint})]);assert.deepEqual(tests.map(r=>r.status).sort(),[200,400]);assert.equal(await cloud.prepare('SELECT count(*) n FROM push_deliveries WHERE subscription_id=?').bind(saved!.id).first('n'),1);
+      assert.equal((await notify({action:'subscribe',subscription})).status,200);const same=await cloud.prepare('SELECT * FROM push_subscriptions WHERE endpoint=?').bind(endpoint).first<typeof saved>();assert.equal(same!.created_at,saved!.created_at);assert.equal(same!.start_activity_id,saved!.start_activity_id);
+      assert.equal((await notify({action:'subscribe',subscription},second)).status,200);assert.equal(await cloud.prepare('SELECT count(*) n FROM push_deliveries WHERE subscription_id=?').bind(saved!.id).first('n'),0);assert.deepEqual(await (await notify({action:'status',endpoint})).json(),{enabled:false,lastTest:null});
+      assert.equal((await notify({action:'test',endpoint},second)).status,200);
+      assert.equal((await notify({action:'subscribe',subscription},guest)).status,200);assert.equal(await cloud.prepare('SELECT count(*) n FROM push_deliveries WHERE subscription_id=?').bind(saved!.id).first('n'),0);
+      await notify({action:'unsubscribe',endpoint},second);assert.deepEqual(await (await notify({action:'status',endpoint},guest)).json(),{enabled:true,lastTest:null});
+      const queued=await notify({action:'test',endpoint},guest);assert.equal(queued.status,200);saved=await cloud.prepare('SELECT * FROM push_subscriptions WHERE endpoint=?').bind(endpoint).first<typeof saved>();
+      await cloud.prepare("UPDATE push_deliveries SET outcome='sent',done=1 WHERE subscription_id=?").bind(saved!.id).run();assert.deepEqual(await (await notify({action:'status',endpoint},guest)).json(),{enabled:true,lastTest:'sent'});
+      const signedOut=await call('/api/auth/sign-out',{},guest);assert.equal(signedOut.status,200);assert.equal(await cloud.prepare('SELECT count(*) n FROM push_subscriptions WHERE endpoint=?').bind(endpoint).first('n'),0);assert.equal(await cloud.prepare('SELECT count(*) n FROM push_deliveries WHERE subscription_id=?').bind(saved!.id).first('n'),0);
+    });
+    await t.test('D1 subscription writes roll back guide failures and reject sessions revoked during a save',async()=>{
+      const cookie=await signIn('guest@example.test'),pair=createECDH('prime256v1');pair.generateKeys();
+      const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/'+randomUUID(),keys:{p256dh:pair.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
+      const save=()=>call('/api/notifications',{action:'subscribe',subscription},cookie);
+      const guestId=await cloud.prepare("SELECT id FROM user WHERE email='guest@example.test'").first<string>('id');
+      await cloud.exec(`CREATE TRIGGER reject_push_guide BEFORE UPDATE ON companion_preferences WHEN NEW.user_id='${guestId}' BEGIN SELECT RAISE(ABORT,'synthetic guide failure'); END`);
+      try{assert.equal((await save()).status,500);assert.equal(await cloud.prepare('SELECT count(*) n FROM push_subscriptions WHERE endpoint=?').bind(subscription.endpoint).first('n'),0);}finally{await cloud.exec('DROP TRIGGER reject_push_guide');}
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await save()).status,503);await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+      const session=await runtime.dispatchFetch(origin+'/api/auth/get-session',{headers:{Cookie:cookie}}),info=await session.json() as {session:{id:string}};
+      const entered=new Promise<void>(resolve=>{pushEntered=resolve;});pushReleased=new Promise(resolve=>{releasePush=resolve;});await gates({TEST_PUSH_PAUSE:'1'});const pending=save();await entered;
+      await cloud.prepare('DELETE FROM session WHERE id=?').bind(info.session.id).run();releasePush();assert.equal((await pending).status,401);await gates({TEST_PUSH_PAUSE:'0'});pushEntered=()=>{};
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM push_subscriptions WHERE endpoint=?').bind(subscription.endpoint).first('n'),0);assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');
