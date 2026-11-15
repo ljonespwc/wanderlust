@@ -68,19 +68,19 @@ test('expired links and competing confirmations cannot create extra sessions',as
 });
 test('copied invitations require the invited mailbox and share only their selected trip',async()=>{
  const owner=insertAccount('Host','host@example.test','test-hash'),trip=String(mutate(owner,{action:'createTrip',data:{title:'Shared'}}).tripId),other=String(mutate(owner,{action:'createTrip',data:{title:'Private'}}).tripId);
- const invitation=inviteToTrip(owner,trip,'guest@example.test'),t=joinToken(invitation.url);
+ const invitation=await inviteToTrip(owner,trip,'guest@example.test'),t=joinToken(invitation.url);
  await assert.rejects(acceptInvitation(t,null,{name:'Someone else',password:'Not-enough-to-join!'}),/Verify/);
  await signIn('guest@example.test');const guest=db().prepare('SELECT id,name,email FROM user WHERE email=?').get('guest@example.test') as {id:string;name:string;email:string};
  const wrong=db().prepare('SELECT id,name,email FROM user WHERE email=?').get('new@example.test') as typeof guest;
  await assert.rejects(acceptInvitation(t,wrong),/Verify/);
  await acceptInvitation(t,guest);assert.deepEqual(appState(guest).trips.map(t=>t.id),[trip]);assert.throws(()=>appState(guest,other));
  await assert.rejects(acceptInvitation(t,guest),/expired or been used/);
- const revoked=inviteToTrip(owner,trip,'revoked@example.test');const id=(sharingState(owner,trip).invitations as {id:string}[])[0].id;revokeInvitation(owner,trip,id);await signIn('revoked@example.test');
+ const revoked=await inviteToTrip(owner,trip,'revoked@example.test');const id=((await sharingState(owner,trip)).invitations as {id:string}[])[0].id;await revokeInvitation(owner,trip,id);await signIn('revoked@example.test');
  const person=db().prepare('SELECT id,email FROM user WHERE email=?').get('revoked@example.test') as {id:string;email:string};await assert.rejects(acceptInvitation(joinToken(revoked.url),person),/expired or been used/);
 });
 test('closed signup still allows a valid invite; missing delivery never claims success',async()=>{
  process.env.WANDERLUST_PUBLIC_SIGNUP='false';assert.equal((await call('/sign-in/magic-link',{email:'closed@example.test'})).status,403);
- const owner=db().prepare('SELECT id,name FROM user WHERE email=?').get('host@example.test') as {id:string;name:string};const trip=appState(owner).trips[0].id;inviteToTrip(owner,trip,'invited@example.test');await signIn('invited@example.test');
+ const owner=db().prepare('SELECT id,name FROM user WHERE email=?').get('host@example.test') as {id:string;name:string};const trip=appState(owner).trips[0].id;await inviteToTrip(owner,trip,'invited@example.test');await signIn('invited@example.test');
  failDelivery=true;await assert.rejects(sendEmail('new@example.test','Test',{html:'Test',text:'Test'}),/could not be sent/);failDelivery=false;
  process.env.WANDERLUST_EMAIL_ENABLED='false';assert.equal((await call('/sign-in/magic-link',{email:'new@example.test'})).status,503);process.env.WANDERLUST_EMAIL_ENABLED='true';process.env.WANDERLUST_PUBLIC_SIGNUP='true';
 });

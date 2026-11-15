@@ -1,0 +1,15 @@
+import {db} from './db';
+import type {Statement,WriteGuard} from './sql-types';
+
+export async function first<T>(query:Statement):Promise<T|undefined>{
+  return db().prepare(query.sql).get(...query.values) as T|undefined;
+}
+export async function all<T>(query:Statement):Promise<T[]>{
+  return db().prepare(query.sql).all(...query.values) as T[];
+}
+export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
+  db().transaction(()=>{
+    for(const guard of guards)if(!db().prepare(guard.query.sql).get(...guard.query.values))throw guard.error;
+    for(const statement of statements)db().prepare(statement.sql).run(...statement.values);
+  })();
+}

@@ -19,14 +19,15 @@ email credential, queue, custom domain, or public Worker route is bound.
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Trip storage/mutations and polling workers still require conversion from local
+Trip storage/mutations, public trip pages and polling workers still require conversion from local
 SQLite and continuous Node processes. Auth compatibility is not data-route
 or whole-application acceptance.
 A successful bundle does not establish application compatibility.
 
 The normal Node build retains Sharp and local files. Cloudflare's build uses
 explicit module replacement before Next's TypeScript path resolution. This is
-limited to image processing, uploads, public fetching and auth storage. All image consumers,
+limited to image processing, uploads, public fetching, auth storage and the
+shared async SQL adapter. All image consumers,
 including pasted-link previews and Scout image inputs, use those adapters.
 Private media routes retain authorization and no-store headers; trip access
 and avatar visibility are checked again after asynchronous object reads.
@@ -54,7 +55,7 @@ CLI OAuth was approved by Lance; Wrangler stores its credential encrypted with
 the key in macOS Keychain. Never copy that credential into source or CI logs.
 
 - D1: `wanderlust-staging`, ID `81dc29fe-60c7-48c7-a549-14742d908537`.
-  Applied `0001_application_baseline.sql` through Wrangler. Remote verification:
+  Applied `0001_application_baseline.sql` and `0002_atomic_write_guards.sql` through Wrangler. Remote verification:
   zero users/trips, eight application migration records, no foreign-key errors.
 - R2: `wanderlust-staging-uploads`. `r2.dev` access is disabled and there are
   no custom domains. The existing Haunted Garage resources remain untouched.
@@ -84,11 +85,14 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current auth/fetch/schema checkpoint: **365/365 tests**, TypeScript and both
+- Current auth/sharing checkpoint: **368/368 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
-  sign-in rejects a nonexistent fixture account with 401. These are limited
-  runtime checks, not authenticated trip CRUD acceptance.
+  sign-in rejects a nonexistent fixture account with 401. A separate compiled
+  Worker run with three synthetic local D1 accounts verified creating an invite,
+  rejecting the wrong account, accepting only once, denying editor invitations,
+  and removing access. Authenticated `/api/data` still returns 500; trip storage
+  remains unconverted. The loopback preview was stopped after verification.
 - Previous checkpoint: **352/352 tests**, TypeScript, normal Node production build,
   and OpenNext Worker production build passed. Local R2 tests cover byte
   integrity, private metadata, overwrite prevention, traversal rejection, and
@@ -107,8 +111,20 @@ Do not delete/recreate an existing target just to make an import succeed.
   retirement of its unverified password, secure 30-day cookies, separate new
   accounts, revoked/expired/accepted/non-owner invitations, signup/mail gates,
   delivery failure, expiry, wrong-code attempt limits, replay and simultaneous
-  confirmations. Invitation acceptance and trip mutation code still need D1
-  conversion; this does not establish their end-to-end behavior or inbox delivery.
+  confirmations. Invitation acceptance is covered separately below; trip
+  mutations and actual inbox delivery remain outstanding.
+- Invitation info/creation/revocation, selected-trip acceptance, member removal
+  and sharing state now use one async implementation for Node and D1. Permission,
+  maintenance, current invitation, account and membership guards are checked
+  inside the same transaction as dependent writes. D1 uses a CHECK constraint
+  in a short-lived guard row so a failed condition rolls back the entire batch.
+  Tests cover concurrent accepts, cleanup of activity/cancellation of jobs on
+  removal, stale versions, revoked permissions, late SQL errors and empty guard
+  rows after both success and failure. The legacy recovery path remains intact.
+- Cloudflare auth throttling uses `CF-Connecting-IP`, retaining the existing
+  Node header behavior. A runtime test varies forged `X-Forwarded-For` values
+  and still reaches the same limit. Preserve the edge-supplied header; see
+  [Cloudflare's header semantics](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip).
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -122,7 +138,8 @@ Do not delete/recreate an existing target just to make an import succeed.
   explicitly fail its guard inside the batch before committing associated
   writes/activity, and recheck permissions and relevant versions. A prototype
   constraint guard admitted one competing mutation and rejected the other.
-  This strategy is not yet applied to the application's mutations.
+  This strategy is now applied to sharing/member mutations; remaining trip,
+  media, preference, public-page and background writes still need conversion.
 
 The detailed execution record and local proof programs are in the project
 workspace's `research/cloudflare-migration-2026-11-14/`. The owning migration

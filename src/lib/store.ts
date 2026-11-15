@@ -1,4 +1,6 @@
 import {asUser,requireTrip,homePeople,tripPeople} from './access';
+import {parse} from './validation';
+export {parse} from './validation';
 import {attachCandidatePhoto} from './candidate-photo-store';
 import {photoAttemptFresh,type PhotoAttempt} from './photo-attempt';
 import {suggestionSubjectEdited,differentSubjectDetails} from './suggestion-subject';
@@ -30,7 +32,6 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>!isNaN(Date.parse
 const url = text(3000).refine(v=>!v || validUrl(v),'Use a public http or https link without a username or password.');
 function validUrl(v:string) { try {const u=new URL(v);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password;}catch{return false;} }
 const ideaFields = z.object({title:text(160).min(1),category,url:url.default(''),location:text(200).default(''),note:text(8000).default(''),details:z.record(z.string(),z.union([z.string().max(2000),z.number().finite(),z.null()])).default({})});
-export function parse<T>(schema:z.ZodType<T>,value:unknown):T {const r=schema.safeParse(value);if(!r.success)throw new HttpError(r.error.issues.map(i=>`${i.path.join('.')}: ${i.message}`).join(' · '));return r.data;}
 function row<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(sql).get(...args) as T|undefined;}
 function rows<T>(sql:string,...args:(string|number|null)[]) {return db().prepare(sql).all(...args) as T[];}
 export function getTrip(tripId:string) {requireTrip(tripId);const t=row<Trip>('SELECT * FROM trips WHERE id=?',tripId);if(!t)throw new HttpError('This trip was not found.',404);return t;}

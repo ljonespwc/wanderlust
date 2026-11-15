@@ -12,10 +12,12 @@ test('versioned D1 schema matches the current auth/application schema and enforc
   try{
     for(const name of (await fs.readdir('migrations/cloudflare')).filter(n=>n.endsWith('.sql')).sort())local.exec(await fs.readFile('migrations/cloudflare/'+name,'utf8'));
     const actual=databaseExport(local);
-    assert.deepEqual(actual.statements,expected.statements,'D1 migrations must track auth and application schema changes');
+    // The only cloud-only table implements atomic admission; it has no data.
+    assert.equal((local.prepare('SELECT count(*) n FROM cloudflare_write_guards').get() as {n:number}).n,0);
+    assert.deepEqual(actual.statements.filter(sql=>!sql.startsWith('CREATE TABLE cloudflare_write_guards')),expected.statements,'D1 migrations must track auth and application schema changes');
     const cloud=await runtime.getD1Database('DB');
     await cloud.batch(actual.statements.map(sql=>cloud.prepare(sql)));
-    assert.equal((await cloud.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all()).results.length,26);
+    assert.equal((await cloud.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all()).results.length,27);
     assert.equal(await cloud.prepare('SELECT count(*) n FROM schema_migrations').first('n'),8);
     assert.deepEqual((await cloud.prepare('PRAGMA foreign_key_check').all()).results,[]);
     await assert.rejects(cloud.prepare("INSERT INTO trip_members VALUES('missing-trip','missing-user','owner')").run(),/FOREIGN KEY/);

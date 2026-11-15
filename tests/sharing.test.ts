@@ -78,13 +78,13 @@ test('async request scopes cannot bleed into another account',async()=>{
 });
 test('existing account acceptance shares exactly one trip and never changes its password',async()=>{
  const before=db().prepare("SELECT password FROM account WHERE userId=? AND providerId='credential'").get(b.id);
- const t=token(inviteToTrip(a,trip,'BLAIR@example.invalid').url);assert.equal(invitationInfo(t).existing,true);
+ const t=token((await inviteToTrip(a,trip,'BLAIR@example.invalid')).url);assert.equal((await invitationInfo(t)).existing,true);
  await assert.rejects(acceptInvitation(t,{id:c.id,email:'casey@example.invalid'}),/Sign in/);
  const result=await acceptInvitation(t,{id:b.id,email:'blair@example.invalid'});assert.equal(result.tripId,trip);
  assert.deepEqual(db().prepare("SELECT password FROM account WHERE userId=? AND providerId='credential'").get(b.id),before);
  assert.deepEqual(appState(b).trips.map(t=>t.id).sort(),[trip,btrip].sort());assert.throws(()=>appState(b,other));
  assert.deepEqual(appState(b,trip).people.map(p=>p.id).sort(),[a.id,b.id].sort());
- assert.throws(()=>inviteToTrip(b,trip,'casey@example.invalid'),/owner/);
+ await assert.rejects(inviteToTrip(b,trip,'casey@example.invalid'),/owner/);
  await assert.rejects(acceptInvitation(t,{id:b.id,email:'blair@example.invalid'}),/expired or been used/);
 });
 test('shared preferences and Scout context stay within the selected trip',()=>{
@@ -96,8 +96,8 @@ test('shared preferences and Scout context stay within the selected trip',()=>{
  assert.equal(companionState(c.id).unread,0);assert.ok(companionState(a.id).activity.some(a=>a.kind==='travel_style'));
 });
 test('new invitees create a private account and receive only the invited trip',async()=>{
- const t=token(inviteToTrip(a,trip,'new@example.invalid').url);
- assert.equal(invitationInfo(t).existing,false);
+ const t=token((await inviteToTrip(a,trip,'new@example.invalid')).url);
+ assert.equal((await invitationInfo(t)).existing,false);
  await assert.rejects(acceptInvitation(t,{id:b.id,email:'blair@example.invalid'},{name:'New',password}),/Sign out/);
  const result=await acceptInvitation(t,null,{name:'New',password});assert.equal(result.created,true);
  const user=db().prepare('SELECT id,name FROM user WHERE email=?').get('new@example.invalid') as typeof a;
@@ -105,16 +105,16 @@ test('new invitees create a private account and receive only the invited trip',a
  const id=String(call(user,'createTrip',{title:'My own trip'}).tripId);assert.equal(appState(a).trips.some(t=>t.id===id),false);
 });
 test('revoked and expired invitations cannot be accepted; removing a member revokes all trip reads',async()=>{
- const revoked=token(inviteToTrip(a,trip,'casey@example.invalid').url);
- const invites=sharingState(a,trip).invitations as {id:string}[];revokeInvitation(a,trip,invites[0].id);
+ const revoked=token((await inviteToTrip(a,trip,'casey@example.invalid')).url);
+ const invites=(await sharingState(a,trip)).invitations as {id:string}[];await revokeInvitation(a,trip,invites[0].id);
  await assert.rejects(acceptInvitation(revoked,{id:c.id,email:'casey@example.invalid'}),/expired/);
- const expired=token(inviteToTrip(a,trip,'casey@example.invalid').url);db().prepare("UPDATE trip_invitations SET expires_at='2000-01-01' WHERE email=?").run('casey@example.invalid');
- assert.throws(()=>invitationInfo(expired),/expired/);
+ const expired=token((await inviteToTrip(a,trip,'casey@example.invalid')).url);db().prepare("UPDATE trip_invitations SET expires_at='2000-01-01' WHERE email=?").run('casey@example.invalid');
+ await assert.rejects(invitationInfo(expired),/expired/);
  call(a,'comment',{idea_id:idea,body:'Before removal'});assert.ok(companionState(b.id).activity.length);
- removeMember(a,trip,b.id);assert.throws(()=>appState(b,trip));assert.equal(companionState(b.id).activity.some(a=>a.trip_id===trip),false);
+ await removeMember(a,trip,b.id);assert.throws(()=>appState(b,trip));assert.equal(companionState(b.id).activity.some(a=>a.trip_id===trip),false);
  recordActivity({tripId:trip,actorId:null,recipientId:b.id,kind:'scout_ready',entityId:job,title:'Late result'});assert.equal(companionState(b.id).activity.some(a=>a.trip_id===trip),false);
  assert.equal((await data(request(`/api/data?trip=${trip}`,cookieB))).status,404);
- assert.throws(()=>removeMember(a,trip,a.id),/owners/);
+ await assert.rejects(removeMember(a,trip,a.id),/owners/);
 });
 test('personal defaults seed a new trip without linking later edits',()=>{
  const s=appState(c).travelStyle;call(c,'saveTravelStyle',{version:s.version,...styleValues(s),hotelBudget:240});

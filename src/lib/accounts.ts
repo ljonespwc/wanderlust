@@ -1,10 +1,10 @@
-import {randomUUID,randomBytes,createHash} from 'node:crypto';
+import {randomUUID,randomBytes} from 'node:crypto';
 import {hashPassword} from 'better-auth/crypto';
 import {z} from 'zod';
 import {db,now,maintenance} from './db';
 import {HttpError} from './errors';
-export const emailSchema=z.string().trim().toLowerCase().email().max(254);
-export const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
+import {emailSchema,tokenHash} from './account-values';
+export {emailSchema,tokenHash} from './account-values';
 export function checkWritable(){if(maintenance())throw new HttpError('A backup is in progress. Please try again shortly.',503);}
 export function insertAccount(name:string,email:string,passwordHash:string){
  const id=randomUUID(),stamp=Date.now();

@@ -1,0 +1,30 @@
+import {randomUUID} from 'node:crypto';
+import {databaseBinding} from './bindings';
+import {HttpError} from '../errors';
+import type {Statement,WriteGuard} from '../sql-types';
+
+export async function first<T>(query:Statement):Promise<T|undefined>{
+  return await databaseBinding().prepare(query.sql).bind(...query.values).first<T>()??undefined;
+}
+export async function all<T>(query:Statement):Promise<T[]>{
+  return (await databaseBinding().prepare(query.sql).bind(...query.values).all<T>()).results;
+}
+// Guards and dependent writes commit together. A zero-row UPDATE alone is not
+// a guard: D1 would still commit the following membership/activity writes.
+export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
+  const db=databaseBinding(),id=randomUUID();
+  const checks=guards.map((guard,index)=>db.prepare(`INSERT INTO cloudflare_write_guards(id,valid) VALUES (?,CASE WHEN EXISTS(${guard.query.sql}) THEN 1 ELSE 0 END)`).bind(`${id}:${index}`,...guard.query.values));
+  try{
+    await db.batch([
+      ...checks,
+      ...statements.map(statement=>db.prepare(statement.sql).bind(...statement.values)),
+      ...guards.map((_,index)=>db.prepare('DELETE FROM cloudflare_write_guards WHERE id=?').bind(`${id}:${index}`))
+    ]);
+  }catch(error){
+    if(!String(error).includes('wanderlust_write_guard'))throw error;
+    // The batch already rolled back. Fresh reads are for the user-facing error,
+    // never to decide whether an earlier partial write should be kept.
+    for(const guard of guards)if(!await first(guard.query))throw guard.error;
+    throw new HttpError('This changed while you were saving. Refresh and try again.',409);
+  }
+}

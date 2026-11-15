@@ -9,7 +9,7 @@ import {databaseExport} from '../scripts/export-cloudflare';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
-    build.onResolve({filter:/^@\/lib\/auth-database$/},()=>({path:path.resolve('src/lib/cloudflare/auth-database.ts')}));
+    build.onResolve({filter:/^@\/lib\/(auth-database|sql)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
   }}]});
   assert.ok(!Object.keys(bundle.metafile.inputs).some(name=>name.includes('node_modules/better-sqlite3/')||name==='src/lib/db.ts'),'auth must not import the native database');
   const origin='https://wanderlust.test';
@@ -30,11 +30,17 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
     }finally{local.close();}
     const cloud=await runtime.getD1Database('DB');
     await cloud.batch(statements.map(sql=>cloud.prepare(sql)));
-    const call=(route:string,body:unknown,cookie='',requestOrigin=origin)=>runtime.dispatchFetch(origin+route,{method:'POST',headers:{Origin:requestOrigin,'Content-Type':'application/json','X-Forwarded-For':`192.0.2.${ip++}`,Cookie:cookie},body:JSON.stringify(body)});
+    const call=(route:string,body:unknown,cookie='',requestOrigin=origin)=>runtime.dispatchFetch(origin+route,{method:'POST',headers:{Origin:requestOrigin,'Content-Type':'application/json','CF-Connecting-IP':`192.0.2.${ip++}`,'X-Forwarded-For':'203.0.113.1',Cookie:cookie},body:JSON.stringify(body)});
     const authCall=(route:string,body:unknown)=>call('/api/auth'+route,body);
     const token=()=>new URLSearchParams(new URL(outbox.at(-1)!.text.match(/Open Wanderlust: (\S+)/)![1]).hash.slice(1)).get('token')!;
     const code=()=>outbox.at(-1)!.subject.match(/^\d{6}/)![0];
     const gates=(values:Record<string,string>)=>call('/fixture/gates',values);
+    const cookies=(response:{headers:{getSetCookie():string[]}})=>response.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+    const signIn=async(email:string)=>{
+      assert.equal((await authCall('/sign-in/magic-link',{email})).status,200);
+      const response=await call('/api/email-auth',{token:token()});assert.equal(response.status,200);
+      return cookies(response);
+    };
     await t.test('one-use magic links preserve an existing account and retire unverified credentials',async()=>{
       await cloud.batch([
         cloud.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES('owner','Original','owner@example.test',0,1,1)"),
@@ -94,6 +100,50 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await authCall('/email-otp/send-verification-otp',{email:'expired-code@example.test',type:'sign-in'});const old=code();
       await cloud.prepare('UPDATE verification SET expiresAt=?').bind(Date.now()-1000).run();
       assert.notEqual((await authCall('/sign-in/email-otp',{email:'expired-code@example.test',otp:old})).status,200);
+    });
+    await t.test('inviting, joining and removing a verified collaborator are isolated and atomic on D1',async()=>{
+      await cloud.prepare("UPDATE trip_members SET role='owner' WHERE user_id='owner'").run();
+      const ownerCookie=await signIn('owner@example.test'),wrongCookie=await signIn('guest@example.test');
+      await gates({WANDERLUST_PUBLIC_SIGNUP:'false'});
+      const issued=await call('/api/sharing',{action:'invite',tripId:'original-trip',email:'collaborator@example.test'},ownerCookie);
+      assert.equal(issued.status,200,await issued.clone().text());
+      const body=await issued.json() as {url:string;emailed:boolean};assert.equal(body.emailed,true);
+      const invitedToken=new URLSearchParams(new URL(body.url).hash.slice(1)).get('token')!;
+      const info=await call('/api/join',{action:'info',token:invitedToken});assert.equal(info.status,200);
+      assert.deepEqual(await info.json(),{title:'Preserved trip',inviter:'Original',email:'collaborator@example.test',existing:false});
+      assert.equal((await call('/api/join',{action:'accept',token:invitedToken},wrongCookie)).status,403);
+      const collaboratorCookie=await signIn('collaborator@example.test');
+      const accepted=await Promise.all([call('/api/join',{action:'accept',token:invitedToken},collaboratorCookie),call('/api/join',{action:'accept',token:invitedToken},collaboratorCookie)]);
+      assert.deepEqual(accepted.map(r=>r.status).sort(),[200,404]);
+      const person=await cloud.prepare("SELECT id FROM user WHERE email='collaborator@example.test'").first<{id:string}>();
+      assert.deepEqual((await cloud.prepare('SELECT trip_id,role FROM trip_members WHERE user_id=?').bind(person!.id).all()).results,[{trip_id:'original-trip',role:'editor'}]);
+      assert.equal((await call('/api/sharing',{action:'invite',tripId:'original-trip',email:'another@example.test'},collaboratorCookie)).status,403);
+      const state=await runtime.dispatchFetch(origin+'/api/sharing?trip=original-trip',{headers:{Cookie:collaboratorCookie}});
+      assert.equal(state.status,200);const shared=await state.json() as {owner:boolean;invitations:unknown[]};assert.equal(shared.owner,false);assert.deepEqual(shared.invitations,[]);
+      await cloud.batch([
+        cloud.prepare("INSERT INTO activity(trip_id,actor_id,recipient_id,kind,entity_id,title,created_at,updated_at) VALUES('original-trip','owner',?,'trip','original-trip','Preserved trip',1,1)").bind(person!.id),
+        cloud.prepare("INSERT INTO ai_jobs(id,trip_id,user_id,kind,brief,trip_revision,context,status,created_at,updated_at) VALUES('collaborator-job','original-trip',?,'research','Synthetic fixture',1,'{}','queued','now','now')").bind(person!.id)
+      ]);
+      assert.equal((await call('/api/sharing',{action:'remove',tripId:'original-trip',id:person!.id},ownerCookie)).status,200);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM trip_members WHERE user_id=?').bind(person!.id).first('n'),0);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM activity WHERE recipient_id=?').bind(person!.id).first('n'),0);
+      assert.equal(await cloud.prepare("SELECT status FROM ai_jobs WHERE id='collaborator-job'").first('status'),'cancelled');
+      assert.equal((await runtime.dispatchFetch(origin+'/api/sharing?trip=original-trip',{headers:{Cookie:collaboratorCookie}})).status,404);
+      assert.equal((await call('/api/sharing',{action:'remove',tripId:'original-trip',id:'owner'},ownerCookie)).status,400);
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();
+      assert.equal((await call('/api/sharing',{action:'invite',tripId:'original-trip',email:'blocked@example.test'},ownerCookie)).status,503);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM trip_invitations WHERE email='blocked@example.test'").first('n'),0);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+    });
+    await t.test('sign-in throttling uses Cloudflare client IP even when forwarded-for is forged',async()=>{
+      await gates({WANDERLUST_PUBLIC_SIGNUP:'true'});
+      const statuses:number[]=[];
+      for(let attempt=0;attempt<4;attempt++){
+        const response=await runtime.dispatchFetch(origin+'/api/auth/sign-in/magic-link',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'198.51.100.9','X-Forwarded-For':`203.0.113.${attempt+1}`},body:JSON.stringify({email:'rate-limit@example.test'})});
+        statuses.push(response.status);
+      }
+      assert.deepEqual(statuses,[200,200,200,429]);
     });
     await t.test('mail failures and disabled mail reach the caller without false success',async()=>{
       failDelivery=true;

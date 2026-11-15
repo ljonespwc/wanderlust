@@ -1,5 +1,5 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
-import {authDatabase,canRequestSignIn} from '@/lib/auth-database';
+import {authDatabase,authIpAddressHeaders,canRequestSignIn} from '@/lib/auth-database';
 import {magicLink,emailOTP} from 'better-auth/plugins';
 import {createAuthMiddleware,APIError} from 'better-auth/api';
 import {emailReady,publicSignupEnabled,sendSignInLink,sendSignInCode} from './email';
@@ -16,7 +16,7 @@ export function authOptions(database?:BetterAuthOptions['database'],secret=proce
       appName: 'Wanderlust', database:database??authDatabase(), secret,
       baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3226',
       trustedOrigins: origins(), emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
-      advanced: { cookiePrefix: 'wanderlust' },
+      advanced: { cookiePrefix: 'wanderlust',ipAddress:{ipAddressHeaders:authIpAddressHeaders} },
       plugins:[magicLink({expiresIn:600,storeToken:'hashed',disableSignUp:!emailReady(),rateLimit:{window:60,max:3},sendMagicLink:async({email,token,url})=>deliverEmail(()=>sendSignInLink(email,token,new URL(url).searchParams.get('callbackURL')))}),
         emailOTP({expiresIn:600,otpLength:6,allowedAttempts:5,storeOTP:'hashed',disableSignUp:!emailReady(),rateLimit:{window:60,max:3},sendVerificationOTP:async({email,otp,type})=>{if(type!=='sign-in')throw new APIError('BAD_REQUEST',{message:'Use email sign-in.'});await deliverEmail(()=>sendSignInCode(email,otp));}})],
       hooks:{before:createAuthMiddleware(async ctx=>{
