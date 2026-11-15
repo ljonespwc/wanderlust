@@ -2,6 +2,23 @@
 
 ## Current checkpoint — November 15, 2026
 
+After public launch, Lance requested a broader production regression pass. It
+passed manual JPEG upload, private comments, dated Plan creation, removing a stop
+while preserving its saved idea, re-adding it with a changed time, calendar-field
+edits surviving reload, saved reactions and the Loved filter. A separate signed-out
+browser verified the real shared itinerary, included photo/public caption,
+excluded stop and private-note/comment omission, plus the working signup CTA.
+Direct private media required sign-in. Revoking the test share disabled both its
+page and photo URL while preserving the private trip and ideas. Independent D1
+readback confirmed two ideas, two planned stops, November 17, one comment, one
+Love and share enabled=0. No blocking defect or application-code change resulted.
+
+This was desktop live-path regression, not exhaustive mobile/HEIF/flight/train/
+booking/provider-failure testing. Device notifications remain disabled pending
+the separate opt-in choice. The durable test matrix is in
+[PRODUCTION-REGRESSION.md](PRODUCTION-REGRESSION.md). Screenshots are supporting
+desktop-workspace evidence, never a runtime/build dependency.
+
 Production is public at https://wanderlust.day. Lance explicitly approved public
 launch on November 15, 2026. The temporary Worker-specific Access application
 820ac2ab-357c-456f-bd75-aea79095e1f1 was removed through the dashboard. Fresh

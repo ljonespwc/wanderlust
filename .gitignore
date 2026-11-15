@@ -6,6 +6,7 @@
 !/AGENTS.md
 !/README.md
 !/CLOUDFLARE.md
+!/PRODUCTION-REGRESSION.md
 !/package.json
 !/package-lock.json
 !/next.config.ts
