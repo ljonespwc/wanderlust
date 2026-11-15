@@ -9,13 +9,19 @@ import {GET as pageSettings,POST as pageSave} from '../../src/app/api/trip-page/
 import {GET as pagePhoto} from '../../src/app/api/trip-page/[token]/media/[id]/route';
 import {publicTripPage} from '../../src/lib/trip-pages';
 import {failure} from '../../src/lib/http';
+import {GET as privatePhoto} from '../../src/app/api/media/[id]/route';
+import {GET as avatar} from '../../src/app/api/avatar/[id]/route';
+import {POST as uploadAvatar,DELETE as removeAvatar} from '../../src/app/api/avatar/route';
+import {POST as enroll} from '../../src/app/api/enroll/route';
 export default {
   async fetch(request:Request,env:Record<string,unknown>){
     const pathname=new URL(request.url).pathname;
-    let contextEnv=env;
-    if(env.TEST_PHOTO_PAUSE==='1'&&pathname.includes('/media/')){
+    // Deterministic image double: these tests exercise D1/R2 persistence and
+    // authorization. Actual provider image fidelity remains a staging check.
+    let contextEnv:Record<string,unknown>={...env,IMAGES:{info:async()=>({width:8,height:8,format:'png'}),input:()=>({transform:()=>({output:async()=>({response:()=>new Response('synthetic-avatar-webp')})})})}};
+    if(env.TEST_PHOTO_PAUSE==='1'&&(pathname.includes('/media/')||pathname.startsWith('/api/avatar/'))){
       const uploads=env.UPLOADS as {get(key:string):Promise<unknown>};
-      contextEnv={...env,UPLOADS:{get:async(key:string)=>{
+      contextEnv={...contextEnv,UPLOADS:{get:async(key:string)=>{
         const object=await uploads.get(key);
         await fetch('https://fixture-hold.invalid/photo'); // intercepted test I/O
         return object;
@@ -33,9 +39,15 @@ export default {
       return new Response('fixture updated');
     }
     if(pathname==='/api/email-auth')return confirm(request);
+    if(pathname==='/api/enroll')return enroll(request);
     if(pathname==='/api/sharing')return request.method==='GET'?sharingState(request):sharing(request);
     if(pathname==='/api/join')return join(request);
     if(pathname==='/api/data')return data(request);
+    if(pathname==='/api/avatar')return request.method==='POST'?uploadAvatar(request):removeAvatar(request);
+    const privateMedia=pathname.match(/^\/api\/media\/([^/]+)$/);
+    if(privateMedia)return privatePhoto(request,{params:Promise.resolve({id:privateMedia[1]})});
+    const avatarId=pathname.match(/^\/api\/avatar\/([^/]+)$/);
+    if(avatarId)return avatar(request,{params:Promise.resolve({id:avatarId[1]})});
     if(pathname==='/api/trip-page')return request.method==='GET'?pageSettings(request):pageSave(request);
     const photo=pathname.match(/^\/api\/trip-page\/([^/]+)\/media\/([^/]+)$/);
     if(photo)return pagePhoto(request,{params:Promise.resolve({token:photo[1],id:photo[2]})});

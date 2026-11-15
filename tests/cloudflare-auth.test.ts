@@ -6,10 +6,12 @@ import Database from 'better-sqlite3';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {databaseExport} from '../scripts/export-cloudflare';
+import {createHash,randomBytes} from 'node:crypto';
+import {hashPassword} from 'better-auth/crypto';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
-    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
+    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads|image-tools)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
   }}]});
   assert.ok(!Object.values(bundle.metafile.outputs).some(output=>Object.entries(output.inputs).some(([name,input])=>input.bytesInOutput>0&&(name.includes('node_modules/better-sqlite3/')||name==='src/lib/db.ts'))),'auth/sharing/data reads must not import the native database');
   const origin='https://wanderlust.test';
@@ -188,6 +190,74 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.equal((await inFlight).status,404,'revocation during R2 I/O must not return the already-read bytes');
       assert.equal((await publicPage(newToken)).status,404);assert.equal((await photo(newToken)).status,404);
       assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('private media and avatars enforce current membership, household and object visibility',async()=>{
+      const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test'),otherCookie=await signIn('collaborator@example.test');
+      const get=(route:string,cookie=guestCookie)=>runtime.dispatchFetch(origin+route,{headers:{Cookie:cookie}});
+      const imageId='00000000-0000-4000-8000-000000000001',avatarPath='/api/avatar/'+imageId;
+      const uploads=await runtime.getR2Bucket('UPLOADS');await uploads.put('avatar-'+imageId+'.webp','synthetic-avatar');
+      await cloud.prepare("UPDATE user SET image=? WHERE id='owner'").bind(avatarPath).run();
+      assert.equal((await get('/api/media/visible-photo','')).status,401);
+      assert.equal((await get('/api/media/visible-photo',otherCookie)).status,404);
+      const thumb=await get('/api/media/visible-photo');assert.equal(thumb.status,200);assert.equal(await thumb.text(),'synthetic-thumb');assert.match(thumb.headers.get('cache-control')!,/no-store/);assert.equal(thumb.headers.get('vary'),'Cookie');
+      assert.equal(await (await get('/api/media/visible-photo?full=1')).text(),'synthetic-private-image');
+      assert.equal((await get(avatarPath)).status,200);assert.equal((await get(avatarPath,otherCookie)).status,404);
+      async function revokeDuringRead(route:string,revoke:()=>Promise<unknown>){
+        const entered=new Promise<void>(resolve=>{photoEntered=resolve;});photoReleased=new Promise<void>(resolve=>{releasePhoto=resolve;});
+        await call('/fixture/photo-gate',{hold:true});const inFlight=get(route);let timeout:ReturnType<typeof setTimeout>|undefined;
+        try{await Promise.race([entered,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('No object read.')),5000);})]);await revoke();}
+        finally{clearTimeout(timeout);releasePhoto();await call('/fixture/photo-gate',{hold:false});}
+        assert.equal((await inFlight).status,404);
+      }
+      const guest=await cloud.prepare("SELECT id FROM user WHERE email='guest@example.test'").first<{id:string}>();
+      await revokeDuringRead('/api/media/visible-photo',()=>call('/api/sharing',{action:'remove',tripId:'original-trip',id:guest!.id},ownerCookie));
+      assert.equal((await get(avatarPath)).status,404);assert.equal((await get('/api/media/visible-photo')).status,404);
+      await cloud.prepare("UPDATE user SET profile_group='fixture-household' WHERE id='owner' OR email='guest@example.test'").run();
+      assert.equal((await get(avatarPath)).status,200,'household visibility does not require a trip');
+      await revokeDuringRead(avatarPath,()=>cloud.prepare("UPDATE user SET image=NULL WHERE id='owner'").run());
+      await cloud.prepare('UPDATE user SET profile_group=NULL').run();await uploads.delete('avatar-'+imageId+'.webp');
+    });
+    await t.test('avatar replacement and removal commit atomically and clean up only superseded R2 objects',async()=>{
+      const cookie=await signIn('owner@example.test'),uploads=await runtime.getR2Bucket('UPLOADS');
+      const current=()=>cloud.prepare("SELECT image FROM user WHERE id='owner'").first<string|null>('image');
+      const names=async()=>(await uploads.list()).objects.map(o=>o.key).filter(key=>key.startsWith('avatar-')).sort();
+      const filename=(image:string)=>'avatar-'+image.split('/').at(-1)+'.webp';
+      const save=async()=>{const body=new FormData();body.set('file',new File(['synthetic-image'],'avatar.png',{type:'image/png'}));body.set('user_id','someone-else');const request=new Request(origin+'/api/avatar',{method:'POST',headers:{Origin:origin,Cookie:cookie},body});return runtime.dispatchFetch(request.url,{method:'POST',headers:Object.fromEntries(request.headers),body:new Uint8Array(await request.arrayBuffer())});};
+      const saved=await save();assert.equal(saved.status,200,await saved.clone().text());const firstImage=(await saved.json() as {image:string}).image;
+      assert.equal(await current(),firstImage);assert.deepEqual(await names(),[filename(firstImage)]);
+      const concurrent=await Promise.all([save(),save()]);assert.deepEqual(concurrent.map(r=>r.status),[200,200]);
+      const lastImage=await current();assert.ok(lastImage);assert.deepEqual(await names(),[filename(lastImage)]);
+      await cloud.exec("CREATE TRIGGER fail_avatar BEFORE UPDATE OF image ON user BEGIN SELECT RAISE(ABORT,'synthetic avatar failure'); END");
+      assert.equal((await save()).status,500);assert.equal(await current(),lastImage);assert.deepEqual(await names(),[filename(lastImage)]);
+      await cloud.exec('DROP TRIGGER fail_avatar');
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();
+      assert.equal((await save()).status,503);
+      const remove=()=>runtime.dispatchFetch(origin+'/api/avatar',{method:'DELETE',headers:{Origin:origin,Cookie:cookie}});
+      assert.equal((await remove()).status,503);assert.equal(await current(),lastImage);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+      assert.equal((await remove()).status,200);assert.equal(await current(),null);assert.deepEqual(await names(),[]);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
+      const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');
+      await cloud.batch([
+        cloud.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES('recovery','Recovery','recovery@example.test',1,1,1)"),
+        cloud.prepare("INSERT INTO account(id,accountId,providerId,userId,password,createdAt,updatedAt) VALUES('recovery-account','recovery','credential','recovery',?,1,1)").bind(await hashPassword(previous)),
+        cloud.prepare("INSERT INTO enrollments VALUES(?,'recovery','2999-01-01T00:00:00.000Z',NULL)").bind(hash)
+      ]);
+      assert.equal((await authCall('/sign-in/email',{email:'recovery@example.test',password:previous})).status,200);
+      const count=await cloud.prepare("SELECT count(*) n FROM session WHERE userId='recovery'").first('n');assert.equal(count,1);
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();
+      assert.equal((await call('/api/enroll',{token:secret,password:next})).status,503);
+      assert.equal(await cloud.prepare("SELECT used_at FROM enrollments WHERE user_id='recovery'").first('used_at'),null);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM session WHERE userId='recovery'").first('n'),count);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+      const results=await Promise.all([call('/api/enroll',{token:secret,password:next}),call('/api/enroll',{token:secret,password:next})]);
+      assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+      assert.equal(await cloud.prepare("SELECT count(*) n FROM session WHERE userId='recovery'").first('n'),0);
+      assert.equal((await authCall('/sign-in/email',{email:'recovery@example.test',password:previous})).status,401);
+      assert.equal((await authCall('/sign-in/email',{email:'recovery@example.test',password:next})).status,200);
+      assert.equal((await call('/api/enroll',{token:secret,password:next})).status,400);
     });
     await t.test('sign-in throttling uses Cloudflare client IP even when forwarded-for is forged',async()=>{
       await gates({WANDERLUST_PUBLIC_SIGNUP:'true'});

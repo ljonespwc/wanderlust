@@ -19,11 +19,12 @@ export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
   const db=databaseBinding(),id=randomUUID();
   const checks=guards.map((guard,index)=>db.prepare(`INSERT INTO cloudflare_write_guards(id,valid) VALUES (?,CASE WHEN EXISTS(${guard.query.sql}) THEN 1 ELSE 0 END)`).bind(`${id}:${index}`,...guard.query.values));
   try{
-    await db.batch([
+    const results=await db.batch([
       ...checks,
       ...statements.map(statement=>db.prepare(statement.sql).bind(...statement.values)),
       ...guards.map((_,index)=>db.prepare('DELETE FROM cloudflare_write_guards WHERE id=?').bind(`${id}:${index}`))
     ]);
+    return results.slice(guards.length,guards.length+statements.length).map(result=>result.results);
   }catch(error){
     if(!String(error).includes('wanderlust_write_guard'))throw error;
     // The batch already rolled back. Fresh reads are for the user-facing error,

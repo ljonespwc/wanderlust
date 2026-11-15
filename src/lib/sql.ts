@@ -11,8 +11,12 @@ export async function readBatch(queries:Statement[]):Promise<unknown[][]>{
   return db().transaction(()=>queries.map(query=>db().prepare(query.sql).all(...query.values)))();
 }
 export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
-  db().transaction(()=>{
+  return db().transaction(()=>{
     for(const guard of guards)if(!db().prepare(guard.query.sql).get(...guard.query.values))throw guard.error;
-    for(const statement of statements)db().prepare(statement.sql).run(...statement.values);
+    return statements.map(statement=>{
+      const prepared=db().prepare(statement.sql);
+      if(prepared.reader)return prepared.all(...statement.values);
+      prepared.run(...statement.values);return [];
+    });
   })();
 }
