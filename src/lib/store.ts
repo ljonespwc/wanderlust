@@ -1,29 +1,29 @@
-import {asUser,requireTrip,homePeople,tripPeople} from './access';
+import {asUser,requireTrip,homePeople} from './access';
+import {appState} from './app-state';
+export {appState} from './app-state';
 import {parse} from './validation';
 export {parse} from './validation';
 import {attachCandidatePhoto} from './candidate-photo-store';
-import {photoAttemptFresh,type PhotoAttempt} from './photo-attempt';
 import {suggestionSubjectEdited,differentSubjectDetails} from './suggestion-subject';
 import {proposalIdea,sameValue,planChanged} from './proposal-conflicts';
 import {seedTripStyle} from './travel-style-store';
 import { randomUUID } from 'node:crypto';
 import {bookingError,flightKeys,flightTitle,validLocalTime,trainKeys,trainTitle,type TrainLeg,type FlightLeg} from './bookings';
-import { captureContent,recordContentChanges,companionState,companionActions,companionMutate } from './companion';
+import { captureContent,recordContentChanges,companionActions,companionMutate } from './companion';
 import { z } from 'zod';
-import {sharedTravelStyle,saveTravelStyle} from './travel-style-store';
+import {saveTravelStyle} from './travel-style-store';
 import { db, now, maintenance } from './db';
 import { HttpError } from './auth';
-import { avatarFilename } from './profile';
 import {isPassed} from './companion-types';
 import {dayName,positionDatedDay,tripDayDates,fixedBookingDays,cascadeDayDates,conflictingDayDates} from './day-order';
 import {passedCandidateIdea} from './journeys';
 import {scoutSelection} from './scout';
 import {hasRestaurantTips,restaurantTipsOnly,restaurantTipFields} from './restaurant-tips';
 import {supportsActivityTips,activityTipFields} from './activity-tips';
-import { placesReady,mapsReady,validPlaceId } from './places';
+import { validPlaceId } from './places';
 import {isMapIdea,clearMapMatch,mapIdentityChanged} from './place-types';
 import {isTransportCategory} from './types';
-import type { AppState, Candidate, Day, DayItem, Idea, Job, Media, Person, Reaction, Trip, Details, Comment, Planning, DayDraft } from './types';
+import type { AppState, Candidate, Day, DayItem, Idea, Job, Person, Trip, Details, Planning, DayDraft } from './types';
 
 const text = (max=2000) => z.string().trim().max(max);
 const id = z.string().min(1).max(80);
@@ -56,29 +56,6 @@ function normalizeDetails(input:Details):Details {
   for(const key of ['departureZone','arrivalZone']) if(d[key]) {try {new Intl.DateTimeFormat('en',{timeZone:String(d[key])});}catch{throw new HttpError('Use a valid time zone such as America/Vancouver or Europe/Lisbon.');}}
   const error=bookingError(d);if(error)throw new HttpError(error);
   return d;
-}
-export function appState(user:Person,tripId?:string):AppState {
-  return asUser(user,()=>{
-  const people=(tripId?tripPeople(tripId):homePeople(user.id)).map(p=>({...p,image:avatarFilename(p.image)?p.image:null}));
-  const trips=rows<Trip>(`SELECT t.*, (SELECT count(*) FROM ideas i WHERE i.trip_id=t.id AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass')) idea_count FROM trips t JOIN trip_members tm ON tm.trip_id=t.id WHERE tm.user_id=? ORDER BY archived, created_at DESC`,user.id);
-  const trip=tripId?getTrip(tripId):null;
-  const state:AppState={travelStyle:sharedTravelStyle(user.id,tripId),canShare:!!trip&&Boolean(row("SELECT 1 FROM trip_members WHERE trip_id=? AND user_id=? AND role='owner'",trip.id,user.id)),user:people.find(p=>p.id===user.id)||user,people,trips,trip,ideas:[],comments:[],days:[],dayItems:[],jobs:[],candidates:[],aiReady:Boolean(process.env.GEMINI_API_KEY),placesReady:placesReady(),mapsReady:mapsReady(),companion:companionState(user.id)};
-  if(!trip)return state;
-  const media=rows<Media>('SELECT id,idea_id,alt,source_url FROM media WHERE trip_id=?',trip.id);
-  const reactions=rows<Reaction>('SELECT r.* FROM reactions r JOIN ideas i ON r.idea_id=i.id WHERE i.trip_id=?',trip.id);
-  state.ideas=rows<Idea & {details:string;sources:string}>('SELECT * FROM ideas WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(i=>{const details=JSON.parse(i.details);return {...i,details,sources:JSON.parse(i.sources),media:media.filter(m=>m.idea_id===i.id).sort((a,b)=>Number(b.id===details._photoId)-Number(a.id===details._photoId)),reactions:reactions.filter(r=>r.idea_id===i.id)};});
-  state.comments=rows<Comment>('SELECT c.* FROM comments c JOIN ideas i ON i.id=c.idea_id WHERE i.trip_id=? ORDER BY c.created_at',trip.id);
-  state.days=rows<Day>('SELECT * FROM trip_days WHERE trip_id=? ORDER BY position,id',trip.id);
-  state.dayItems=rows<DayItem>("SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=di.idea_id AND r.response='pass') ORDER BY di.position,di.id",trip.id);
-  const planState={...state,ideas:state.ideas.filter(i=>!isPassed(i))};
-  state.jobs=rows<Job & {selected_ids:string;context:string}>('SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=? ORDER BY created_at DESC',trip.id).map(({context,...j})=>{
-    const saved=JSON.parse(context),planning=saved.planning as Planning|undefined;
-    const checkPlan=j.kind==='day'&&j.status==='ready'&&planning&&!planning.applied_day_id&&!planning.dismissed&&j.trip_revision!==trip.revision;
-    return {...j,selected_ids:JSON.parse(j.selected_ids),sources:JSON.parse(j.sources as unknown as string),planning,plan_conflict:Boolean(checkPlan&&planChanged(saved,planState,planning!.day_id)),dining:saved.dining,capture:saved.capture,scout:saved.scout};
-  });
-  state.candidates=rows<Candidate & {details:string;sources:string;photo_attempt:string|null}>(`SELECT c.*,CASE WHEN p.candidate_id IS NOT NULL THEN json_object('media_id',p.media_id,'attempted_at',p.attempted_at,'status',p.status,'source_url',p.source_url,'attempts',p.attempts) END photo_attempt FROM ai_candidates c LEFT JOIN candidate_photos p ON p.candidate_id=c.id WHERE c.trip_id=? ORDER BY c.rowid`,trip.id).map(({photo_attempt,...c})=>{const attempt=photo_attempt?JSON.parse(photo_attempt) as PhotoAttempt:undefined;return {...c,details:JSON.parse(c.details),sources:JSON.parse(c.sources),photo_checked:photoAttemptFresh(attempt,c.url),photo:media.find(m=>m.id===attempt?.media_id)||null};});
-  return state;
-  });
 }
 export function mutate(user:Person,raw:unknown):Record<string,unknown> {
   return asUser(user,()=>{

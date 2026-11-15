@@ -5,22 +5,20 @@ import { db, maintenance } from './db';
 import { HttpError } from './auth';
 import { notificationCategories, type Preferences, type Guide, type Activity, type CompanionState } from './companion-types';
 import type { Person } from './types';
-const defaultGuide:Guide={mode:'new',step:0,reacted:false,added:false,reactionsSeen:false,starSeen:false,planSeen:false,scoutSeen:false,notificationsAsked:false,travelStyleAsked:false};
+import {readPreferences,activityPageSql,unreadActivitySql} from './companion-view';
 export function preferences(userId:string):Preferences{
  const r=db().prepare('SELECT * FROM companion_preferences WHERE user_id=?').get(userId) as Record<string,string>|undefined;
- return r?{timezone:r.timezone,quietStart:r.quiet_start,quietEnd:r.quiet_end,categories:JSON.parse(r.categories),mutedTrips:JSON.parse(r.muted_trips),dismissedCards:JSON.parse(r.dismissed_cards),guide:{...defaultGuide,...JSON.parse(r.guide)}}:{timezone:'America/Vancouver',quietStart:'22:00',quietEnd:'08:00',categories:['ideas','comments','priorities','plan'],mutedTrips:[],dismissedCards:{},guide:{...defaultGuide}};
+ return readPreferences(r);
 }
 function ensure(userId:string){db().prepare('INSERT OR IGNORE INTO companion_preferences(user_id) VALUES (?)').run(userId);}
 export function updateGuide(userId:string,patch:Partial<Guide>){ensure(userId);db().prepare('UPDATE companion_preferences SET guide=? WHERE user_id=?').run(JSON.stringify({...preferences(userId).guide,...patch}),userId);}
 export function activityPage(userId:string,before=Number.MAX_SAFE_INTEGER){
- const activity=db().prepare(`SELECT a.id,a.trip_id,t.title trip_title,a.actor_id,u.name actor_name,a.kind,a.entity_id,a.title,a.detail,a.created_at,a.updated_at,a.read_at,
- (SELECT id FROM media WHERE idea_id=a.entity_id LIMIT 1) media_id FROM activity a JOIN trips t ON t.id=a.trip_id LEFT JOIN user u ON u.id=a.actor_id
- WHERE a.recipient_id=? AND EXISTS(SELECT 1 FROM trip_members m WHERE m.trip_id=a.trip_id AND m.user_id=a.recipient_id) AND a.updated_at<? ORDER BY a.updated_at DESC,a.id DESC LIMIT 201`).all(userId,before) as Activity[];
+ const activity=db().prepare(activityPageSql).all(userId,before) as Activity[];
  return {items:activity.slice(0,200),hasMore:activity.length>200};
 }
 export function companionState(userId:string):CompanionState{
  const page=activityPage(userId);
- return {activity:page.items,activityMore:page.hasMore,unread:(db().prepare('SELECT count(*) n FROM activity a WHERE recipient_id=? AND read_at IS NULL AND EXISTS(SELECT 1 FROM trip_members m WHERE m.trip_id=a.trip_id AND m.user_id=a.recipient_id)').get(userId) as {n:number}).n,preferences:preferences(userId)};
+ return {activity:page.items,activityMore:page.hasMore,unread:(db().prepare(unreadActivitySql).get(userId) as {n:number}).n,preferences:preferences(userId)};
 }
 const time=z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 function parsed<T>(schema:z.ZodType<T>,data:unknown):T{const p=schema.safeParse(data);if(!p.success)throw new HttpError('Check these settings and try again.');return p.data;}

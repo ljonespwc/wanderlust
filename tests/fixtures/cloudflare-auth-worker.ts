@@ -4,6 +4,7 @@ import {auth} from '../../src/lib/auth';
 import {POST as confirm} from '../../src/app/api/email-auth/route';
 import {GET as sharingState,POST as sharing} from '../../src/app/api/sharing/route';
 import {POST as join} from '../../src/app/api/join/route';
+import {GET as data} from '../../src/app/api/data/route';
 export default {
   async fetch(request:Request,env:Record<string,unknown>){
     Reflect.set(globalThis,Symbol.for('__cloudflare-context__'),{env});
@@ -17,6 +18,7 @@ export default {
     if(pathname==='/api/email-auth')return confirm(request);
     if(pathname==='/api/sharing')return request.method==='GET'?sharingState(request):sharing(request);
     if(pathname==='/api/join')return join(request);
+    if(pathname==='/api/data')return data(request);
     return auth().handler(request);
   }
 };

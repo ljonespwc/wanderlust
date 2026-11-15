@@ -9,9 +9,9 @@ import {databaseExport} from '../scripts/export-cloudflare';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
-    build.onResolve({filter:/^@\/lib\/(auth-database|sql)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
+    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
   }}]});
-  assert.ok(!Object.keys(bundle.metafile.inputs).some(name=>name.includes('node_modules/better-sqlite3/')||name==='src/lib/db.ts'),'auth must not import the native database');
+  assert.ok(!Object.values(bundle.metafile.outputs).some(output=>Object.entries(output.inputs).some(([name,input])=>input.bytesInOutput>0&&(name.includes('node_modules/better-sqlite3/')||name==='src/lib/db.ts'))),'auth/sharing/data reads must not import the native database');
   const origin='https://wanderlust.test';
   const outbox:{to:string;subject:string;text:string}[]=[];let failDelivery=false,ip=1;
   const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,d1Databases:['DB'],bindings:{
@@ -120,6 +120,9 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.equal((await call('/api/sharing',{action:'invite',tripId:'original-trip',email:'another@example.test'},collaboratorCookie)).status,403);
       const state=await runtime.dispatchFetch(origin+'/api/sharing?trip=original-trip',{headers:{Cookie:collaboratorCookie}});
       assert.equal(state.status,200);const shared=await state.json() as {owner:boolean;invitations:unknown[]};assert.equal(shared.owner,false);assert.deepEqual(shared.invitations,[]);
+      const tripState=await runtime.dispatchFetch(origin+'/api/data?trip=original-trip',{headers:{Cookie:collaboratorCookie}});
+      assert.equal(tripState.status,200,await tripState.clone().text());assert.equal((await tripState.json() as {trip:{id:string}}).trip.id,'original-trip');
+      assert.equal((await runtime.dispatchFetch(origin+'/api/data?trip=original-trip',{headers:{Cookie:wrongCookie}})).status,404);
       await cloud.batch([
         cloud.prepare("INSERT INTO activity(trip_id,actor_id,recipient_id,kind,entity_id,title,created_at,updated_at) VALUES('original-trip','owner',?,'trip','original-trip','Preserved trip',1,1)").bind(person!.id),
         cloud.prepare("INSERT INTO ai_jobs(id,trip_id,user_id,kind,brief,trip_revision,context,status,created_at,updated_at) VALUES('collaborator-job','original-trip',?,'research','Synthetic fixture',1,'{}','queued','now','now')").bind(person!.id)
@@ -129,6 +132,7 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.equal(await cloud.prepare('SELECT count(*) n FROM activity WHERE recipient_id=?').bind(person!.id).first('n'),0);
       assert.equal(await cloud.prepare("SELECT status FROM ai_jobs WHERE id='collaborator-job'").first('status'),'cancelled');
       assert.equal((await runtime.dispatchFetch(origin+'/api/sharing?trip=original-trip',{headers:{Cookie:collaboratorCookie}})).status,404);
+      assert.equal((await runtime.dispatchFetch(origin+'/api/data?trip=original-trip',{headers:{Cookie:collaboratorCookie}})).status,404);
       assert.equal((await call('/api/sharing',{action:'remove',tripId:'original-trip',id:'owner'},ownerCookie)).status,400);
       await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();
       assert.equal((await call('/api/sharing',{action:'invite',tripId:'original-trip',email:'blocked@example.test'},ownerCookie)).status,503);

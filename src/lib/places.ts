@@ -3,8 +3,8 @@ import {z} from 'zod';
 import {HttpError} from './auth';
 import {db,maintenance} from './db';
 import {placeIdPattern,savedPlaceId,isMapIdea,type Place,type Coordinates,type TripRoute} from './place-types';
-export const placesReady=()=>Boolean(process.env.GOOGLE_MAPS_SERVER_KEY);
-export const mapsReady=()=>placesReady()&&Boolean(process.env.GOOGLE_MAPS_BROWSER_KEY);
+import {placesReady} from './places-config';
+export {placesReady,mapsReady} from './places-config';
 function getTrip(id:string){requireTrip(id);if(!db().prepare('SELECT id FROM trips WHERE id=?').get(id))throw new HttpError('Trip not found.',404);}
 const idSchema=z.string().regex(placeIdPattern);
 export function validPlaceId(value:unknown){const parsed=idSchema.safeParse(value);if(!parsed.success)throw new HttpError('Choose a place from the results.');return parsed.data;}

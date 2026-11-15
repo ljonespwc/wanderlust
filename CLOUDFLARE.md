@@ -19,7 +19,7 @@ email credential, queue, custom domain, or public Worker route is bound.
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Trip storage/mutations, public trip pages and polling workers still require conversion from local
+Trip mutations, public trip pages and polling workers still require conversion from local
 SQLite and continuous Node processes. Auth compatibility is not data-route
 or whole-application acceptance.
 A successful bundle does not establish application compatibility.
@@ -27,7 +27,7 @@ A successful bundle does not establish application compatibility.
 The normal Node build retains Sharp and local files. Cloudflare's build uses
 explicit module replacement before Next's TypeScript path resolution. This is
 limited to image processing, uploads, public fetching, auth storage and the
-shared async SQL adapter. All image consumers,
+shared async SQL adapter and authenticated trip reader. All image consumers,
 including pasted-link previews and Scout image inputs, use those adapters.
 Private media routes retain authorization and no-store headers; trip access
 and avatar visibility are checked again after asynchronous object reads.
@@ -85,14 +85,16 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current auth/sharing checkpoint: **368/368 tests**, TypeScript and both
+- Current trip-reader checkpoint: **369/369 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
   Worker run with three synthetic local D1 accounts verified creating an invite,
   rejecting the wrong account, accepting only once, denying editor invitations,
-  and removing access. Authenticated `/api/data` still returns 500; trip storage
-  remains unconverted. The loopback preview was stopped after verification.
+  and removing access. The latest compiled Worker also returns authenticated
+  home/selected-trip data with 200, preserves no-store headers, and returns 404
+  for removed and unrelated accounts. Trip writes remain unconverted. The
+  loopback preview was stopped after verification.
 - Previous checkpoint: **352/352 tests**, TypeScript, normal Node production build,
   and OpenNext Worker production build passed. Local R2 tests cover byte
   integrity, private metadata, overwrite prevention, traversal rejection, and
@@ -121,6 +123,14 @@ Do not delete/recreate an existing target just to make an import succeed.
   Tests cover concurrent accepts, cleanup of activity/cancellation of jobs on
   removal, stale versions, revoked permissions, late SQL errors and empty guard
   rows after both success and failure. The legacy recovery path remains intact.
+- Authenticated trip state now uses the same SQL and state assembly on Node and
+  D1, read in one consistent database snapshot. Every selected-trip content query
+  includes membership; unauthorized queries return no content before assembly.
+  A rich synthetic database round-trip compares Node/D1 home and trip state,
+  ordering, Passed filtering, selected and Scout photos, household/personal/trip
+  preferences, activity pagination, private defaults and revocation. Existing
+  synchronous Node mutation callers retain their API. Cloudflare GET requests
+  do not load the still-unconverted mutation or media-write modules.
 - Cloudflare auth throttling uses `CF-Connecting-IP`, retaining the existing
   Node header behavior. A runtime test varies forged `X-Forwarded-For` values
   and still reaches the same limit. Preserve the edge-supplied header; see

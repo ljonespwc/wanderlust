@@ -3,12 +3,8 @@ import {imageMetadata,imageWebp} from '@/lib/image-tools';
 import {writeUpload,deleteUpload} from '@/lib/uploads';
 import { db,maintenance } from './db';
 import { HttpError } from './auth';
-
-export function avatarFilename(image:unknown):string|null {
-  if(typeof image!=='string')return null;
-  const match=/^\/api\/avatar\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(image);
-  return match?`avatar-${match[1]}.webp`:null;
-}
+import {avatarFilename} from './avatar-values';
+export {avatarFilename} from './avatar-values';
 function writable(){if(maintenance())throw new HttpError('A backup is in progress. Please try again shortly.',503);}
 async function discard(image:unknown){
   const filename=avatarFilename(image);
