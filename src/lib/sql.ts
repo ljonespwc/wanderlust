@@ -10,7 +10,7 @@ export async function all<T>(query:Statement):Promise<T[]>{
 export async function readBatch(queries:Statement[]):Promise<unknown[][]>{
   return db().transaction(()=>queries.map(query=>db().prepare(query.sql).all(...query.values)))();
 }
-export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
+export function commitSync(statements:Statement[],guards:WriteGuard[]=[]){
   return db().transaction(()=>{
     for(const guard of guards)if(!db().prepare(guard.query.sql).get(...guard.query.values))throw guard.error;
     return statements.map(statement=>{
@@ -20,3 +20,4 @@ export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
     });
   })();
 }
+export async function commit(statements:Statement[],guards:WriteGuard[]=[]){return commitSync(statements,guards);}

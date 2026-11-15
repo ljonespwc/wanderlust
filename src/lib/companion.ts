@@ -1,17 +1,17 @@
 import {dayLabel} from './day-order';
 import {isMember,requireTrip,tripPeople} from './access';
-import { z } from 'zod';
-import { db, maintenance } from './db';
-import { HttpError } from './auth';
-import { notificationCategories, type Preferences, type Guide, type Activity, type CompanionState } from './companion-types';
+import {db} from './db';
+import {commitSync} from './sql';
+import {companionPlan,guideStatements} from './companion-plan';
+export {companionActions} from './companion-plan';
+import { type Preferences, type Guide, type Activity, type CompanionState } from './companion-types';
 import type { Person } from './types';
 import {readPreferences,activityPageSql,unreadActivitySql} from './companion-view';
 export function preferences(userId:string):Preferences{
  const r=db().prepare('SELECT * FROM companion_preferences WHERE user_id=?').get(userId) as Record<string,string>|undefined;
  return readPreferences(r);
 }
-function ensure(userId:string){db().prepare('INSERT OR IGNORE INTO companion_preferences(user_id) VALUES (?)').run(userId);}
-export function updateGuide(userId:string,patch:Partial<Guide>){ensure(userId);db().prepare('UPDATE companion_preferences SET guide=? WHERE user_id=?').run(JSON.stringify({...preferences(userId).guide,...patch}),userId);}
+export function updateGuide(userId:string,patch:Partial<Guide>){commitSync(guideStatements(userId,patch));}
 export function activityPage(userId:string,before=Number.MAX_SAFE_INTEGER){
  const activity=db().prepare(activityPageSql).all(userId,before) as Activity[];
  return {items:activity.slice(0,200),hasMore:activity.length>200};
@@ -20,32 +20,8 @@ export function companionState(userId:string):CompanionState{
  const page=activityPage(userId);
  return {activity:page.items,activityMore:page.hasMore,unread:(db().prepare(unreadActivitySql).get(userId) as {n:number}).n,preferences:preferences(userId)};
 }
-const time=z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
-function parsed<T>(schema:z.ZodType<T>,data:unknown):T{const p=schema.safeParse(data);if(!p.success)throw new HttpError('Check these settings and try again.');return p.data;}
-export const companionActions=new Set(['preferences','guide','readActivity','dismissActivity']);
 export function companionMutate(user:Person,action:string,data:unknown){
- if(maintenance())throw new HttpError('A backup is in progress. Try again shortly.',503);
- return db().transaction(()=>{
- ensure(user.id);
- if(action==='preferences'){
-  const p=parsed(z.object({timezone:z.string().max(100),quietStart:time,quietEnd:time,categories:z.array(z.enum(notificationCategories)).max(7),mutedTrips:z.array(z.string().max(80)).max(100)}),data);
-  try{new Intl.DateTimeFormat('en',{timeZone:p.timezone})}catch{throw new HttpError('Choose a valid time zone.');}
-  for(const id of p.mutedTrips)requireTrip(id,user);
-  db().prepare('UPDATE companion_preferences SET timezone=?,quiet_start=?,quiet_end=?,categories=?,muted_trips=? WHERE user_id=?').run(p.timezone,p.quietStart,p.quietEnd,JSON.stringify([...new Set(p.categories)]),JSON.stringify(p.mutedTrips),user.id);
- }else if(action==='guide'){
-  // Completion flags for contributions are written by successful mutations, never by opening forms.
-  const p=parsed(z.object({mode:z.enum(['active','paused','done']).optional(),step:z.number().int().min(0).max(2).optional(),reactionsSeen:z.literal(true).optional(),starSeen:z.literal(true).optional(),planSeen:z.literal(true).optional(),scoutSeen:z.literal(true).optional(),notificationsAsked:z.literal(true).optional(),travelStyleAsked:z.literal(true).optional()}),data);updateGuide(user.id,p);
- }else if(action==='readActivity'){
-  const p=parsed(z.object({items:z.array(z.object({id:z.number().int().positive(),version:z.number().int().nonnegative()})).max(200).optional(),through:z.number().int().nonnegative().optional()}),data);
-  if(p.through!==undefined)db().prepare('UPDATE activity SET read_at=? WHERE recipient_id=? AND updated_at<=? AND read_at IS NULL').run(Date.now(),user.id,p.through);
-  for(const item of p.items||[])db().prepare('UPDATE activity SET read_at=? WHERE id=? AND recipient_id=? AND updated_at<=?').run(Date.now(),item.id,user.id,item.version);
- }else if(action==='dismissActivity'){
-  const p=parsed(z.object({tripId:z.string().min(1).max(80),through:z.number().int().nonnegative()}),data);
-  requireTrip(p.tripId,user);const latest=(db().prepare('SELECT COALESCE(MAX(updated_at),0) n FROM activity WHERE trip_id=? AND recipient_id=?').get(p.tripId,user.id) as {n:number}).n;
-  const cards=preferences(user.id).dismissedCards;cards[p.tripId]=Math.max(cards[p.tripId]||0,Math.min(p.through,latest));db().prepare('UPDATE companion_preferences SET dismissed_cards=? WHERE user_id=?').run(JSON.stringify(cards),user.id);
- }
- return {};
- })();
+ const plan=companionPlan(user,action,data);commitSync(plan.statements,plan.guards);return {};
 }
 type Event={tripId:string;actorId:string|null;kind:string;entityId:string;title:string;detail?:string;recipientId?:string;baseline?:string;latest?:string};
 export function recordActivity(e:Event){

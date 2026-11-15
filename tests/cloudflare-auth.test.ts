@@ -238,6 +238,35 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.equal((await remove()).status,200);assert.equal(await current(),null);assert.deepEqual(await names(),[]);
       assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
+    await t.test('companion settings and activity preserve personal state, cutoffs and concurrent merges',async()=>{
+      const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown,session=cookie)=>call('/fixture/companion',{action,data},session);
+      const state=async(session=cookie)=>(await (await runtime.dispatchFetch(origin+'/api/data',{headers:{Cookie:session}})).json()) as {companion:{preferences:{guide:Record<string,unknown>;dismissedCards:Record<string,number>;mutedTrips:string[]};unread:number}};
+      const patches=await Promise.all([act('guide',{mode:'active',reactionsSeen:true,added:true,reacted:true}),act('guide',{planSeen:true,scoutSeen:true})]);assert.deepEqual(patches.map(r=>r.status),[200,200]);
+      const guide=(await state()).companion.preferences.guide;assert.equal(guide.mode,'active');assert.equal(guide.reactionsSeen,true);assert.equal(guide.planSeen,true);assert.equal(guide.scoutSeen,true);assert.equal(guide.added,false);assert.equal(guide.reacted,false);
+      assert.equal((await state(guestCookie)).companion.preferences.guide.planSeen,false);
+      const prefs={timezone:'America/Vancouver',quietStart:'22:00',quietEnd:'08:00',categories:['ideas','ideas','plan'],mutedTrips:['original-trip']};
+      assert.equal((await act('preferences',prefs)).status,200);assert.deepEqual((await state()).companion.preferences.mutedTrips,['original-trip']);
+      assert.equal((await act('preferences',{...prefs,mutedTrips:['original-trip','missing']})).status,404);assert.deepEqual((await state()).companion.preferences.mutedTrips,['original-trip']);
+      assert.equal((await act('preferences',prefs,guestCookie)).status,404);assert.equal((await act('preferences',{...prefs,timezone:'invalid-timezone'})).status,400);
+      await cloud.batch([
+        cloud.prepare("INSERT INTO trips(id,title,created_at,updated_at) VALUES('quoted.\"trip','Other fixture','now','now')"),
+        cloud.prepare("INSERT INTO trip_members VALUES('quoted.\"trip','owner','owner')"),
+        ...Array.from({length:205},(_,index)=>cloud.prepare("INSERT INTO activity(trip_id,actor_id,recipient_id,kind,entity_id,title,created_at,updated_at) VALUES('original-trip',NULL,'owner','comment',?,'Fixture',?,?)").bind('fixture-'+index,index+1,index+1)),
+        cloud.prepare("INSERT INTO activity(trip_id,actor_id,recipient_id,kind,entity_id,title,created_at,updated_at) VALUES('quoted.\"trip',NULL,'owner','comment','second','Fixture',500,500)")
+      ]);
+      const page=await runtime.dispatchFetch(origin+'/api/activity',{headers:{Cookie:cookie}});assert.equal(page.status,200);assert.match(page.headers.get('cache-control')!,/no-store/);
+      const first=await page.json() as {items:{id:number;updated_at:number}[];hasMore:boolean};assert.equal(first.items.length,200);assert.equal(first.hasMore,true);
+      const older=await runtime.dispatchFetch(origin+'/api/activity?before='+first.items.at(-1)!.updated_at,{headers:{Cookie:cookie}});const rest=await older.json() as {items:unknown[];hasMore:boolean};assert.equal(rest.items.length,6);assert.equal(rest.hasMore,false);
+      const id=first.items[0].id;assert.equal((await act('readActivity',{items:[{id,version:500}]},guestCookie)).status,200);assert.equal(await cloud.prepare('SELECT read_at FROM activity WHERE id=?').bind(id).first('read_at'),null);
+      await cloud.prepare('UPDATE activity SET updated_at=501 WHERE id=?').bind(id).run();
+      assert.equal((await act('readActivity',{through:205,items:[{id,version:500}]})).status,200);assert.equal((await state()).companion.unread,1);
+      const dismiss=await Promise.all([act('dismissActivity',{tripId:'original-trip',through:999}),act('dismissActivity',{tripId:'quoted.\"trip',through:500})]);assert.deepEqual(dismiss.map(r=>r.status),[200,200]);
+      assert.deepEqual((await state()).companion.preferences.dismissedCards,{'original-trip':205,'quoted.\"trip':500});
+      await act('dismissActivity',{tripId:'original-trip',through:10});assert.equal((await state()).companion.preferences.dismissedCards['original-trip'],205);
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('guide',{mode:'done'})).status,503);assert.equal((await state()).companion.preferences.guide.mode,'active');
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');
       await cloud.batch([

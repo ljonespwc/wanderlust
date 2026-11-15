@@ -85,7 +85,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current private-media checkpoint: **373/373 tests**, TypeScript and both
+- Current companion checkpoint: **374/374 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -152,6 +152,13 @@ Do not delete/recreate an existing target just to make an import succeed.
   The legacy recovery route also uses atomic one-use/expiry guards, password
   replacement and session/subscription revocation. Magic links/codes remain
   the consumer login experience.
+- Notification preferences, guide progress, activity read/dismiss actions and
+  paginated activity reads now run on D1. Node's synchronous mutation callers
+  and the asynchronous HTTP path share the same SQL plans. JSON field merges
+  happen inside the transaction, so concurrent guide updates or card dismissals
+  preserve each other. Tests cover personal isolation, current membership,
+  maintenance, pagination, read cutoffs, quoted keys and contribution flags.
+  The compiled Worker also passes actual data-POST and activity-route probes.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker

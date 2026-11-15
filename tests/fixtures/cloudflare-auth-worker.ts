@@ -1,6 +1,6 @@
 // Test harness only. Never deploy: it permits changing the fixture's gates.
 // Auth, confirmation, eligibility checks and the sender are actual app modules.
-import {auth} from '../../src/lib/auth';
+import {auth,withUser,checkOrigin} from '../../src/lib/auth';
 import {POST as confirm} from '../../src/app/api/email-auth/route';
 import {GET as sharingState,POST as sharing} from '../../src/app/api/sharing/route';
 import {POST as join} from '../../src/app/api/join/route';
@@ -13,6 +13,8 @@ import {GET as privatePhoto} from '../../src/app/api/media/[id]/route';
 import {GET as avatar} from '../../src/app/api/avatar/[id]/route';
 import {POST as uploadAvatar,DELETE as removeAvatar} from '../../src/app/api/avatar/route';
 import {POST as enroll} from '../../src/app/api/enroll/route';
+import {GET as activity} from '../../src/app/api/activity/route';
+import {mutateCompanion} from '../../src/lib/companion-reader';
 export default {
   async fetch(request:Request,env:Record<string,unknown>){
     const pathname=new URL(request.url).pathname;
@@ -40,6 +42,10 @@ export default {
     }
     if(pathname==='/api/email-auth')return confirm(request);
     if(pathname==='/api/enroll')return enroll(request);
+    if(pathname==='/api/activity')return activity(request);
+    if(pathname==='/fixture/companion'){
+      try{checkOrigin(request);return await withUser(request.headers,async user=>{const body=await request.json() as {action:string;data:unknown};return Response.json(await mutateCompanion(user,body.action,body.data));});}catch(error){return failure(error);}
+    }
     if(pathname==='/api/sharing')return request.method==='GET'?sharingState(request):sharing(request);
     if(pathname==='/api/join')return join(request);
     if(pathname==='/api/data')return data(request);
