@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {databaseExport} from '../scripts/export-cloudflare';
-import {createHash,randomBytes} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {hashPassword} from 'better-auth/crypto';
 import {emptyTravelStyle,styleValues,type TravelStyle} from '../src/lib/travel-style';
 
@@ -337,6 +337,34 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('editTrip',{...trip,id:tripId,archived:true})).status,503);assert.deepEqual(await current(),trip);
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal((await act('editTrip',{...trip,id:tripId,archived:true})).status,200);assert.equal((await current())!.archived,1);
       assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('idea retry receipts admit one creation with its revision, guide and activity effects',async()=>{
+      const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown,cookie=ownerCookie)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Idea fixture'});assert.equal(created.status,200);const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const values={trip_id:tripId,entry_id:randomUUID(),title:'A real saved idea',category:'activity',details:{price:'12.50',currency:'CAD'}};
+      const raced=await Promise.all([act('createIdea',values),act('createIdea',values)]);assert.deepEqual(raced.map(r=>r.status),[200,200]);
+      const bodies=await Promise.all(raced.map(r=>r.json()));assert.deepEqual(bodies[0],bodies[1]);
+      const ideaId=(bodies[0] as {ideaId:string}).ideaId;
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE trip_id=?').bind(tripId).first('n'),1);
+      assert.equal(await cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision'),2);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM activity WHERE trip_id=?').bind(tripId).first('n'),1);
+      const details=JSON.parse((await cloud.prepare('SELECT details FROM ideas WHERE id=?').bind(ideaId).first<string>('details'))!);assert.equal(details.amount_minor,1250);assert.equal(details.currency_digits,2);assert.equal(details.price,undefined);
+      assert.equal(await cloud.prepare("SELECT json_extract(guide,'$.added') n FROM companion_preferences WHERE user_id='owner'").first('n'),1);
+      const replay=await act('createIdea',{...values,title:'Retry must not overwrite',details:{price:'invalid'}});assert.equal(replay.status,200);assert.deepEqual(await replay.json(),bodies[0]);
+      assert.equal(await cloud.prepare('SELECT title FROM ideas WHERE id=?').bind(ideaId).first('title'),values.title);
+      await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();
+      assert.equal((await act('createIdea',values,guestCookie)).status,404);
+      const rejectedEntry=randomUUID(),revision=await cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision');
+      await cloud.exec("CREATE TRIGGER fail_idea_guide BEFORE UPDATE ON companion_preferences BEGIN SELECT RAISE(ABORT,'synthetic idea guide failure'); END");
+      assert.equal((await act('createIdea',{...values,entry_id:rejectedEntry})).status,500);
+      assert.equal(await cloud.prepare('SELECT revision FROM trips WHERE id=?').bind(tripId).first('revision'),revision);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas WHERE trip_id=?').bind(tripId).first('n'),1);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM creation_receipts WHERE entry_id=?').bind(rejectedEntry).first('n'),0);
+      await cloud.exec('DROP TRIGGER fail_idea_guide');
+      await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('createIdea',values)).status,503);
+      await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');

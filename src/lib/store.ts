@@ -1,6 +1,7 @@
 import {asUser,requireTrip} from './access';
 import {tripCreationPlan} from './trip-creation';
 import {tripEditPlan} from './trip-edit';
+import {parseIdeaCreation,ideaCreationPlan} from './idea-creation';
 import {commitSync} from './sql';
 import {appState} from './app-state';
 export {appState} from './app-state';
@@ -82,8 +83,10 @@ function mutateCore(user:Person,raw:unknown):Record<string,unknown> {
   const v=envelope.data;
   switch(envelope.action){
     case 'createIdea':{
-      const p=parse(ideaFields.extend({trip_id:id,entry_id:z.string().uuid().optional(),booked:z.boolean().default(false)}),v);getTrip(p.trip_id);const prior=priorCreation(user,p.trip_id,'createIdea',p.entry_id);if(prior)return {ideaId:prior};const ideaId=randomUUID();const details=normalizeDetails(p.details);
-      db().transaction(()=>{db().prepare('INSERT INTO ideas (id,trip_id,title,category,url,location,note,details,contributor_id,booked,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(ideaId,p.trip_id,p.title,p.category,p.url,p.location,p.note,JSON.stringify(details),user.id,p.booked?1:0,now(),now());changed(p.trip_id);rememberCreation(user,p.trip_id,'createIdea',p.entry_id,ideaId);})();return {ideaId};
+      const p=parseIdeaCreation(v);getTrip(p.trip_id);const prior=priorCreation(user,p.trip_id,'createIdea',p.entry_id);if(prior)return {ideaId:prior};
+      // The enclosing Node mutation records the complete composite change,
+      // including flights/trains that create ideas before scheduling them.
+      const plan=ideaCreationPlan(user,p,false);commitSync(plan.statements,plan.guards);return {ideaId:plan.ideaId};
     }
     case 'saveFlights':{
       const leg=z.object(Object.fromEntries(flightKeys.map(k=>[k,text(k==='baggage'?500:120).default('')])) as Record<typeof flightKeys[number],z.ZodDefault<z.ZodString>>);
