@@ -7,6 +7,9 @@ export async function first<T>(query:Statement):Promise<T|undefined>{
 export async function all<T>(query:Statement):Promise<T[]>{
   return db().prepare(query.sql).all(...query.values) as T[];
 }
+export async function readBatch(queries:Statement[]):Promise<unknown[][]>{
+  return db().transaction(()=>queries.map(query=>db().prepare(query.sql).all(...query.values)))();
+}
 export async function commit(statements:Statement[],guards:WriteGuard[]=[]){
   db().transaction(()=>{
     for(const guard of guards)if(!db().prepare(guard.query.sql).get(...guard.query.values))throw guard.error;

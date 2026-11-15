@@ -5,11 +5,28 @@ import {POST as confirm} from '../../src/app/api/email-auth/route';
 import {GET as sharingState,POST as sharing} from '../../src/app/api/sharing/route';
 import {POST as join} from '../../src/app/api/join/route';
 import {GET as data} from '../../src/app/api/data/route';
+import {GET as pageSettings,POST as pageSave} from '../../src/app/api/trip-page/route';
+import {GET as pagePhoto} from '../../src/app/api/trip-page/[token]/media/[id]/route';
+import {publicTripPage} from '../../src/lib/trip-pages';
+import {failure} from '../../src/lib/http';
 export default {
   async fetch(request:Request,env:Record<string,unknown>){
-    Reflect.set(globalThis,Symbol.for('__cloudflare-context__'),{env});
-    for(const [key,value] of Object.entries(env))if(typeof value==='string')process.env[key]=value;
     const pathname=new URL(request.url).pathname;
+    let contextEnv=env;
+    if(env.TEST_PHOTO_PAUSE==='1'&&pathname.includes('/media/')){
+      const uploads=env.UPLOADS as {get(key:string):Promise<unknown>};
+      contextEnv={...env,UPLOADS:{get:async(key:string)=>{
+        const object=await uploads.get(key);
+        await fetch('https://fixture-hold.invalid/photo'); // intercepted test I/O
+        return object;
+      }}};
+    }
+    Reflect.set(globalThis,Symbol.for('__cloudflare-context__'),{env:contextEnv});
+    for(const [key,value] of Object.entries(env))if(typeof value==='string')process.env[key]=value;
+    if(pathname==='/fixture/photo-gate'){
+      env.TEST_PHOTO_PAUSE=(await request.json() as {hold:boolean}).hold?'1':'0';
+      return new Response('fixture updated');
+    }
     if(pathname==='/fixture/gates'){
       const values=await request.json() as Record<string,string>;
       for(const key of ['WANDERLUST_PUBLIC_SIGNUP','WANDERLUST_EMAIL_ENABLED'])if(values[key])env[key]=process.env[key]=values[key];
@@ -19,6 +36,12 @@ export default {
     if(pathname==='/api/sharing')return request.method==='GET'?sharingState(request):sharing(request);
     if(pathname==='/api/join')return join(request);
     if(pathname==='/api/data')return data(request);
+    if(pathname==='/api/trip-page')return request.method==='GET'?pageSettings(request):pageSave(request);
+    const photo=pathname.match(/^\/api\/trip-page\/([^/]+)\/media\/([^/]+)$/);
+    if(photo)return pagePhoto(request,{params:Promise.resolve({token:photo[1],id:photo[2]})});
+    if(pathname.startsWith('/fixture/public-page/')){
+      try{return Response.json(await publicTripPage(pathname.split('/').at(-1)!));}catch(error){return failure(error);}
+    }
     return auth().handler(request);
   }
 };

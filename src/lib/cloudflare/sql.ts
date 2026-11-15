@@ -9,6 +9,10 @@ export async function first<T>(query:Statement):Promise<T|undefined>{
 export async function all<T>(query:Statement):Promise<T[]>{
   return (await databaseBinding().prepare(query.sql).bind(...query.values).all<T>()).results;
 }
+export async function readBatch(queries:Statement[]):Promise<unknown[][]>{
+  const db=databaseBinding();
+  return (await db.batch(queries.map(query=>db.prepare(query.sql).bind(...query.values)))).map(result=>result.results);
+}
 // Guards and dependent writes commit together. A zero-row UPDATE alone is not
 // a guard: D1 would still commit the following membership/activity writes.
 export async function commit(statements:Statement[],guards:WriteGuard[]=[]){

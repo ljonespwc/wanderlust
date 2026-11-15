@@ -9,15 +9,17 @@ import {databaseExport} from '../scripts/export-cloudflare';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
-    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
+    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
   }}]});
   assert.ok(!Object.values(bundle.metafile.outputs).some(output=>Object.entries(output.inputs).some(([name,input])=>input.bytesInOutput>0&&(name.includes('node_modules/better-sqlite3/')||name==='src/lib/db.ts'))),'auth/sharing/data reads must not import the native database');
   const origin='https://wanderlust.test';
   const outbox:{to:string;subject:string;text:string}[]=[];let failDelivery=false,ip=1;
-  const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,d1Databases:['DB'],bindings:{
+  let photoReleased=Promise.resolve(),releasePhoto=()=>{},photoEntered=()=>{};
+  const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['UPLOADS'],bindings:{
     BETTER_AUTH_SECRET:'isolated-workerd-auth-test-secret-not-for-live',BETTER_AUTH_URL:origin,WANDERLUST_ORIGINS:origin,
     WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-never-sent',WANDERLUST_EMAIL_FROM:'Wanderlust <hello@wanderlust.test>'
   },outboundService:async request=>{
+    if(request.url==='https://fixture-hold.invalid/photo'){photoEntered();await photoReleased;return new Response('released');}
     assert.equal(request.url,'https://api.cloudflare.com/client/v4/accounts/test-account/email/sending/send');
     const mail=await request.json() as typeof outbox[number];outbox.push(mail);
     return Response.json({success:!failDelivery,result:failDelivery?null:{delivered:[mail.to],queued:[],permanent_bounces:[]}},{status:failDelivery?503:200});
@@ -139,6 +141,53 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.equal(await cloud.prepare("SELECT count(*) n FROM trip_invitations WHERE email='blocked@example.test'").first('n'),0);
       assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+    });
+    await t.test('public pages and R2 photo URLs retain privacy, optimistic versions and revocation',async()=>{
+      const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      await cloud.batch([
+        cloud.prepare("INSERT INTO trip_members SELECT 'original-trip',id,'editor' FROM user WHERE email='guest@example.test'"),
+        cloud.prepare("INSERT INTO trip_days VALUES('page-day','original-trip','A day','2027-01-02',1)"),
+        cloud.prepare("INSERT INTO ideas(id,trip_id,title,category,note,details,contributor_id,created_at,updated_at) VALUES('page-walk','original-trip','A scenic walk','hike','SECRET-NOTE',?,'owner','now','now')").bind(JSON.stringify({distance:4,duration:2,confirmation:'SECRET-CONFIRMATION',price:'SECRET-PRICE'})),
+        cloud.prepare("INSERT INTO ideas(id,trip_id,title,category,contributor_id,created_at,updated_at) VALUES('page-hidden','original-trip','SECRET-HIDDEN','food','owner','now','now')"),
+        cloud.prepare("INSERT INTO day_items VALUES('page-item','page-day','page-walk','SECRET-TIME',1)"),
+        cloud.prepare("INSERT INTO day_items VALUES('hidden-item','page-day','page-hidden','',2)"),
+        cloud.prepare("INSERT INTO media(id,trip_id,idea_id,filename,thumbnail,mime,source_url,created_at) VALUES('visible-photo','original-trip','page-walk','visible.webp','visible-thumb.webp','image/webp','https://example.com/?secret=SECRET','now')"),
+        cloud.prepare("INSERT INTO media(id,trip_id,idea_id,filename,thumbnail,mime,created_at) VALUES('hidden-photo','original-trip','page-hidden','hidden.webp','hidden-thumb.webp','image/webp','now')")
+      ]);
+      const uploads=await runtime.getR2Bucket('UPLOADS');await uploads.put('visible.webp','synthetic-private-image');await uploads.put('visible-thumb.webp','synthetic-thumb');
+      const settings=()=>runtime.dispatchFetch(origin+'/api/trip-page?trip=original-trip',{headers:{Cookie:ownerCookie}});
+      const initial=await (await settings()).json() as {version:number;options:Record<string,unknown>};
+      assert.equal((await runtime.dispatchFetch(origin+'/api/trip-page?trip=original-trip',{headers:{Cookie:guestCookie}})).status,403);
+      const options={...initial.options,showPhotos:true,excludedIdeas:['page-hidden'],intro:'Our trip'};
+      const save=async(version:number,action:string,next?:unknown)=>call('/api/trip-page',{tripId:'original-trip',version,action,options:next},ownerCookie);
+      const created=await save(0,'save',options);assert.equal(created.status,200,await created.clone().text());
+      type Saved={version:number;url:string;options:Record<string,unknown>};
+      const firstPage=await created.json() as Saved;
+      const pageToken=(saved:Saved)=>new URL(saved.url).pathname.split('/').at(-1)!;
+      const publicPage=(token:string)=>runtime.dispatchFetch(origin+'/fixture/public-page/'+token);
+      const photo=(token:string,id='visible-photo')=>runtime.dispatchFetch(origin+`/api/trip-page/${token}/media/${id}?full=1`);
+      const firstToken=pageToken(firstPage),projected=await publicPage(firstToken);assert.equal(projected.status,200);
+      const text=await projected.text();assert.ok(text.includes('A scenic walk'));assert.ok(!text.includes('SECRET'));assert.ok(!text.includes('visible.webp'));
+      assert.equal((await photo(firstToken,'hidden-photo')).status,404);
+      const image=await photo(firstToken);assert.equal(image.status,200);assert.match(image.headers.get('cache-control')!,/no-store/);assert.equal(await image.text(),'synthetic-private-image');
+      const raced=await Promise.all([save(firstPage.version,'save',{...options,intro:'First writer'}),save(firstPage.version,'save',{...options,intro:'Second writer'})]);
+      assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+      const current=await (await settings()).json() as Saved;
+      const replaced=await save(current.version,'replace');assert.equal(replaced.status,200);const replacement=await replaced.json() as Saved,newToken=pageToken(replacement);assert.notEqual(newToken,firstToken);
+      assert.equal((await publicPage(firstToken)).status,404);assert.equal((await photo(firstToken)).status,404);assert.equal((await photo(newToken)).status,200);
+      const hidden=await save(replacement.version,'save',{...replacement.options,showPhotos:false});assert.equal(hidden.status,200);const noPhotos=await hidden.json() as Saved;
+      assert.equal((await photo(newToken)).status,404);
+      const enabled=await save(noPhotos.version,'save',{...noPhotos.options,showPhotos:true});assert.equal(enabled.status,200);const withPhotos=await enabled.json() as Saved;
+      const entered=new Promise<void>(resolve=>{photoEntered=resolve;});photoReleased=new Promise<void>(resolve=>{releasePhoto=resolve;});
+      await call('/fixture/photo-gate',{hold:true});const inFlight=photo(newToken);
+      let timeout:ReturnType<typeof setTimeout>|undefined;
+      try{
+        await Promise.race([entered,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Photo read did not reach the I/O boundary.')),5000);})]);
+        const stopped=await save(withPhotos.version,'disable');assert.equal(stopped.status,200);
+      }finally{clearTimeout(timeout);releasePhoto();await call('/fixture/photo-gate',{hold:false});}
+      assert.equal((await inFlight).status,404,'revocation during R2 I/O must not return the already-read bytes');
+      assert.equal((await publicPage(newToken)).status,404);assert.equal((await photo(newToken)).status,404);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
     await t.test('sign-in throttling uses Cloudflare client IP even when forwarded-for is forged',async()=>{
       await gates({WANDERLUST_PUBLIC_SIGNUP:'true'});

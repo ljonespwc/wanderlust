@@ -19,7 +19,7 @@ email credential, queue, custom domain, or public Worker route is bound.
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
 The bundle selects Cloudflare Images/R2, public fetch and D1 authentication.
-Trip mutations, public trip pages and polling workers still require conversion from local
+Trip mutations, private media metadata and polling workers still require conversion from local
 SQLite and continuous Node processes. Auth compatibility is not data-route
 or whole-application acceptance.
 A successful bundle does not establish application compatibility.
@@ -85,7 +85,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current trip-reader checkpoint: **369/369 tests**, TypeScript and both
+- Current public-page checkpoint: **370/370 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -135,6 +135,14 @@ Do not delete/recreate an existing target just to make an import succeed.
   Node header behavior. A runtime test varies forged `X-Forwarded-For` values
   and still reaches the same limit. Preserve the edge-supplied header; see
   [Cloudflare's header semantics](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip).
+- View-only trip pages, owner settings and public photo authorization now use
+  shared asynchronous Node/D1 code. Snapshot queries are scoped to the owner or
+  a live token; output retains the existing public field allowlist. Version,
+  ownership, maintenance and trip revision checks commit atomically with edits.
+  Actual D1/R2 tests cover concurrent saves, token replacement, hidden photos,
+  disabled pages and revocation during an in-flight object read. The compiled
+  loopback Worker renders the public page, excludes private notes, preserves
+  no-store/no-referrer/noindex and returns 404 after the link is disabled.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -149,7 +157,7 @@ Do not delete/recreate an existing target just to make an import succeed.
   writes/activity, and recheck permissions and relevant versions. A prototype
   constraint guard admitted one competing mutation and rejected the other.
   This strategy is now applied to sharing/member mutations; remaining trip,
-  media, preference, public-page and background writes still need conversion.
+  media, preference and background writes still need conversion.
 
 The detailed execution record and local proof programs are in the project
 workspace's `research/cloudflare-migration-2026-11-14/`. The owning migration

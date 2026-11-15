@@ -2,7 +2,8 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {hashPassword} from 'better-auth/crypto';
 import {z} from 'zod';
 import {all,first,commit} from '@/lib/sql';
-import {query,type Statement,type WriteGuard} from './sql-types';
+import {query,type Statement} from './sql-types';
+import {memberQuery,writableGuard,ownerGuard,requireOwner} from './sql-access';
 import {emailReady} from './email';
 import {HttpError} from './errors';
 import {emailSchema,tokenHash} from './account-values';
@@ -10,15 +11,6 @@ import type {Person} from './types';
 type Invitation={id:string;trip_id:string;email:string;invited_by:string;expires_at:string;title:string;inviter:string;existing:number};
 const now=()=>new Date().toISOString();
 const unavailable=()=>new HttpError('This invitation has expired or been used. Ask for a new link.',404);
-const memberQuery=(userId:string,tripId:string)=>query('SELECT role FROM trip_members WHERE user_id=? AND trip_id=?',userId,tripId);
-const ownerQuery=(userId:string,tripId:string)=>query("SELECT 1 FROM trip_members WHERE user_id=? AND trip_id=? AND role='owner'",userId,tripId);
-const writableGuard=():WriteGuard=>({query:query("SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM app_settings WHERE key='maintenance' AND value='1')"),error:new HttpError('A backup is in progress. Please try again shortly.',503)});
-const ownerGuard=(userId:string,tripId:string):WriteGuard=>({query:ownerQuery(userId,tripId),error:new HttpError('Only the trip owner can manage sharing.',403)});
-async function requireOwner(user:Person,tripId:string){
-  const member=await first<{role:string}>(memberQuery(user.id,tripId));
-  if(!member)throw new HttpError('This trip was not found.',404);
-  if(member.role!=='owner')throw new HttpError('Only the trip owner can manage sharing.',403);
-}
 function invitationQuery(token:string,expected?:Invitation){
   if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw new HttpError('This invitation is no longer available.',404);
   return query(`SELECT i.*,t.title,u.name inviter,EXISTS(SELECT 1 FROM user WHERE lower(email)=i.email) existing

@@ -59,11 +59,11 @@ test('invalid train entries roll back, with blank optional arrival and non-Latin
  }
  act('saveTrain',{...payload(t),train:{...leg(),arrival:''}});assert.equal(appState(user,t).ideas[0].details.arrival,'');
 });
-test('trains are planning context rather than map pins or Scout inspiration; private booking data is excluded',()=>{
+test('trains are planning context rather than map pins or Scout inspiration; private booking data is excluded',async ()=>{
  const t=trip();act('saveTrain',payload(t));const s=appState(user,t),i=s.ideas[0];act('reaction',{idea_id:i.id,response:'love'});
  assert.equal(isTransportCategory(i.category),true);assert.equal(isMapIdea(i),false);assert.deepEqual(scoutChoices(s.ideas,'all'),{loved:[],others:[]});assert.deepEqual(scoutSelection(s.ideas,'all',[i.id]),[]);
  const context=scoutArrangements(s.ideas,s.dayItems);assert.equal(context[0].details.trainNumber,'Nozomi 225');assert.equal(context[0].details.departure,'2027-09-04T09:12');assert.equal(JSON.stringify(context).includes('SECRET'),false);
- const source=tripPageSource(t);assert.equal(JSON.stringify(source).includes('SECRET'),false);
+ const source=(await tripPageSource(t));assert.equal(JSON.stringify(source).includes('SECRET'),false);
  const visible=projectTripPage(source,emptyTripPageOptions());assert.equal(visible.days[0].ideas[0].train?.origin,'東京 / Tokyo');assert.equal(visible.days[0].ideas[0].train?.arrival,'2027-09-04T11:25');
  assert.equal(projectTripPage(source,{...emptyTripPageOptions(),includeFlights:false}).days[0].ideas.length,0);
  assert.equal(projectTripPage(source,{...emptyTripPageOptions(),excludedIdeas:[i.id]}).days[0].ideas.length,0);
