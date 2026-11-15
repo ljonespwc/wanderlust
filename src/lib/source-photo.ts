@@ -1,4 +1,4 @@
-import sharp from 'sharp';
+import {imageMetadata} from '@/lib/image-tools';
 import {publicGet} from './public-fetch';
 import {previewImageUrls,usablePreviewSize} from './image-preview';
 
@@ -20,7 +20,7 @@ export async function loadSourcePhoto(url:string):Promise<{bytes:Buffer;source:s
    try {
     const photo=await publicGet(imageUrl,12_000_000,0,assertSourcePhotoUrl);
     if(!photo.type.startsWith('image/'))continue;
-    const meta=await sharp(photo.bytes,{limitInputPixels:40_000_000}).metadata();
+    const meta=await imageMetadata(photo.bytes);
     if(usablePreviewSize(meta.width,meta.height))return {bytes:photo.bytes,source:page.url};
    }catch(error){failure=error;}
   }

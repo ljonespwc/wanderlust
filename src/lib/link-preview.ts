@@ -1,6 +1,6 @@
 import {HttpError} from './auth';
 import {load} from 'cheerio';
-import sharp from 'sharp';
+import {imageMetadata,imageWebp} from '@/lib/image-tools';
 import {publicGet,publicUrl} from './public-fetch';
 import {previewImageUrls,usablePreviewSize} from './image-preview';
 import {photoToken,imageDigest} from './photo-tokens';
@@ -28,9 +28,9 @@ export async function previewLink(url:string,user:string,tripId:string):Promise<
   for(const image of previewImageUrls(html,page.url).slice(0,2)){
    try{
     const file=await publicGet(image,12_000_000);if(!file.type.startsWith('image/'))continue;
-    const pipeline=sharp(file.bytes,{limitInputPixels:40_000_000}),meta=await pipeline.metadata();
+    const meta=await imageMetadata(file.bytes);
     if(!usablePreviewSize(meta.width,meta.height))continue;
-    const bytes=await pipeline.rotate().resize(600,400,{fit:'inside',withoutEnlargement:true}).webp({quality:75}).toBuffer();
+    const bytes=await imageWebp(file.bytes,{width:600,height:400,quality:75});
     result.photo={token:photoToken({user,kind:'idea',tripId,url:file.url,source:page.url,title:result.title||hostName(url),digest:imageDigest(file.bytes)}),preview:'data:image/webp;base64,'+bytes.toString('base64'),title:result.title||hostName(url),source:page.url};break;
    }catch{/* A missing photo should never block saving a link. */}
   }

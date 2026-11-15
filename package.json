@@ -16,10 +16,14 @@
     "notifications": "tsx --env-file=.env.local src/notification-worker.ts",
     "setup:push": "tsx --env-file=.env.local scripts/setup-push.ts",
     "reset:travel-style": "tsx --env-file=.env.local scripts/reset-travel-style.ts",
-    "account:create": "tsx --env-file=.env.local scripts/create-account.ts"
+    "account:create": "tsx --env-file=.env.local scripts/create-account.ts",
+    "build:cloudflare": "opennextjs-cloudflare build",
+    "preview:cloudflare": "wrangler dev --local --ip 127.0.0.1 --port 3427",
+    "export:cloudflare": "tsx scripts/export-cloudflare.ts"
   },
   "dependencies": {
     "@google/genai": "3.0.0",
+    "@opennextjs/cloudflare": "1.20.17",
     "better-auth": "1.7.19",
     "better-sqlite3": "12.10.0",
     "cheerio": "1.1.2",
@@ -34,11 +38,14 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261115.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "3.6.4",
-    "typescript": "^5.9.0"
+    "miniflare": "5.20261113.0-beta",
+    "typescript": "^5.9.0",
+    "wrangler": "4.162.0"
   }
 }

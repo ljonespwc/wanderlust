@@ -3,6 +3,8 @@
 A private travel planner for individuals, couples, and friends. Collect ideas and photos, react and save favourites,
 plan days together, find restaurants, and ask Scout for suggestions you choose to keep.
 
+Cloudflare migration work is documented in [CLOUDFLARE.md](CLOUDFLARE.md). It is in progress; the migration branch is not ready for production cutover.
+
 ## Stack
 
 Next.js, React, TypeScript, SQLite, and Gemini. Google Maps, Places, and Routes are

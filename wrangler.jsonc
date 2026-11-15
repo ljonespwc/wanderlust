@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wanderlust-migration-check",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-14",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "images": {"binding": "IMAGES"},
+  "r2_buckets": [{"binding": "UPLOADS", "bucket_name": "wanderlust-migration-local"}],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {"binding": "WORKER_SELF_REFERENCE", "service": "wanderlust-migration-check"}
+  ],
+  "vars": {
+    "WANDERLUST_EMAIL_ENABLED": "false",
+    "WANDERLUST_PUBLIC_SIGNUP": "false"
+  }
+}

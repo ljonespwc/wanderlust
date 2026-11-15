@@ -4,11 +4,15 @@
 !/.env.example
 !/AGENTS.md
 !/README.md
+!/CLOUDFLARE.md
 !/package.json
 !/package-lock.json
 !/next.config.ts
 !/next-env.d.ts
 !/tsconfig.json
+!/open-next.config.ts
+!/wrangler.jsonc
+!/.nvmrc
 !/src/
 !/tests/
 !/migrations/
@@ -19,6 +23,8 @@
 !/scripts/invite.ts
 !/scripts/create-account.ts
 !/scripts/migrate.ts
+!/scripts/export-cloudflare.ts
+!/scripts/cloudflare-checks.yml
 !/scripts/setup-push.ts
 !/scripts/reset-travel-style.ts
 
@@ -41,3 +47,6 @@ access/
 .DS_Store
 *.pem
 *.key
+.open-next/
+.wrangler/
+.dev.vars*

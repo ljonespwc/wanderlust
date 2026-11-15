@@ -1,8 +1,7 @@
 import { GoogleGenAI, ThinkingLevel, Type, type Part, type Schema } from '@google/genai';
 import { z } from 'zod';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { db, dataDir, now } from './db';
+import {readUpload} from '@/lib/uploads';
+import { db, now } from './db';
 import { publicGet, publicUrl } from './public-fetch';
 import type { Source } from './types';
 import {hasPriority} from './companion-types';
@@ -56,7 +55,7 @@ export async function runResearch(job:Work,signal:AbortSignal){
     }
     if(job.kind==='extract')for(const media of idea.media.slice(0,3)){
       const row=db().prepare('SELECT filename FROM media WHERE id=? AND idea_id=?').get(media.id,idea.id) as {filename:string}|undefined;
-      if(row)parts.push({inlineData:{mimeType:'image/webp',data:(await fs.readFile(path.join(dataDir(),'uploads',path.basename(row.filename)))).toString('base64')}});
+      if(row)parts.push({inlineData:{mimeType:'image/webp',data:(await readUpload(row.filename)).toString('base64')}});
     }
   }
   const relevantIdeas=context.scout?selected:job.kind==='day'?context.ideas.filter(i=>selectedIds.includes(i.id)||hasPriority(i)||Boolean(i.booked)||context.dayItems.some(d=>d.idea_id===i.id)||context.ideas.indexOf(i)<40):(selected.length?selected:context.ideas.slice(0,40));

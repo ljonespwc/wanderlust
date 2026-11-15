@@ -90,6 +90,35 @@ test('photo routes authenticate, enforce origin, preserve invalid selections, an
  const manual=new FormData();manual.set('trip_id',trip);manual.set('idea_id',idea);manual.set('make_cover','1');manual.set('file',new File([bytes],'manual.jpg',{type:'image/jpeg'}));
  const response=await upload(new Request('http://localhost:3426/api/media',{method:'POST',headers,body:manual}));assert.equal(response.status,200);const {mediaId}=await response.json();assert.equal(appState(user,trip).ideas[0].media[0].id,mediaId);
 });
+test('a failed thumbnail write cleans up a later successful original without changing saved photos',async t=>{
+ const files=()=>fs.readdir(path.join(directory,'uploads')).then(names=>names.sort());
+ const before=await files(),count=(db().prepare('SELECT count(*) n FROM media').get() as {n:number}).n;
+ const original=fs.writeFile;
+ t.mock.method(fs,'writeFile',async(...args:Parameters<typeof fs.writeFile>)=>{
+  if(String(args[0]).endsWith('-thumb.webp'))throw new Error('simulated object-store failure');
+  await new Promise(resolve=>setTimeout(resolve,25));
+  return original(...args);
+ });
+ await assert.rejects(saveImage(bytes,trip,idea,'Failed pair'),/object-store failure/);
+ assert.deepEqual(await files(),before);
+ assert.equal((db().prepare('SELECT count(*) n FROM media').get() as {n:number}).n,count);
+});
+test('membership revoked while photo storage is being read prevents delivery',async t=>{
+ const session=await auth().handler(new Request('http://localhost:3426/api/auth/sign-in/email',{method:'POST',headers:{Origin:'http://localhost:3426','Content-Type':'application/json'},body:JSON.stringify({email:'lance@wanderlust.local',password})}));
+ assert.equal(session.status,200);
+ const cookie=session.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');
+ const mediaId=(db().prepare('SELECT id FROM media WHERE trip_id=? LIMIT 1').get(trip) as {id:string}).id;
+ const original=fs.readFile;
+ t.mock.method(fs,'readFile',async(...args:Parameters<typeof fs.readFile>)=>{
+  const result=await original(...args);
+  if(String(args[0]).endsWith('.webp'))db().prepare('DELETE FROM trip_members WHERE trip_id=? AND user_id=?').run(trip,user.id);
+  return result;
+ });
+ try{
+  const result=await readMedia(new Request(`http://localhost:3426/api/media/${mediaId}`,{headers:{Cookie:cookie}}),{params:Promise.resolve({id:mediaId})});
+  assert.equal(result.status,404);
+ }finally{db().prepare("INSERT OR IGNORE INTO trip_members(trip_id,user_id,role) VALUES(?,?,'owner')").run(trip,user.id);}
+});
 test('saved cover and full photo survive a database reopen without any Google request',async()=>{
  const before=appState(user,trip).ideas.find(i=>i.id===idea)!;
  const mediaId=before.media[0].id;

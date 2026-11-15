@@ -1,6 +1,6 @@
 import {GoogleGenAI,ThinkingLevel,Type,type Part} from '@google/genai';
 import * as cheerio from 'cheerio';
-import sharp from 'sharp';
+import {imageMetadata,imageWebp} from '@/lib/image-tools';
 import {z} from 'zod';
 import {HttpError} from './auth';
 import {publicGet,publicUrl} from './public-fetch';
@@ -53,8 +53,8 @@ export async function sourceImages(url:string,signal?:AbortSignal):Promise<Sourc
  return boundedMap(galleryImages(html,page.url).slice(0,8),2,async candidate=>{
   signal?.throwIfAborted();const url=candidate.url;
   photoSourceUrl(url);const image=await publicGet(url,12_000_000);photoSourceUrl(image.url);if(!image.type.startsWith('image/'))throw new Error('Not an image');
-  const meta=await sharp(image.bytes,{limitInputPixels:40_000_000}).metadata();if(!usablePreviewSize(meta.width,meta.height))throw new Error('Unsuitable image');
-  const preview=await sharp(image.bytes,{limitInputPixels:40_000_000}).rotate().resize(640,480,{fit:'inside',withoutEnlargement:true}).webp({quality:75}).toBuffer();
+  const meta=await imageMetadata(image.bytes);if(!usablePreviewSize(meta.width,meta.height))throw new Error('Unsuitable image');
+  const preview=await imageWebp(image.bytes,{width:640,height:480,quality:75});
   return {url:image.url,source:page.url,title,evidence: candidate.evidence+'\n'+evidence,preview,digest:imageDigest(image.bytes)};
  });
 }
