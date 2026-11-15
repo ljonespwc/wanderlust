@@ -10,9 +10,9 @@ type Schema = {type:string;name:string;sql:string};
 const identifier=(value:string)=>`"${value.replaceAll('"','""')}"`;
 function literal(value:Cell):string {
   if(value===null)return 'NULL';
-  if(Buffer.isBuffer(value))return `X'${value.toString('hex')}'`;
   if(typeof value==='number'&&!Number.isFinite(value))throw new Error('Non-finite database value.');
   if(typeof value==='number'||typeof value==='bigint')return String(value);
+  if(typeof value!=='string')return `X'${Buffer.from(value).toString('hex')}'`;
   // Use hex only for NULs. Encoding every string as hex would double large
   // Scout contexts and unnecessarily exceed D1's 100 KB SQL statement limit.
   return value.includes('\0')?`CAST(X'${Buffer.from(value,'utf8').toString('hex')}' AS TEXT)`:`'${value.replaceAll("'","''")}'`;
@@ -25,8 +25,17 @@ export function databaseExport(database:Database.Database) {
     if(schema.some(s=>s.type==='trigger'))throw new Error('Review trigger import order before exporting this schema.');
     const tables=schema.filter(s=>s.type==='table');
     const statements=['PRAGMA defer_foreign_keys = ON;',...tables.map(s=>s.sql+';')];
+    // Remote imports may commit statement batches independently, so deferred
+    // checks alone cannot protect child-first inserts. Load parents first.
+    const pending=[...tables],ordered:Schema[]=[],complete=new Set<string>();
+    const dependencies=new Map(tables.map(table=>[table.name,(database.prepare(`PRAGMA foreign_key_list(${identifier(table.name)})`).all() as {table:string}[]).map(f=>f.table)]));
+    while(pending.length){
+      const index=pending.findIndex(table=>dependencies.get(table.name)!.every(parent=>complete.has(parent)));
+      if(index<0)throw new Error('Review cyclic or external foreign-key dependencies before exporting this schema.');
+      const [table]=pending.splice(index,1);ordered.push(table);complete.add(table.name);
+    }
     const manifest:Record<string,{rows:number;sha256:string}>={};
-    for(const table of tables){
+    for(const table of ordered){
       const columns=(database.prepare(`PRAGMA table_xinfo(${identifier(table.name)})`).all() as {name:string;hidden:number}[]).filter(c=>!c.hidden).map(c=>c.name);
       const withoutRowid=/\bWITHOUT\s+ROWID\b/i.test(table.sql);
       if(!withoutRowid&&columns.some(c=>['rowid','_rowid_','oid'].includes(c.toLowerCase())))throw new Error('Review shadowed row identifiers before export.');

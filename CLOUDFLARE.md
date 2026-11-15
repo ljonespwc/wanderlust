@@ -4,7 +4,7 @@ This branch starts from `ed933437f1081c12c7f38c49f7991d50f581db2b`.
 It is preparation for migrating production off Hooli; it is **not deployable
 production software yet**. Hooli's development checkout and running services
 have not been changed. Do not merge or point the real domain here until the
-remaining runtime conversion and data rehearsal pass.
+remaining live-provider, hosted-staging and cutover checks pass.
 
 ## Build and local preview
 
@@ -13,8 +13,8 @@ OpenNext 1.20.17 preserves Next.js 16.4.5 and the current application routes.
 Wrangler 4.162.0 runs the generated Worker with `npm run preview:cloudflare`.
 The default configuration is a local migration check: D1, Images and a
 placeholder R2 bucket are emulated by Wrangler. The explicit `staging`
-environment binds only the new isolated resources below. No production data,
-email credential, custom domain, or public Worker route is bound. Isolated Scout
+environment binds only the new isolated resources below. No email credential,
+custom domain, or public Worker route is bound. Isolated Scout
 and notification staging queues exist; no consumers are deployed or enabled.
 
 OpenNext's production build passed on November 14, 2026. In local workerd,
@@ -59,8 +59,13 @@ the key in macOS Keychain. Never copy that credential into source or CI logs.
 - D1: `wanderlust-staging`, ID `81dc29fe-60c7-48c7-a549-14742d908537`.
   Applied `0001_application_baseline.sql` and `0002_atomic_write_guards.sql` through Wrangler. Remote verification:
   zero users/trips, eight application migration records, no foreign-key errors.
-- R2: `wanderlust-staging-uploads`. `r2.dev` access is disabled and there are
-  no custom domains. The existing Haunted Garage resources remain untouched.
+- R2: `wanderlust-staging-uploads`. It contains 61 verified historical backup
+  photos/avatars. `r2.dev` access is disabled and there are no custom domains.
+  No Worker exposes these objects. Haunted Garage remains untouched.
+- Isolated historical-data rehearsal D1: `wanderlust-rehearsal-20261115`, ID
+  `a8432c54-eb7c-482b-8e44-3c5782ce196b`. Verified 26 application tables and
+  227 rows; cloud migrations 0001/0002 adopted after full verification. This
+  database has no deployed Worker binding and is not the final production copy.
 - Queues: `wanderlust-staging-scout` and `wanderlust-staging-push`, created
   November 15. No deployed consumers or submitted messages.
 - No staging Worker is deployed. `workers_dev` and preview URLs are disabled;
@@ -82,14 +87,14 @@ the resulting schema/defaults against a fresh Node schema and exercise D1
 constraints. `scripts/d1-schema.ts` creates the baseline only when absent.
 
 An existing exported database must **not** have the empty baseline replayed
-over it. A validated import/adoption procedure that verifies schema and records
-the cloud baseline in `d1_migrations` is still required before real-data import.
+over it. Follow the verified import/adoption procedure below, which verifies
+schema and records the cloud baseline in `d1_migrations` after import.
 Do not delete/recreate an existing target just to make an import succeed.
 
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current background-delivery checkpoint: **412/412 tests**, TypeScript and both
+- Current data-rehearsal checkpoint: **413/413 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -303,8 +308,7 @@ Do not delete/recreate an existing target just to make an import succeed.
   explicitly fail its guard inside the batch before committing associated
   writes/activity, and recheck permissions and relevant versions. A prototype
   constraint guard admitted one competing mutation and rejected the other.
-  This strategy protects converted application writes. Background processing
-  still needs conversion.
+  This strategy protects converted application writes and background processing.
 
 The detailed execution record and local proof programs are in the project
 workspace's `research/cloudflare-migration-2026-11-14/`. The owning migration
@@ -332,8 +336,66 @@ SQL is for an empty, isolated target. It deliberately has no `DROP` or
 `CREATE IF NOT EXISTS` statements that could hide an accidental existing
 database. Preserve migration history and compare fingerprints after import.
 Statements over D1's SQL limit fail locally and require a reviewed import using
-bound parameters; never truncate the data. A tested cloud import/restore of
-real data and R2 object verification remain required before production cutover.
+bound parameters; never truncate the data. Inserts are ordered by foreign-key
+dependencies because remote imports may commit statement batches separately.
+Cycles or external dependencies fail for explicit review.
+
+## Verified historical import and recovery rehearsal
+
+On November 15, a completed November 14 backup was copied read-only from Hooli.
+Its original database and 61 media objects were hashed before and after the
+rehearsal. Application migrations 007/008 were applied only to an offline copy;
+all 23 pre-existing data-table fingerprints stayed unchanged. Its final schema
+matched the current Node schema. No live database or Hooli service was changed.
+
+The first remote import exposed child-first insertion failing foreign-key
+checks. D1 rolled that import back completely, confirmed by inspecting the
+empty target. After correcting dependency order, the isolated D1 import passed.
+The verifier compared the schema, foreign keys, every table fingerprint, typed
+values, explicit rowids and sequence high-water marks: 26 tables, 227 rows.
+All 61 private R2 objects were downloaded and compared by byte length and SHA256.
+
+Recovery used only those cloud readbacks to assemble a SQLite/media backup.
+Re-exporting it reproduced the source SQL hash, table fingerprints and object
+hashes exactly. This proves that historical backup's cloud round trip; it does
+not establish D1 Time Travel recovery or acceptance through a deployed app.
+Final cutover still requires a fresh consistent snapshot after all writers stop.
+
+Operator commands, from a clean GitHub checkout with Node 22 and Wrangler auth:
+
+```sh
+npm run export:cloudflare -- PREPARED_COMPLETED_BACKUP NEW_PRIVATE_EXPORT
+npx wrangler d1 execute EXACT_EMPTY_DATABASE --remote --env '' --file NEW_PRIVATE_EXPORT/database.sql
+npx tsx scripts/verify-cloudflare-import.ts PREPARED_COMPLETED_BACKUP/wanderlust.sqlite EXACT_DATABASE NEW_PRIVATE_DB_READBACK
+npx tsx scripts/transfer-cloudflare-media.ts NEW_PRIVATE_EXPORT EXACT_PRIVATE_BUCKET NEW_PRIVATE_MEDIA_READBACK
+```
+
+Use exact resource names and inspect the account/target before execution. The
+readback verifier requires no active writers. The media transfer requires a
+private bucket with no active writers, since CLI uploads are not conditional.
+Existing objects are read and compared, never deliberately overwritten. Keep
+all exports/readbacks private; SQL and SQLite files contain auth/session data.
+Partial directories are not completed backups. Never reuse an output path.
+
+After full schema/data verification, check that `d1_migrations` and
+`cloudflare_write_guards` are absent. Apply the exact contents of
+`migrations/cloudflare/0002_atomic_write_guards.sql`, then create the ledger:
+
+```sql
+CREATE TABLE d1_migrations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT UNIQUE,
+  applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+INSERT INTO d1_migrations(name) VALUES ('0001_application_baseline.sql');
+INSERT INTO d1_migrations(name) VALUES ('0002_atomic_write_guards.sql');
+```
+
+This adopts the already verified application schema; it does not replay 0001.
+Use a Wrangler config naming the exact database ID and setting `migrations_dir`
+to `migrations/cloudflare`. `wrangler d1 migrations list` must report no pending
+migrations. Never fall back to the top-level Node SQLite migration directory.
+Revisit this procedure if the current cloud schema advances beyond 0002.
 
 ## Auth and external services
 
@@ -364,18 +426,19 @@ adding `wanderlust.day` cannot fix server egress restrictions.
    email. Preserve Hooli development credentials; use separate cloud secrets.
 2. Configure hosted GitHub deployment and protected staging. Keep email, public
    signup and both job gates off until their activation checks are complete.
-3. Rehearse a completed backup import, schema adoption and restore into isolated
-   D1/R2. Compare every table/object fingerprint; preserve accounts and trips.
+3. Use the verified historical import/adoption/recovery procedure for the final
+   fresh snapshot; verify the imported data through the protected staging app.
 4. Exercise real auth, collaborator isolation, sharing/revocation, photos, Scout
    and notifications on staging. Account for new-origin notification opt-in.
 5. Prepare the concrete write freeze, final backup/restore and DNS cutover for
    `wanderlust.day`. Hooli stays a development box. After cloud writes start,
    rollback requires reconciliation, never a return to stale Hooli data.
 
-Workers Paid, CLI access and the empty D1/private R2 staging resources were
-completed November 14, 2026. Actual inbox delivery, real-data
-verification, protected staging deployment, import/adoption and restore rehearsal,
-and release remain outstanding. No real messages, Google credential changes,
+Workers Paid, CLI access and isolated staging resources are prepared. The
+historical D1/R2 import, schema adoption and cloud-readback recovery passed
+November 15. Actual inbox delivery, live-provider checks, protected staging
+deployment, fresh final-data transfer and release remain outstanding.
+No real messages, Google credential changes,
 DNS changes, Hooli changes or public deployment have occurred.
 
 Dependency audit: npm reports three moderate findings in the OpenNext

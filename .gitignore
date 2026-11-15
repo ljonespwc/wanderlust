@@ -27,6 +27,8 @@
 !/scripts/sqlite-migrations.ts
 !/scripts/d1-schema.ts
 !/scripts/export-cloudflare.ts
+!/scripts/verify-cloudflare-import.ts
+!/scripts/transfer-cloudflare-media.ts
 !/scripts/setup-push.ts
 !/scripts/reset-travel-style.ts
 
