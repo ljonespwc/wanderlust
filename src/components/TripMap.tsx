@@ -16,12 +16,12 @@ export function TripMap({state,ideas,act,onOpen,onDining}:{state:AppState;ideas:
  const [selected,setSelected]=useState(''),[places,setPlaces]=useState<Record<string,Place>>({});
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[retry,setRetry]=useState(0),[ready,setReady]=useState(false);
  const [locating,setLocating]=useState<Idea|null>(null),[query,setQuery]=useState(''),[matches,setMatches]=useState<Place[]|null>(null),[linking,setLinking]=useState(false),[chosen,setChosen]=useState<Place|null>(null),[pinError,setPinError]=useState('');
- const canvas=useRef<HTMLDivElement>(null),api=useRef<GoogleMaps|null>(null),map=useRef<any>(null),markers=useRef<any[]>([]);
+ const canvas=useRef<HTMLDivElement>(null),api=useRef<GoogleMaps|null>(null),map=useRef<any>(null),markers=useRef<any[]>([]),hasFitted=useRef(false);
  const tripId=state.trip!.id;
  const hasPins=Object.keys(places).length>0||visible.some(i=>savedPlaceId(i.details));
  const entities=JSON.stringify(visible.map(i=>[i.id,i.title,i.location,i.category,i.details.address,savedPlaceId(i.details),i.reactions.some(r=>r.response==='pass')]));
  useEffect(()=>{let active=true;setError('');setReady(false);if(!hasPins)return;loadMaps(tripId).then(g=>{
-  if(!active||!canvas.current)return;api.current=g;map.current=new g.Map(canvas.current,{center:{lat:0,lng:0},zoom:2,mapId:'DEMO_MAP_ID',mapTypeControl:false,streetViewControl:false,fullscreenControl:false,clickableIcons:false,gestureHandling:'cooperative'});setReady(true);
+  if(!active||!canvas.current)return;api.current=g;map.current=new g.Map(canvas.current,{center:{lat:0,lng:0},zoom:2,mapId:'DEMO_MAP_ID',mapTypeControl:false,streetViewControl:false,fullscreenControl:false,clickableIcons:false,gestureHandling:'cooperative'});hasFitted.current=false;setReady(true);
  }).catch(e=>{if(active)setError(e.message);});return()=>{active=false;markers.current.forEach(m=>{m.map=null;});markers.current=[];map.current=null;};},[tripId,retry,hasPins]);
  useEffect(()=>{let active=true;setLoading(true);setPlaces({});setSelected('');setError('');
   async function load(){const next:Record<string,Place>={};let failed=0,failure='';
@@ -47,7 +47,10 @@ export function TripMap({state,ideas,act,onOpen,onDining}:{state:AppState;ideas:
   const bounds=new g.LatLngBounds();visible.forEach(idea=>{const place=places[idea.id];if(!place?.location)return;
    const button=document.createElement('button');button.type='button';button.className=`trip-map-pin ${idea.id===selected?'selected':''}`;button.textContent=idea.category==='food'?'●':idea.category==='stay'?'◆':'●';button.title=idea.title;button.setAttribute('aria-label',idea.title);button.addEventListener('click',()=>setSelected(idea.id));
    const marker=new g.marker.AdvancedMarkerElement({map:map.current,position:place.location,content:button,title:idea.title});markers.current.push(marker);bounds.extend(place.location);
-  });if(!selected&&!bounds.isEmpty()){map.current.fitBounds(bounds,60);if(markers.current.length===1)map.current.setZoom(14);}
+  });
+  // A manually chosen first pin is already selected before its map is created.
+  // Fit that new map once; later selections keep the existing viewport behavior.
+  if((!selected||!hasFitted.current)&&!bounds.isEmpty()){map.current.fitBounds(bounds,60);if(markers.current.length===1)map.current.setZoom(14);hasFitted.current=true;}
  },[places,ready,selected,entities]);
  useEffect(()=>{const p=places[selected];if(p?.location&&map.current&&!map.current.getBounds()?.contains(p.location)){if(motionAllowed())map.current.panTo(p.location);else map.current.setCenter(p.location);}},[selected,places]);
  useEffect(()=>{if(locating)document.getElementById('map-place-query')?.focus();},[locating]);
