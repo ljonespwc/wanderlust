@@ -77,7 +77,7 @@ function job(t:string,day:string|null){const id=String(act('createJob',{trip_id:
 function candidate(t:string,j:string,existing:string|null=null){const id=randomUUID();db().prepare('INSERT INTO ai_candidates(id,job_id,trip_id,title,category,reason,details,sources,evidence_date,position,existing_idea_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,j,t,'River walk','activity','A riverside afternoon',JSON.stringify({planTime:'Afternoon'}),JSON.stringify([{title:'Source',url:'https://example.com/walk'}]),now(),1,existing);return id;}
 const draft=(stops:unknown[]=[])=>({title:'A lovely day',date:'2027-04-02',stops});
 const stop=(id:string,timing='Morning')=>({idea_id:id,title:'Saved idea',timing});
-const suggestion=(id:string)=>({candidate_id:id,title:'A stroll by the river',timing:'Afternoon'});
+const suggestion=(id:string)=>({candidate_id:id,same_subject:true,title:'A stroll by the river',timing:'Afternoon'});
 
 test('editing a date repositions that day; stale edits cannot overwrite it',()=>{
  const {t,a,b}=fixture();const revision=getTrip(t).revision;
@@ -179,8 +179,8 @@ test('stale AI proposals, duplicate references, and cross-trip candidates do not
  const foreign=fixture(),fj=job(foreign.t,null),fc=candidate(foreign.t,fj);
  assert.throws(()=>act('applyDayDraft',{job_id:j,version:1,draft:draft([suggestion(c),suggestion(fc)])}),/this draft/);
  assert.equal(appState(lance,t).dayItems.length,0);
- mutate(tina,{action:'comment',data:{idea_id:i,body:'Something changed'}});
- assert.throws(()=>act('applyDayDraft',{job_id:j,version:1,draft:draft([suggestion(c)])}),/trip changed/);
+ mutate(tina,{action:'editDay',data:{id:a,revision:getTrip(t).revision,title:'A changed day',date:'2027-04-03'}});
+ assert.throws(()=>act('applyDayDraft',{job_id:j,version:1,draft:draft([suggestion(c)])}),/plan changed/);
  assert.equal(appState(lance,t).candidates[0].status,'pending');
 });
 test('refinement carries edited draft and source candidates, and retry keeps its Plan destination',()=>{

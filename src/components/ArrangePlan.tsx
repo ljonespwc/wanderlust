@@ -39,7 +39,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  const [removal,setRemoval]=useState<Picked|null>(null),[notice,setNotice]=useState<Notice|null>(null);
  const picked=useRef<Picked|null>(null),saving=useRef(false),didDrag=useRef(false);
  const dayPicked=useRef<(DayOrder&{id:string})|null>(null),daysElement=useRef<HTMLDivElement>(null);
- const dayPointer=useRef<{pointerId:number;element:HTMLElement;from:DayOrder&{id:string};x:number;y:number;startX:number;startY:number;started:boolean;frame:number|null}|null>(null);
+ const dayPointer=useRef<{pointerId:number;element:HTMLElement;header:HTMLElement;preview:HTMLElement|null;offsetX:number;offsetY:number;from:DayOrder&{id:string};x:number;y:number;startX:number;startY:number;started:boolean;frame:number|null}|null>(null);
  const [draggingDay,setDraggingDay]=useState(''),[dayTarget,setDayTarget]=useState<string|null|undefined>(undefined),[dayMenu,setDayMenu]=useState<string|null>(null);
  const dateConflicts=conflictingDayDates(state.days),duplicateDates=duplicateDayDates(state.days);
  const dates=tripDayDates(state.trip!.start_date,state.trip!.end_date),plannedDates=new Set(state.days.map(day=>day.date));
@@ -95,6 +95,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   const pointer=dayPointer.current;dayPointer.current=null;
   if(!pointer)return;
   if(pointer.frame!==null)cancelAnimationFrame(pointer.frame);
+  pointer.preview?.remove();
   if(pointer.element.hasPointerCapture(pointer.pointerId))pointer.element.releasePointerCapture(pointer.pointerId);
  }
  function startDay(e:ReactPointerEvent<HTMLElement>,day:Day){
@@ -103,7 +104,8 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   // Capture on the clicked button so a normal click still opens its contents.
   const element=e.target instanceof Element?e.target.closest<HTMLElement>('button')||e.currentTarget:e.currentTarget;
   element.setPointerCapture(e.pointerId);
-  dayPointer.current={pointerId:e.pointerId,element,from:{...daySnapshot(),id:day.id},x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,started:false,frame:null};
+  const bounds=e.currentTarget.getBoundingClientRect();
+  dayPointer.current={pointerId:e.pointerId,element,header:e.currentTarget,preview:null,offsetX:e.clientX-bounds.left,offsetY:e.clientY-bounds.top,from:{...daySnapshot(),id:day.id},x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,started:false,frame:null};
  }
  function dayInsertionAt(x:number,y:number):string|null|undefined{
   const container=daysElement.current;if(!container)return undefined;
@@ -114,6 +116,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  }
  function trackDayPointer(){
   const pointer=dayPointer.current;if(!pointer?.started)return;
+  if(pointer.preview)pointer.preview.style.transform=`translate3d(${pointer.x-pointer.offsetX}px,${pointer.y-pointer.offsetY}px,0)`;
   const before=dayInsertionAt(pointer.x,pointer.y);
   if(before===undefined)setDayTarget(undefined);
   else{
@@ -128,7 +131,14 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   const pointer=dayPointer.current;if(!pointer||pointer.pointerId!==e.pointerId)return;
   pointer.x=e.clientX;pointer.y=e.clientY;
   if(!pointer.started&&Math.hypot(pointer.x-pointer.startX,pointer.y-pointer.startY)>=7){
-   pointer.started=true;didDrag.current=true;dayPicked.current=pointer.from;setDayMenu(null);setDraggingDay(pointer.from.id);trackDayPointer();
+   pointer.started=true;didDrag.current=true;dayPicked.current=pointer.from;
+   // A visual copy follows the pointer; the original retains pointer capture.
+   const preview=pointer.header.cloneNode(true) as HTMLElement;
+   preview.classList.add(styles.dayDragPreview);preview.style.width=`${pointer.header.getBoundingClientRect().width}px`;
+   preview.inert=true;preview.setAttribute('aria-hidden','true');preview.removeAttribute('data-day-header');
+   for(const node of preview.querySelectorAll('[id],[aria-controls]')){node.removeAttribute('id');node.removeAttribute('aria-controls');}
+   document.body.append(preview);pointer.preview=preview;
+   setDayMenu(null);setDraggingDay(pointer.from.id);trackDayPointer();
   }
   if(pointer.started)e.preventDefault();
  }
@@ -224,7 +234,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  return <div className={styles.frame} aria-busy={busy} onPointerDownCapture={()=>{didDrag.current=false;}} onClickCapture={e=>{if(didDrag.current&&e.detail>0){e.preventDefault();e.stopPropagation();}}} onDragOver={()=>{if(picked.current){clearHover();setTarget(null);}if(dayPicked.current)setDayTarget(undefined);}}>
   <aside className={`${styles.sidebar} ${target?.dayId===null&&dragging?styles.returnTarget:''}`} aria-label="Ideas to arrange" data-drop-target="ideas" onDragOver={e=>{e.stopPropagation();if(picked.current){clearHover();if(picked.current.item&&!saving.current){e.preventDefault();e.dataTransfer.dropEffect='move';highlight({dayId:null,beforeId:null});}else setTarget(null);}}} onDrop={e=>drop(e,{dayId:null,beforeId:null})}>
    <div className={styles.sideTop}>
-   <div className={styles.sideHeading}><h3>Your ideas</h3>{onAddIdea?<button className="text-button" onClick={onAddIdea}><Plus size={18}/>Add an idea</button>:null}</div>
+   <div className={styles.sideHeading}><h3>Your ideas</h3>{onAddIdea?<button className="text-button" onClick={onAddIdea}><Plus size={18}/>Add your own idea</button>:null}</div>
    {available.length&&state.days.length?<p className={styles.hint}>{dragging&&picked.current?.item?'Drop here to take it out of the day.':'Drag an idea into the plan.'}</p>:null}
    {available.length||search||category!=='all'?<div className={styles.filters}><label><Search size={18}/><input aria-label="Find an idea to arrange" placeholder="Find an idea" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Type of idea to arrange" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All types</option>{Object.entries(categoryStyle).filter(([key])=>!isTransportCategory(key)).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></div>:null}
    </div>

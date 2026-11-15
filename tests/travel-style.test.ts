@@ -83,7 +83,7 @@ test('both actual Gemini request stages receive preferences, while extraction ha
  try{
   const state=appState(lance,trip);state.ideas=[];const work:Work={id:'mock',trip_id:trip,user_id:'l',kind:'research',brief:'A comfortable hotel',selected_ids:'[]',context:JSON.stringify(state),attempt:0};
   await runResearch(work,new AbortController().signal);assert.equal(calls.length,2);
-  for(const body of calls){assert.match(body,/Shared by Lance and Tina/);assert.match(body,/Step-free access/);assert.match(body,/mealPerPersonIncludingDrinks/);assert.match(body,/current request may explicitly override soft/);}
+  for(const body of calls){assert.match(body,/Shared travel preferences/);assert.match(body,/Step-free access/);assert.match(body,/mealPerPersonIncludingDrinks/);assert.match(body,/current request may explicitly override soft/);}
   calls.length=0;await runResearch({...work,kind:'extract'},new AbortController().signal);assert.equal(calls.length,2);
   assert.ok(JSON.parse(calls[0]).tools.some((tool:{googleSearch?:unknown})=>tool.googleSearch));
   for(const body of calls){assert.ok(!body.includes('Step-free access'));assert.ok(!body.includes('Shared by Lance and Tina'));assert.match(body,/Fill in the ONE selected saved idea/);assert.match(body,/opening hours/);}

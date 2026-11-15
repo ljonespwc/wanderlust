@@ -17,17 +17,26 @@ export function Scout({state,act,onJob}:{state:AppState;act:Act;onJob:(id:string
  const selectedIdeas=state.ideas.filter(i=>selected.includes(i.id)),compareProblem=selected.length>4?'Choose up to four ideas to compare.':new Set(selectedIdeas.map(i=>i.category)).size>1?'Choose ideas of one type to compare.':'';
  const history=scoutHistory(state.jobs);
  const noun=category==='all'||category==='other'?'ideas':category==='food'?'places to eat':scoutLabels[category].toLowerCase();
- return <section className="scout"><div className="section-heading"><h2>What are you looking for?</h2><Sparkles size={30}/></div>
- <div className="scout-compose"><ActionForm label={scoutActions[category]} busyLabel="Sending Scout out…" disabled={!state.aiReady||locating} secondary={selected.length>=2?<button type="submit" name="scoutAction" value="compare" formNoValidate className="text-button" disabled={!state.aiReady||Boolean(compareProblem)||locating}>Compare selected</button>:undefined} onSubmit={async f=>{
+ function chooseCategory(next:ScoutForm['category']){
+  setLocationError('');
+  setForm({...form,category:next,area:form.near?'':area,near:undefined,selected:scoutSelection(state.ideas,next,selected)});
+ }
+ return <section className="scout"><div className="section-heading"><h2>Let’s find some ideas for your trip.</h2><Sparkles size={30}/></div>
+ <div className="scout-compose"><ActionForm label={scoutActions[category]} busyLabel="Sending Scout out…" disabled={!state.aiReady||locating} secondary={selected.length>=2?<button type="submit" name="scoutAction" value="compare" className="text-button" disabled={!state.aiReady||Boolean(compareProblem)||locating}>Compare selected</button>:undefined} onSubmit={async f=>{
   const compare=f.get('scoutAction')==='compare',scope={category,area:area.trim(),...(category==='food'&&form.near?{near:form.near}:{})};
+  if(!scope.area)throw new Error('Add a town, region, or neighbourhood.');
   const r=await act('createJob',{trip_id:state.trip!.id,kind:compare?'compare':'research',brief:scoutBrief(scope,brief,compare),selected_ids:selected,scout:scope});clear();onJob(String(r.jobId));
  }}>
- <div className="scout-fields"><label>Kind of idea<select value={category} onChange={e=>{const next=e.target.value as ScoutForm['category'];setLocationError('');setForm({...form,category:next,area:form.near?'':area,near:undefined,selected:scoutSelection(state.ideas,next,selected)});}}>{Object.entries(scoutLabels).filter(([value])=>!isTransportCategory(value)).map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
-
- <label>Whereabouts?<input value={area} onChange={e=>setForm({...form,area:e.target.value,near:undefined})} placeholder="A town, region, or neighbourhood" required maxLength={200}/></label></div>
+ <fieldset className="scout-categories"><legend className="sr-only">Kind of idea</legend>
+ {(Object.entries(scoutLabels) as [ScoutForm['category'],string][]).filter(([value])=>!isTransportCategory(value)).map(([value,label])=>{
+  const Icon=value==='all'?Sparkles:categoryStyle[value].Icon;
+  return <label className={`scout-category category-${value}`} key={value}><input className="sr-only" type="radio" name="scout-category" value={value} checked={category===value} onChange={()=>chooseCategory(value)}/><span className="scout-category-button"><Icon size={25} aria-hidden="true"/>{label}</span></label>;
+ })}
+ </fieldset>
+ <label>Where should Scout look?<input value={area} onChange={e=>setForm({...form,area:e.target.value,near:undefined})} placeholder="A town, region, or neighbourhood" required maxLength={200}/></label>
  {category==='food'?<button className="text-button dining-locate" type="button" onClick={locate} disabled={locating}><Navigation size={17}/>{locating?'Finding you…':'Use my location'}</button>:null}
  {locationError?<p className="form-error" role="alert">{locationError}</p>:null}
- <label>Anything in mind? <span>(optional)</span><textarea value={brief} onChange={e=>setForm({...form,brief:e.target.value})} placeholder={scoutExamples[category]} rows={3} maxLength={3000}/></label>
+ <label>What do you have in mind? <span>(optional)</span><textarea value={brief} onChange={e=>setForm({...form,brief:e.target.value})} placeholder={scoutExamples[category]} rows={3} maxLength={3000}/></label>
  {groups.loved.length||groups.others.length?<details className="scout-saved"><summary>Saved ideas for inspiration{selected.length?<span aria-live="polite">{selected.length} selected</span>:null}</summary>
  {([{title:'Loved',ideas:groups.loved},{title:`${groups.loved.length?'Other saved':'Saved'} ${noun}`,ideas:groups.others}]).filter(g=>g.ideas.length).map(g=><fieldset key={g.title}><legend>{g.title}</legend>{g.ideas.map(i=>{const Icon=categoryStyle[i.category].Icon;return <label className="scout-choice" key={i.id}><input type="checkbox" checked={selected.includes(i.id)} disabled={selected.length>=20&&!selected.includes(i.id)} onChange={e=>setForm({...form,selected:e.target.checked?[...selected,i.id]:selected.filter(id=>id!==i.id)})}/><span className={`scout-choice-art category-${i.category}`} aria-hidden="true"><Icon size={25}/></span><span className="scout-choice-copy"><strong>{hasPriority(i)?<Star className="priority-mark" size={16} fill="currentColor" aria-label="Trip priority"/>:null}{i.title}</strong>{i.location?<span>{i.location}</span>:null}</span></label>;})}</fieldset>)}
  </details>:null}

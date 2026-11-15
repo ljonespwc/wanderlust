@@ -53,7 +53,7 @@ test('reviewed capture saves one human find with sources and the final edited fi
  const t=trip(),c=candidate(t),capture={title:'My museum idea',category:'activity',url:'',location:'Porto',note:'My own note.',details:{}};
  db().prepare('UPDATE ai_jobs SET context=? WHERE id=?').run(JSON.stringify({capture}),c.jobId);
  const sources=[{title:'Museum website',url:'https://www.serralves.pt/'}];db().prepare('UPDATE ai_candidates SET sources=? WHERE id=?').run(JSON.stringify(sources),c.candidateId);
- const values={id:c.candidateId,title:'Serralves and its gardens',category:'activity',url:'https://www.serralves.pt/',location:'Porto, Portugal',note:'My own note.',details:{duration:'An afternoon'}};
+ const values={id:c.candidateId,same_subject:true,title:'Serralves and its gardens',category:'activity',url:'https://www.serralves.pt/',location:'Porto, Portugal',note:'My own note.',details:{duration:'An afternoon'}};
  const saved=mutate(lance,{action:'acceptCandidate',data:values});assert.equal(mutate(lance,{action:'acceptCandidate',data:values}).ideaId,saved.ideaId);
  const state=appState(lance,t),i=state.ideas[0];assert.equal(state.ideas.length,1);assert.equal(i.origin,'human');assert.equal(i.enriched,1);assert.equal(i.note,values.note);assert.equal(i.category,'activity');assert.equal(i.url,values.url);assert.deepEqual(i.sources,sources);assert.equal(i.details.duration,'An afternoon');assert.equal(i.booked,0);assert.equal(i.reactions.length,0);
 });

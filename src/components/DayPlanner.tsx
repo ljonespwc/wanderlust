@@ -1,5 +1,7 @@
 'use client';
-import {dayName} from '@/lib/day-order';
+import {calendarDayTitle,dayLabel,dayName} from '@/lib/day-order';
+import {suggestionSubjectEdited} from '@/lib/suggestion-subject';
+import {SuggestionSubject} from './SuggestionSubject';
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { ArrowDown, ArrowUp, Check, LockKeyhole, Plus, Sparkles, X } from 'lucide-react';
 import { ActionForm, field,  type Act } from './shared';
@@ -76,8 +78,11 @@ export function DayDraftEditor({job,state,act,onSaved,onStarted}:{job:Job;state:
  useEffect(()=>()=>{void flush().catch(()=>{});},[flush]);
  useEffect(()=>{if(JSON.stringify(draft)===saved.current)return;setSaveState('unsaved');const timer=setTimeout(()=>void flush().catch(()=>{}),750);return()=>clearTimeout(timer);},[draft,flush]);
  useEffect(()=>{const warn=(event:BeforeUnloadEvent)=>{if(pending.current||JSON.stringify(latest.current)!==saved.current){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
- const stale=job.trip_revision!==state.trip!.revision;
+ const stale=Boolean(job.plan_conflict);
+ const [reviewRevision,setReviewRevision]=useState<number|null>(null);
+ const reviewed=reviewRevision===state.trip!.revision;
  const current=state.dayItems.filter(s=>s.day_id===job.planning!.day_id);
+ const currentDay=state.days.find(d=>d.id===job.planning!.day_id);
  const fixed=current.filter(s=>state.ideas.some(i=>i.id===s.idea_id&&i.booked));
  const removed=current.filter(item=>!draft.stops.some(s=>ideaFor(s,state)?.id===item.idea_id));
  const added=draft.stops.filter(s=>!current.some(item=>item.idea_id===ideaFor(s,state)?.id));
@@ -90,12 +95,13 @@ export function DayDraftEditor({job,state,act,onSaved,onStarted}:{job:Job;state:
   {job.summary?<p className="draft-summary">{job.summary}</p>:null}
   <fieldset className="draft-fields" disabled={busy}>
    <div className="form-row"><label>Day name <span>(optional)</span><input placeholder="A day exploring downtown" value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})} maxLength={120}/></label><label>Date <span>(optional)</span><input type="date" value={draft.date||''} readOnly={fixed.length>0} onChange={e=>setDraft({...draft,date:e.target.value||null})}/></label></div>
-   {job.planning!.day_id?<div className="draft-comparison"><p>{added.length} added · {removed.length} left in Ideas</p><details><summary>Compare with the current day</summary><ol>{current.map(s=><li key={s.id}>{s.timing?s.timing+' · ':''}{state.ideas.find(i=>i.id===s.idea_id)?.title}{fixed.includes(s)?' · Booked':''}</li>)}</ol>{removed.length?<p>Back in Ideas: {removed.map(s=>state.ideas.find(i=>i.id===s.idea_id)?.title).join(', ')}.</p>:null}</details></div>:null}
+   {job.planning!.day_id?<div className="draft-comparison"><p>{added.length} added · {removed.length} left in Ideas</p><details open={reviewed||undefined}><summary>Compare with the current day</summary>{currentDay?<p>{dayLabel(currentDay)} · {currentDay.date?calendarDayTitle(currentDay.date):'Date flexible'}</p>:null}{current.length?<ol>{current.map(s=><li key={s.id}>{s.timing?s.timing+' · ':''}{state.ideas.find(i=>i.id===s.idea_id)?.title}{fixed.includes(s)?' · Booked':''}</li>)}</ol>:<p>No stops yet.</p>}{removed.length?<p>Back in Ideas: {removed.map(s=>state.ideas.find(i=>i.id===s.idea_id)?.title).join(', ')}.</p>:null}</details></div>:null}
    <MotionList className="draft-stops">{draft.stops.map((stop,index)=>{
     const idea=ideaFor(stop,state),booked=Boolean(idea?.booked),candidate=state.candidates.find(c=>c.id===stop.candidate_id);
     return <article className={`draft-stop${booked?' fixed-stop':''}`} key={stopKey(stop)} data-motion-key={stopKey(stop)}>
      <div className="draft-stop-number">{booked?<LockKeyhole size={20}/>:String(index+1).padStart(2,'0')}</div>
      <div className="draft-stop-main"><label className="sr-only" htmlFor={`draft-title-${index}`}>Stop {index+1} name</label>{idea?<h3>{idea.title}</h3>:<input id={`draft-title-${index}`} value={stop.title} maxLength={160} onChange={e=>patch(index,{title:e.target.value})}/>}
+      {!idea&&candidate&&suggestionSubjectEdited(candidate,{...candidate,title:stop.title})?<SuggestionSubject value={stop.same_subject===true?'same':stop.same_subject===false?'different':''} onChange={value=>patch(index,{same_subject:value==='same'?true:value==='different'?false:undefined})}/>:null}
       <label className="draft-timing">{booked?'Booked':'Time'}<input aria-label={`Time for ${idea?.title||stop.title}`} value={stop.timing} readOnly={booked} onChange={e=>patch(index,{timing:e.target.value})} placeholder="Whenever suits you" maxLength={120}/></label>
       {candidate?<details><summary>Why here?</summary><p>{candidate.reason}</p>{candidate.gaps?<p>{candidate.gaps}</p>:null}</details>:null}
      </div>
@@ -106,11 +112,11 @@ export function DayDraftEditor({job,state,act,onSaved,onStarted}:{job:Job;state:
    {choices.length?<label className="draft-add"><span><Plus size={18}/>Add a stop</span><select aria-label="Add a stop to the draft" value="" onChange={e=>{const stop=choices.find(s=>stopKey(s)===e.target.value);if(stop)setDraft({...draft,stops:[...draft.stops,stop]});}}><option value="">Choose an idea or suggestion</option>{choices.map(s=><option key={stopKey(s)} value={stopKey(s)}>{s.title}</option>)}</select></label>:null}
    {fixed.length?<p className="planner-note"><LockKeyhole size={16}/>Booked stops keep their day and time.</p>:null}
   </fieldset>
-  {stale?<p className="form-error">The trip has changed. Ask Scout to refresh this draft before adding it.</p>:null}
+  {stale?<p className="form-error">The plan changed. Compare the current day before saving these changes.</p>:null}
   {error?<p className="form-error" role="alert">{error}</p>:null}
-  <div className="draft-footer"><button className="primary" disabled={busy||stale||draft.stops.some(s=>!s.title.trim())} onClick={()=>void run(async()=>{await flush();const result=await act('applyDayDraft',{job_id:job.id,version:version.current,draft:latest.current});clearDraft(draftKey);onSaved(String(result.dayId));})}><Check size={19}/>{busy?'Saving…':job.planning!.day_id?'Save these changes':'Add to the plan'}</button></div>
+  <div className="draft-footer"><button className="primary" disabled={busy||draft.stops.some(s=>!s.title.trim())} onClick={()=>void run(async()=>{if(stale&&!reviewed){setReviewRevision(state.trip!.revision);return;}await flush();const result=await act('applyDayDraft',{job_id:job.id,version:version.current,draft:latest.current,...(reviewed?{confirm_revision:reviewRevision}:{})});clearDraft(draftKey);onSaved(String(result.dayId));})}><Check size={19}/>{busy?'Saving…':stale&&!reviewed?'Review changes':reviewed?'Save reviewed changes':job.planning!.day_id?'Save these changes':'Add to the plan'}</button></div>
   <p className="draft-save-state" role="status">{saveState==='saving'?'Saving draft…':saveState==='saved'?'Draft saved':'Unsaved changes'}</p>
   {saveState==='unsaved'&&error?<div className="draft-save-recovery"><button className="text-button" disabled={busy} onClick={()=>void flush().catch(()=>{})}>Try saving again</button><button className="text-button" disabled={busy} onClick={()=>{latest.current=initialDraft(job,state);saved.current=JSON.stringify(latest.current);version.current=job.planning!.version;setDraft(latest.current);clearDraft(draftKey);setError('');setSaveState('saved');}}>Reset to saved draft</button></div>:null}
-  <div className="draft-refine"><button className="text-button" disabled={busy} onClick={()=>setRefine(!refine)}><Sparkles size={18}/>{stale?'Refresh with Scout':'Ask Scout to change something'}</button>{refine?<ActionForm label="Try that" disabled={busy||!state.aiReady} onSubmit={async()=>{setBusy(true);try{await flush();const r=await act('createJob',{trip_id:state.trip!.id,kind:'day',brief:brief||'Refresh this draft using the latest trip. Keep my edits where possible.',selected_ids:job.selected_ids.filter(id=>state.ideas.some(i=>i.id===id&&!isPassed(i))),parent_id:job.id,planning:{day_id:job.planning!.day_id,title:latest.current.title,date:latest.current.date,draft:latest.current}});clearBrief();onStarted(String(r.jobId));}finally{if(mounted.current)setBusy(false);}}}><label className="sr-only" htmlFor="refine-day">What would you change?</label><textarea id="refine-day" value={brief} onChange={e=>setBrief(e.target.value)} maxLength={4000} placeholder="Less walking. A different lunch spot. More time by the water." rows={2}/></ActionForm>:null}</div>
+  <div className="draft-refine"><button className="text-button" disabled={busy} onClick={()=>setRefine(!refine)}><Sparkles size={18}/>Ask Scout to change something</button>{refine?<ActionForm label="Try that" disabled={busy||!state.aiReady} onSubmit={async()=>{setBusy(true);try{await flush();const r=await act('createJob',{trip_id:state.trip!.id,kind:'day',brief:brief||'Refresh this draft using the latest trip. Keep my edits where possible.',selected_ids:job.selected_ids.filter(id=>state.ideas.some(i=>i.id===id&&!isPassed(i))),parent_id:job.id,planning:{day_id:job.planning!.day_id,title:latest.current.title,date:latest.current.date,draft:latest.current}});clearBrief();onStarted(String(r.jobId));}finally{if(mounted.current)setBusy(false);}}}><label className="sr-only" htmlFor="refine-day">What would you change?</label><textarea id="refine-day" value={brief} onChange={e=>setBrief(e.target.value)} maxLength={4000} placeholder="Less walking. A different lunch spot. More time by the water." rows={2}/></ActionForm>:null}</div>
  </section>;
 }

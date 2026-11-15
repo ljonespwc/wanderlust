@@ -2,6 +2,7 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {hashPassword} from 'better-auth/crypto';
 import {z} from 'zod';
 import {db,now} from './db';
+import {emailReady} from './email';
 import {HttpError} from './errors';
 import {requireOwner,requireTrip,isMember} from './access';
 import {emailSchema,tokenHash,insertAccount,checkWritable} from './accounts';
@@ -53,6 +54,7 @@ export function invitationInfo(token:string){
 }
 export async function acceptInvitation(token:string,user:{id:string;email:string}|null,details?:{name:string;password:string}){
  const first=invitation(token);
+ if(emailReady()&&(!user||!db().prepare('SELECT 1 FROM user WHERE id=? AND lower(email)=? AND emailVerified=1').get(user.id,first.email)))throw new HttpError('Verify the email on this invitation before joining.',403);
  const existing=db().prepare('SELECT id FROM user WHERE lower(email)=?').get(first.email) as {id:string}|undefined;
  if(existing&&(!user||user.id!==existing.id||user.email.toLowerCase()!==first.email))throw new HttpError('Sign in with the email on this invitation to join.',403);
  if(!existing&&user)throw new HttpError('Sign out before setting up the invited account.',409);

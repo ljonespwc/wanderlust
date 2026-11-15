@@ -18,6 +18,32 @@ test('structured property photos are supported without taking organisation logos
  const html=`<script type="application/ld+json">${JSON.stringify({'@graph':[{'@type':'Organization',image:'/brand.jpg'},{'@type':'VacationRental',image:[{'@type':'ImageObject',contentUrl:'/pool.jpg'},'/room.jpg']}]})}</script><script type="application/ld+json">invalid</script>`;
  assert.deepEqual(previewImageUrls(html,'https://example.com/stay'),['https://example.com/pool.jpg','https://example.com/room.jpg']);
 });
+test('lazy-loaded hero slide photos are found without importing decorative layers or unrelated ads',()=>{
+ const html=`<img src="/ad.jpg"><rs-module><rs-slides>
+  <rs-slide><img class="rev-slidebg" src="/dummy.png" data-lazyload="//example.com/Whaler-Slide.jpg"></rs-slide>
+  <rs-slide><img class="rev-slidebg" src="/dummy.png" data-lazyload="/Whaler-Slide.jpg"></rs-slide>
+  <rs-slide><img class="rev-slidebg" data-src="/pool.jpg"></rs-slide>
+  <rs-slide><img class="rev-slidebg" src="/dummy.png"></rs-slide>
+  </rs-slides><rs-layer><img src="/frame.png"></rs-layer></rs-module>`;
+ assert.deepEqual(previewImageUrls(html,'https://example.com/stay'),['https://example.com/Whaler-Slide.jpg','https://example.com/pool.jpg']);
+});
+test('script-defined hotel galleries use their declared size and decode URLs without executing scripts',()=>{
+ const html=`<img src="/promotion.jpg"><script>const unrelated={}; unrelated.images=[{url:"/advert.jpg"}];</script>
+  <div class="hotel-gallery-container"><div id="hotelGallery"></div><script>
+   const dataGalleryhotelGallery={};
+   dataGalleryhotelGallery.images=[{url:"/.imaging/{SIZE}/Honua-Kai-&amp;-Spa-Pool.jpg",altText:"Pool"},{url:"/aerial.jpg",altText:"Aerial"}];
+   dataGalleryhotelGallery.sizes={small:"300x",large:"800x",xlarge:"1200x"};
+   throw new Error('This must never execute');
+  </script></div>`;
+ assert.deepEqual(previewImageUrls(html,'https://example.com/hotel'),['https://example.com/.imaging/800x/Honua-Kai-&-Spa-Pool.jpg','https://example.com/aerial.jpg']);
+});
+test('gallery fallbacks preserve metadata priority, enforce the bound, and reject unsafe or incomplete URLs',()=>{
+ const gallery=`<div class="hotel-gallery-container"><script>g.images=[
+  {url:"http://127.0.0.1/private.jpg"},{url:"/logo.png"},{url:"/unknown/{SIZE}/pool.jpg"},
+  {url:location.href},{url:"/pool.jpg"},{url:"/room.jpg"},{url:"/garden.jpg"},{url:"/beach.jpg"}
+ ]; other.sizes={large:"800x"};</script></div>`;
+ assert.deepEqual(previewImageUrls('<meta property="og:image" content="/chosen.jpg">'+gallery,'https://example.com/hotel'),['https://example.com/chosen.jpg','https://example.com/pool.jpg','https://example.com/room.jpg','https://example.com/garden.jpg']);
+});
 test('tiny images, banners and very narrow images are not treated as useful card photos',()=>{
  assert.equal(usablePreviewSize(1200,800),true);assert.equal(usablePreviewSize(800,1000),true);
  assert.equal(usablePreviewSize(180,180),false);assert.equal(usablePreviewSize(1500,240),false);assert.equal(usablePreviewSize(400,1000),false);assert.equal(usablePreviewSize(),false);

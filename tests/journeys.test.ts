@@ -223,7 +223,7 @@ test('editing a suggestion saves the explanation and location without losing AI 
  const j=String(act('createJob',{trip_id:t,kind:'research',brief:'Find a condo'}).jobId),c=randomUUID();
  db().prepare("UPDATE ai_jobs SET status='ready' WHERE id=?").run(j);
  db().prepare('INSERT INTO ai_candidates(id,job_id,trip_id,title,category,location,reason,details,sources,evidence_date,position) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c,j,t,'A condo','stay','Old area','Old reason','{}','[]',now(),1);
- const saved=String(act('acceptCandidate',{id:c,title:'Our condo option',location:'Racquet Club',note:'A kitchen for breakfast.'}).ideaId);
+ const saved=String(act('acceptCandidate',{id:c,same_subject:true,title:'Our condo option',location:'Racquet Club',note:'A kitchen for breakfast.'}).ideaId);
  const idea=appState(person,t).ideas.find(i=>i.id===saved)!;
  assert.equal(idea.title,'Our condo option');assert.equal(idea.location,'Racquet Club');assert.equal(idea.note,'A kitchen for breakfast.');assert.equal(idea.origin,'ai');
  assert.deepEqual(idea.reactions,[]);

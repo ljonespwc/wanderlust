@@ -12,7 +12,6 @@
     "worker": "tsx --env-file=.env.local src/worker.ts",
     "test": "tsx --test tests/*.test.ts",
     "backup": "tsx --env-file=.env.local scripts/backup.ts",
-    "provision": "tsx --env-file=.env.local scripts/provision.ts",
     "invite": "tsx --env-file=.env.local scripts/invite.ts",
     "notifications": "tsx --env-file=.env.local src/notification-worker.ts",
     "setup:push": "tsx --env-file=.env.local scripts/setup-push.ts",

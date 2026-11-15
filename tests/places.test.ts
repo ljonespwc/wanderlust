@@ -294,6 +294,8 @@ test('authenticated map config is free of estimates and pins remain trip-scoped'
   const pin=await post({action:'pin',trip_id:trip,entity_id:idea});assert.equal(pin.status,200);assert.deepEqual(await pin.json(),{location:{lat:41.1,lng:-8.6}});assert.equal(calls,1);
   const other=String(act('createTrip',{title:'Different trip'}).tripId);
   assert.equal((await post({action:'pin',trip_id:other,entity_id:idea})).status,404);assert.equal(calls,1);
+  const located=await post({action:'locate',trip_id:trip,entity_id:idea});assert.equal(located.status,200);assert.equal((await located.json()).id,placeId);assert.equal(calls,1);
+  assert.equal((await post({action:'locate',trip_id:other,entity_id:idea})).status,404);assert.equal(calls,1);
  }finally{global.fetch=original;delete process.env.GOOGLE_MAPS_BROWSER_KEY;}
 });
 test('broad outings search their area and exact venues keep their name',()=>{

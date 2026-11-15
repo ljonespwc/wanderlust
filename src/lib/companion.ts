@@ -64,28 +64,42 @@ export function recordActivity(e:Event){
   }else db().prepare('INSERT INTO activity(trip_id,actor_id,recipient_id,kind,entity_id,title,detail,baseline,latest,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(e.tripId,e.actorId,recipient.id,e.kind,e.entityId,e.title,e.detail||'',e.baseline||'',e.latest||'',stamp,stamp);
  }
 }
-// Small app: snapshot only user-owned planning tables, within the write transaction.
+// Snapshot only the affected trip, inside the mutation transaction.
 type Row=Record<string,string|number|null>;
 const contentTables=['trips','ideas','reactions','comments','trip_days','day_items'] as const;
-export function captureContent(){return Object.fromEntries(contentTables.map(t=>[t,db().prepare(`SELECT * FROM ${t}`).all()])) as Record<typeof contentTables[number],Row[]>;}
+export function captureContent(tripId?:string){
+ const empty=():Record<typeof contentTables[number],Row[]>=>({trips:[],ideas:[],reactions:[],comments:[],trip_days:[],day_items:[]});
+ if(!tripId)return empty();
+ requireTrip(tripId);
+ const queries={trips:'SELECT * FROM trips WHERE id=?',ideas:'SELECT * FROM ideas WHERE trip_id=?',
+  reactions:'SELECT r.* FROM reactions r JOIN ideas i ON i.id=r.idea_id WHERE i.trip_id=?',
+  comments:'SELECT c.* FROM comments c JOIN ideas i ON i.id=c.idea_id WHERE i.trip_id=?',
+  trip_days:'SELECT * FROM trip_days WHERE trip_id=?',
+  day_items:'SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=?'};
+ return Object.fromEntries(contentTables.map(t=>[t,db().prepare(queries[t]).all(tripId)])) as ReturnType<typeof empty>;
+}
 export function recordContentChanges(user:Person,before:ReturnType<typeof captureContent>,after:ReturnType<typeof captureContent>,daySetupTripId?:string){
+ const index=(rows:Row[],key='id')=>new Map(rows.map(row=>[row[key],row]));
+ const oldTrips=index(before.trips),oldIdeas=index(before.ideas),ideas=index(after.ideas),oldComments=index(before.comments),oldDays=index(before.trip_days),oldItems=index(before.day_items,'idea_id'),newItems=index(after.day_items,'idea_id');
+ const group=(rows:Row[])=>{const groups=new Map<Row['idea_id'],Row[]>();for(const row of rows){const group=groups.get(row.idea_id)||[];group.push(row);groups.set(row.idea_id,group);}return groups;};
+ const oldReactions=group(before.reactions),newReactions=group(after.reactions);
  const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
  const fields=(r:Row,keys:string[])=>keys.map(k=>r[k]);
  const event=(tripId:unknown,kind:string,entityId:unknown,title:unknown,detail='')=>recordActivity({tripId:String(tripId),actorId:user.id,kind,entityId:String(entityId),title:String(title),detail});
- for(const t of after.trips){const old=before.trips.find(x=>x.id===t.id);if(!old||!equal(fields(old,['title','destination','description','start_date','end_date','archived']),fields(t,['title','destination','description','start_date','end_date','archived'])))event(t.id,'trip',t.id,t.title);}
+ for(const t of after.trips){const old=oldTrips.get(t.id);if(!old||!equal(fields(old,['title','destination','description','start_date','end_date','archived']),fields(t,['title','destination','description','start_date','end_date','archived'])))event(t.id,'trip',t.id,t.title);}
  for(const i of after.ideas){
-  const old=before.ideas.find(x=>x.id===i.id);
+  const old=oldIdeas.get(i.id);
   if(!old){event(i.trip_id,'idea',i.id,i.title);updateGuide(user.id,{added:true});}
   else if(!equal(fields(old,['title','category','url','location','note','details','booked','sources']),fields(i,['title','category','url','location','note','details','booked','sources'])))event(i.trip_id,old.booked!==i.booked?'booking':'edit',i.id,i.title,old.booked!==i.booked?(i.booked?'recorded a booking for':'removed the booking from'):'');
  }
- for(const c of after.comments.filter(c=>!before.comments.some(x=>x.id===c.id))){const i=after.ideas.find(i=>i.id===c.idea_id)!;event(i.trip_id,'comment',i.id,i.title);}
+ for(const c of after.comments.filter(c=>!oldComments.has(c.id))){const i=ideas.get(c.idea_id)!;event(i.trip_id,'comment',i.id,i.title);}
  // Compare shared priority once per idea, alongside only the actor's response.
  for(const id of new Set([...before.reactions,...after.reactions].map(r=>r.idea_id))){
-  const previous=before.reactions.filter(r=>r.idea_id===id),current=after.reactions.filter(r=>r.idea_id===id);
+  const previous=oldReactions.get(id)||[],current=newReactions.get(id)||[];
   const baseline={response:previous.find(r=>r.user_id===user.id)?.response||null,must_do:previous.some(r=>r.must_do)?1:0};
   const latest={response:current.find(r=>r.user_id===user.id)?.response||null,must_do:current.some(r=>r.must_do)?1:0};
   if(equal(baseline,latest))continue;
-  const i=after.ideas.find(x=>x.id===id);if(!i)continue;
+  const i=ideas.get(id);if(!i)continue;
   const people=tripPeople(String(i.trip_id));
   const both=people.length===2&&people.every(p=>current.some(r=>r.user_id===p.id&&r.response==='love'));
   const wasBoth=people.length===2&&people.every(p=>previous.some(r=>r.user_id===p.id&&r.response==='love'));
@@ -97,10 +111,10 @@ export function recordContentChanges(user:Person,before:ReturnType<typeof captur
   if(latest.response!==baseline.response&&latest.response)updateGuide(user.id,{reacted:true});
  }
  if(daySetupTripId){
-  const added=after.trip_days.filter(d=>d.trip_id===daySetupTripId&&!before.trip_days.some(old=>old.id===d.id));
+  const added=after.trip_days.filter(d=>d.trip_id===daySetupTripId&&!oldDays.has(d.id));
   if(added.length)event(daySetupTripId,'day',added[0].id,`${added.length} ${added.length===1?'day':'days'}`,'set up');
  }
- for(const d of after.trip_days){if(d.trip_id===daySetupTripId)continue;const old=before.trip_days.find(x=>x.id===d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,dayLabel({title:String(d.title),date:d.date?String(d.date):null,position:Number(d.position)}),old?'updated':'added a day:');}
+ for(const d of after.trip_days){if(d.trip_id===daySetupTripId)continue;const old=oldDays.get(d.id);if(!equal(old,d))event(d.trip_id,'day',d.id,dayLabel({title:String(d.title),date:d.date?String(d.date):null,position:Number(d.position)}),old?'updated':'added a day:');}
  const ids=new Set([...before.day_items,...after.day_items].map(x=>x.idea_id));
- for(const id of ids){const old=before.day_items.find(x=>x.idea_id===id),next=after.day_items.find(x=>x.idea_id===id);if(equal(old,next))continue;const i=after.ideas.find(x=>x.id===id)!;event(i.trip_id,'schedule',i.id,i.title,next?'changed the plan for':'unscheduled');}
+ for(const id of ids){const old=oldItems.get(id),next=newItems.get(id);if(equal(old,next))continue;const i=ideas.get(id)!;event(i.trip_id,'schedule',i.id,i.title,next?'changed the plan for':'unscheduled');}
 }

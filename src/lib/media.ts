@@ -10,6 +10,7 @@ import { publicGet } from './public-fetch';
 import {previewImageUrls,usablePreviewSize} from './image-preview';
 import {attachCandidatePhoto,candidatePhoto} from './candidate-photo-store';
 import {loadSourcePhoto} from './source-photo';
+import {photoAttemptFresh,type PhotoAttempt} from './photo-attempt';
 import type {Candidate,Media} from './types';
 export async function saveImage(bytes:Buffer,tripId:string,ideaId:string|null,alt:string,source='',actorId?:string,makeCover=false,candidateId?:string) {
   if(maintenance())throw new HttpError('A backup is in progress. Please try again shortly.',503);
@@ -48,7 +49,7 @@ export async function saveImage(bytes:Buffer,tripId:string,ideaId:string|null,al
 export async function previewIdea(ideaId:string) {
   const idea=getIdea(ideaId);
   const candidate=db().prepare('SELECT id FROM ai_candidates WHERE idea_id=? AND target_idea_id IS NULL LIMIT 1').get(ideaId) as {id:string}|undefined;
-  if(candidate){await previewCandidate(candidate.id);return {message:'Saved. Your Scout photo stays with this idea.'};}
+  if(candidate&&JSON.parse(idea.details as unknown as string)._candidateSubjectChanged!=='1'){await previewCandidate(candidate.id);return {message:'Saved. Your Scout photo stays with this idea.'};}
   if(!idea.url)return {message:'Your idea is saved. Add a photo whenever you like.'};
   if(db().prepare('SELECT id FROM media WHERE idea_id=?').get(ideaId))return {message:'Your idea already has a photo.'};
   try{
@@ -83,19 +84,25 @@ export async function previewCandidate(candidateId:string,load=loadSourcePhoto):
  if(existing)return existing;
  // Authorize each caller before sharing an in-flight lookup or a cached result.
  if(pendingPhotos.has(c.id))return pendingPhotos.get(c.id)!;
- if(db().prepare('SELECT 1 FROM candidate_photos WHERE candidate_id=?').get(c.id))return candidatePhoto(c.id);
+ const attempt=db().prepare('SELECT * FROM candidate_photos WHERE candidate_id=?').get(c.id) as PhotoAttempt|undefined;
+ if(photoAttemptFresh(attempt,c.url))return candidatePhoto(c.id);
  if(maintenance())throw new HttpError('A backup is in progress. Try again shortly.',503);
- db().prepare('INSERT INTO candidate_photos(candidate_id,attempted_at) VALUES (?,?)').run(c.id,now());
+ const attempts=attempt?.source_url===c.url&&Date.now()-Date.parse(attempt.attempted_at)<86_400_000?attempt.attempts+1:1;
+ db().prepare(`INSERT INTO candidate_photos(candidate_id,attempted_at,status,source_url,attempts) VALUES (?,?,'pending',?,?)
+  ON CONFLICT(candidate_id) DO UPDATE SET attempted_at=excluded.attempted_at,status='pending',source_url=excluded.source_url,attempts=excluded.attempts,media_id=NULL`).run(c.id,now(),c.url,attempts);
  const pending=(async()=>{
   try {
    const photo=await load(c.url);
+   const current=db().prepare('SELECT url FROM ai_candidates WHERE id=?').get(c.id) as {url:string}|undefined;
+   if(!current||current.url!==c.url)return null;
    if(photo)await saveImage(photo.bytes,c.trip_id,null,c.title,photo.source,undefined,false,c.id);
+   db().prepare('UPDATE candidate_photos SET status=? WHERE candidate_id=? AND source_url=?').run(photo?'ready':'empty',c.id,c.url);
    // Saving or a manual photo upload may have happened during the download.
    const latest=db().prepare('SELECT idea_id,existing_idea_id FROM ai_candidates WHERE id=?').get(c.id) as Candidate|undefined;
    if(!latest)return null;
    getTrip(c.trip_id);
    return savedPhoto(latest.idea_id||latest.existing_idea_id)||candidatePhoto(c.id);
-  }catch{return null;}
+  }catch{db().prepare("UPDATE candidate_photos SET status='error' WHERE candidate_id=? AND source_url=?").run(c.id,c.url);return null;}
  })();
  pendingPhotos.set(c.id,pending);
  try{return await pending;}finally{pendingPhotos.delete(c.id);}

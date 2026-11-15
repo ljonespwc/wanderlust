@@ -1,5 +1,8 @@
 'use client';
+import {HttpError} from '@/lib/errors';
 import {dayLabel} from '@/lib/day-order';
+import {suggestionSubjectEdited} from '@/lib/suggestion-subject';
+import {SuggestionSubject} from './SuggestionSubject';
 import {useEffect,useRef,useState} from 'react';
 import {RotateCcw,Sparkles,X} from 'lucide-react';
 import {ActionForm,field,type Act} from './shared';
@@ -38,14 +41,16 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine,showRe
 }
 function label(key:string){return key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());}
 export function DetailUpdate({candidate:c,target,act,embedded=false,googleRestaurant=false}:{candidate:Candidate;target:Idea;act:Act;embedded?:boolean;googleRestaurant?:boolean}){
+ const [reviewRevision,setReviewRevision]=useState<number|null>(null);
+ const review=reviewRevision===target.revision;
  const tips=hasRestaurantTips(c.details),fields=detailUpdateFields(c),preview=detailUpdatePreview(target.details,c);
  const changes=[...new Set([...Object.keys(target.details),...Object.keys(preview)])].filter(key=>!key.startsWith('_')&&!['evidenceDate','evidenceNotes','checkedAt','photoCredit'].includes(key)&&String(target.details[key]??'')!==String(preview[key]??''));
  if(c.status==='accepted')return null;
  return <article className={embedded?'scout-detail-update':'suggestion scout-detail-update'}>
   <div className="detail-review-heading"><h3><Sparkles size={20}/>Scout’s suggested updates</h3><span>Not saved yet</span></div>
   <PracticalFacts idea={target} details={preview} googleRestaurant={googleRestaurant}/>
-  {changes.length?<details className="detail-changes"><summary>See changes</summary><dl className="scout-detail-facts">{changes.map(key=><div key={key}><dt>{practicalLabel(key)}</dt><dd><span className="scout-previous-detail">Currently: {String(target.details[key]??'')||'Not added'}</span><span>Suggested: {String(preview[key]??'')||'Removed'}</span></dd></div>)}</dl></details>:null}
-  <ActionForm label={tips?'Save tips':'Save details'} onSubmit={async()=>{await act('acceptCandidate',{id:c.id,target_revision:target.revision,title:target.title,details:fields});}}>{null}</ActionForm>
+  {changes.length?<details className="detail-changes" open={review||undefined}><summary>See changes</summary><dl className="scout-detail-facts">{changes.map(key=><div key={key}><dt>{practicalLabel(key)}</dt><dd><span className="scout-previous-detail">Currently: {String(target.details[key]??'')||'Not added'}</span><span>Suggested: {String(preview[key]??'')||'Removed'}</span></dd></div>)}</dl></details>:null}
+  <ActionForm label={review?'Save reviewed details':tips?'Save tips':'Save details'} onSubmit={async()=>{try{await act('acceptCandidate',{id:c.id,target_revision:target.revision,title:target.title,details:fields,confirm_changes:review});}catch(e){if(e instanceof HttpError&&e.code==='DETAILS_CHANGED')setReviewRevision(target.revision);throw e;}}}>{null}</ActionForm>
  </article>;
 }
 function Suggestion({candidate:c,state,act,onOpen,onDay,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onMore:()=>void}){
@@ -53,6 +58,8 @@ function Suggestion({candidate:c,state,act,onOpen,onDay,onMore}:{candidate:Candi
  return target?<DetailUpdate candidate={c} target={target} act={act} googleRestaurant={target.category==='food'&&Boolean(savedPlaceId(target.details))&&state.mapsReady}/>:<NewSuggestion candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onMore={onMore}/>;
 }
 function NewSuggestion({candidate:c,state,act,onOpen,onDay,onMore}:{candidate:Candidate;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onMore:()=>void}){
+ const [subject,setSubject]=useState({title:c.title,location:c.location,category:c.category,url:c.url}),[subjectChoice,setSubjectChoice]=useState('');
+ const subjectEdited=suggestionSubjectEdited(c,subject);
  const [review,setReview]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const article=useRef<HTMLElement>(null),wasReview=useRef(false);
  useEffect(()=>{if(review)article.current?.querySelector<HTMLElement>('form input:not([disabled])')?.focus();else if(wasReview.current)article.current?.querySelector<HTMLElement>('.suggestion-menu>summary,.suggestion-actions>button')?.focus();wasReview.current=review;},[review]);
@@ -60,7 +67,7 @@ function NewSuggestion({candidate:c,state,act,onOpen,onDay,onMore}:{candidate:Ca
  async function save(data:Record<string,unknown>={}){setBusy(true);setError('');try{const r=await act('acceptCandidate',{id:c.id,...data});void act('preview',{idea_id:r.ideaId}).catch(()=>{});setReview(false);}catch(e){setError((e as Error).message);throw e;}finally{setBusy(false);}}
  return <article ref={article} className="suggestion discover-suggestion"><SuggestionPhoto candidate={c} state={state}/><CategoryLabel category={c.category}/><div className="inline-editor-heading"><h3>{c.title}</h3>{review&&c.status!=='accepted'?<button className="icon-button" disabled={busy} aria-label="Close idea editor" onClick={()=>setReview(false)}><X size={20}/></button>:null}</div>{c.location?<p className="location">{c.location}</p>:null}<p>{c.reason}</p>{c.gaps?<p className="evidence-gap">{c.gaps}</p>:null}
   <details><summary>Practical details</summary><>{facts.length?facts.map(([k,v])=><div className="fact" key={k}><span>{label(k)}</span><strong>{String(v)}</strong></div>):<p className="muted">No practical details confirmed yet.</p>}</></details>
-  {review&&c.status!=='accepted'?<ActionForm draftKey={`${state.user.id}:candidate-edit:${c.id}`} label="Save idea" onSubmit={async f=>{const details={...c.details};for(const [key,value] of f.entries())if(key.startsWith('detail.'))details[key.slice(7)]=typeof c.details[key.slice(7)]==='number'?Number(value):String(value);await save({title:field(f,'title'),location:field(f,'location'),note:field(f,'note'),details});}}><label>Title<input name="title" defaultValue={c.title} required maxLength={160}/></label><label>Location<input name="location" defaultValue={c.location} maxLength={200}/></label><label>Why it appeals<textarea name="note" defaultValue={c.reason} maxLength={8000} rows={3}/></label>{Object.entries(c.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><label key={k}>{label(k)}<input name={`detail.${k}`} defaultValue={String(v??'')}/></label>)}</ActionForm>:null}
+  {review&&c.status!=='accepted'?<ActionForm draftKey={`${state.user.id}:candidate-edit:${c.id}`} label="Save idea" onSubmit={async f=>{const edited={...subject,title:field(f,'title'),location:field(f,'location')},changed=suggestionSubjectEdited(c,edited);if(changed&&!subjectChoice){setSubject(edited);throw new Error('Choose whether this is still the same place.');}const details={...c.details};for(const [key,value] of f.entries())if(key.startsWith('detail.'))details[key.slice(7)]=typeof c.details[key.slice(7)]==='number'?Number(value):String(value);await save({title:field(f,'title'),location:field(f,'location'),note:field(f,'note'),details,...(changed?{same_subject:subjectChoice==='same'}:{})});}}><label>Title<input name="title" defaultValue={c.title} onChange={e=>setSubject(s=>({...s,title:e.target.value}))} required maxLength={160}/></label><label>Location<input name="location" defaultValue={c.location} onChange={e=>setSubject(s=>({...s,location:e.target.value}))} maxLength={200}/></label>{subjectEdited?<SuggestionSubject value={subjectChoice} onChange={setSubjectChoice}/>:null}<label>Why it appeals<textarea name="note" defaultValue={c.reason} maxLength={8000} rows={3}/></label>{Object.entries(c.details).filter(([k])=>!k.startsWith('_')).map(([k,v])=><label key={k}>{label(k)}<input name={`detail.${k}`} defaultValue={String(v??'')}/></label>)}</ActionForm>:null}
   {error?<p className="form-error" role="alert">{error}</p>:null}
   {review&&c.status!=='accepted'?null:<SuggestionActions candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onEdit={()=>setReview(true)} onMore={onMore}/>}
  </article>;

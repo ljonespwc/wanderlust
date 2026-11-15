@@ -1,5 +1,7 @@
 'use client';
 import {isTransportCategory} from '@/lib/types';
+import {suggestionSubjectEdited} from '@/lib/suggestion-subject';
+import {SuggestionSubject} from './SuggestionSubject';
 import {activityTipLabels} from '@/lib/activity-tips';
 import {useEffect,useRef,useState} from 'react';
 import {Check,ImagePlus,Sparkles,X} from 'lucide-react';
@@ -21,7 +23,7 @@ export function IdeaCapture({open,flight=false,userId,tripId,state,act,refresh,o
  useEffect(()=>{if(open)setStarted(true);},[open]);
  useEffect(()=>{if(open)setFlightMode(flight);},[open,flight]);
  // Closing keeps the draft and staged file; saving removes them.
- return open||started?<Dialog title={flightMode?'Add a flight':'Add an idea'} open={open} onClose={onClose} wide><div hidden={flightMode}><IdeaForm active={!flightMode} draftKey={`${userId}:idea-capture:${tripId}`} tripId={tripId} state={state} act={act} refresh={refresh} onSaved={id=>{setStarted(false);onSaved(id);}}/></div>{flightMode?<FlightForm tripId={tripId} userId={userId} aiReady={state.aiReady} act={act} onSaved={(ids,plan)=>{setStarted(false);onFlightsSaved(ids,plan);}}/>:null}</Dialog>:null;
+ return open||started?<Dialog title={flightMode?'Add a flight':'Add your own idea'} open={open} onClose={onClose} wide><div hidden={flightMode}><IdeaForm active={!flightMode} draftKey={`${userId}:idea-capture:${tripId}`} tripId={tripId} state={state} act={act} refresh={refresh} onSaved={id=>{setStarted(false);onSaved(id);}}/></div>{flightMode?<FlightForm tripId={tripId} userId={userId} aiReady={state.aiReady} act={act} onSaved={(ids,plan)=>{setStarted(false);onFlightsSaved(ids,plan);}}/>:null}</Dialog>:null;
 }
 function initialDraft(idea:Idea|undefined,draftKey?:string):FormDraft{
  const old=draftKey?readDraft<Record<string,string|boolean>>(draftKey,{}):{};
@@ -45,6 +47,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,refresh,onSaved,draf
  const idea=recovery.idea;
  const [flightSchedule]=useState(()=>state?.dayItems.find(i=>i.idea_id===currentIdea?.id));
  const [form,setForm]=useState(recovery.form);
+ const [subjectChoice,setSubjectChoice]=useState('');
  const [photo,setPhoto]=useState<PhotoSelection|null>(null),[photoBusy,setPhotoBusy]=useState(false),[scoutBusy,setScoutBusy]=useState(false),[scoutError,setScoutError]=useState('');
  const [photosOpen,setPhotosOpen]=useState(!idea?.media.length);
  const [detailsOpen,setDetailsOpen]=useState(()=>Boolean(idea&&Object.entries(form.details).some(([key,value])=>!key.startsWith('_')&&!['photoCredit','evidenceDate','evidenceNotes','checkInDate','checkOutDate'].includes(key)&&value!==''&&value!==null)));
@@ -56,6 +59,8 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,refresh,onSaved,draf
  useEffect(()=>()=>{requestId.current++;},[]);
  const job=state?.jobs.find(j=>j.id===form.jobId),pending=Boolean(job&&['queued','researching'].includes(job.status));
  const candidate=state?.candidates.find(c=>c.job_id===job?.id&&c.status!=='dismissed');
+ const editedCandidate=state?.candidates.find(c=>c.id===form.candidateId);
+ const needsSubjectChoice=Boolean(editedCandidate&&suggestionSubjectEdited(editedCandidate,form));
  const used=Boolean(form.candidateId&&form.candidateId===candidate?.id),details=form.details;
  let changedSubject=false;
  if(job?.capture&&!used){try{const current=ideaValues(form,false);changedSubject=current.title!==job.capture.title||current.location!==job.capture.location||current.url!==job.capture.url;}catch{changedSubject=true;}}
@@ -83,9 +88,9 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,refresh,onSaved,draf
    setForm(f=>({...f,...imported.fields}));if(imported.photo){setPhoto({found:imported.photo});setPhotosOpen(true);}return true;
   }}/>:null}
  </>;
- return <div className="idea-capture-form"><ActionForm disabled={photoBusy||scoutBusy} label={idea?'Save changes':'Save idea'} onSubmit={async()=>{
+ return <div className="idea-capture-form"><ActionForm retrySafe submissionKey={draftKey} disabled={photoBusy||scoutBusy} label={idea?'Save changes':'Save idea'} onSubmit={async submission=>{
   const values=ideaValues(form,Boolean(photo)),current=form.saved||(idea?{id:idea.id,revision:idea.revision}:null);
-  const result=current?await act('editIdea',{...values,id:current.id,revision:current.revision,booked:form.booked,...(syncFlight?{flight_schedule:{day_id:flightSchedule!.day_id,timing:flightSchedule!.timing}}:{})}):form.candidateId?await act('acceptCandidate',{id:form.candidateId,...values,booked:form.booked}):await act('createIdea',{...values,trip_id:tripId,booked:form.booked});
+  const result=current?await act('editIdea',{...values,id:current.id,revision:current.revision,booked:form.booked,...(syncFlight?{flight_schedule:{day_id:flightSchedule!.day_id,timing:flightSchedule!.timing}}:{})}):form.candidateId?await act('acceptCandidate',{id:form.candidateId,...values,booked:form.booked,...(needsSubjectChoice?{same_subject:subjectChoice==='same'}:{})}):await act('createIdea',{...values,trip_id:tripId,booked:form.booked,entry_id:String(submission.get('entry_id'))});
   const ideaId=current?.id||String(result.ideaId);setForm(f=>({...f,saved:{id:ideaId,revision:current?current.revision+1:1}}));
   if(photo){await uploadPhoto(photo,tripId,ideaId);await refresh();}
   if(pending)void act('cancelJob',{id:job!.id}).catch(()=>{});
@@ -93,6 +98,7 @@ export function IdeaForm({idea:currentIdea,tripId,state,act,refresh,onSaved,draf
  }}>
   <label>{idea?'Name':'Name or link'}<input ref={titleInput} name="title" value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder={idea?'Name of this idea':state?.trip?.destination?`A place in ${state.trip.destination.split(/[·;\n]/)[0].trim()}, or a link`:'A place, an outing, or a link'} maxLength={3000} autoFocus={active} data-autofocus={active||undefined}/></label>
   <div className="form-row"><label>Location <span>(optional)</span><input name="location" value={form.location} onChange={e=>setForm(f=>({...f,location:e.target.value}))} placeholder="Town, neighbourhood, or trail" maxLength={200}/></label><label>Kind of idea<select name="category" value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value as Idea['category']}))}>{categories.filter(c=>!isTransportCategory(c)||c===idea?.category).map(c=><option key={c} value={c}>{categoryLabels[c]}</option>)}</select></label></div>
+  {needsSubjectChoice?<SuggestionSubject value={subjectChoice} onChange={setSubjectChoice}/>:null}
   {!idea?linkFields:null}
   {structuredFlight?<FlightFields value={flightDetails(details)} onChange={flight=>setForm(f=>{const prior=flightDetails(f.details);return {...f,title:f.title===flightTitle(prior)?flightTitle(flight):f.title,location:f.location===`${prior.origin} → ${prior.destination}`?`${flight.origin} → ${flight.destination}`:f.location,details:{...f.details,...flight}};})}/>:null}
   <label>Description <span>(optional)</span><textarea name="note" value={form.note} onChange={e=>setForm(f=>({...f,note:e.target.value}))} placeholder="What appeals, or what you’d like to know." rows={3} maxLength={8000}/></label>

@@ -11,7 +11,9 @@ export function assertSourcePhotoUrl(url:URL) {
 
 export async function loadSourcePhoto(url:string):Promise<{bytes:Buffer;source:string}|null> {
  if(!url)return null;
- try {
+ try{assertSourcePhotoUrl(new URL(url));}catch{return null;}
+ let failure:unknown;
+ {
   const page=await publicGet(url,4_000_000,0,assertSourcePhotoUrl);
   if(!page.type.includes('text/html'))return null;
   for(const imageUrl of previewImageUrls(page.bytes.toString('utf8'),page.url).slice(0,2)) {
@@ -20,8 +22,9 @@ export async function loadSourcePhoto(url:string):Promise<{bytes:Buffer;source:s
     if(!photo.type.startsWith('image/'))continue;
     const meta=await sharp(photo.bytes,{limitInputPixels:40_000_000}).metadata();
     if(usablePreviewSize(meta.width,meta.height))return {bytes:photo.bytes,source:page.url};
-   }catch{/* A blocked or unusable source image falls back to category artwork. */}
+   }catch(error){failure=error;}
   }
- }catch{/* Source previews are optional; never hold up the research results. */}
+ }
+ if(failure)throw failure;
  return null;
 }

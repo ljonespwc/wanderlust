@@ -63,6 +63,13 @@ const pinTtl=24*60*60*1000,pinLimit=256;
 const pins=new Map<string,{location:Coordinates;expires:number;timer:ReturnType<typeof setTimeout>}>();
 const pendingPins=new Map<string,Promise<Coordinates|undefined>>();
 function forgetPin(id:string){const pin=pins.get(id);if(pin)clearTimeout(pin.timer);pins.delete(id);}
+export function rememberPlaceLocation(id:string,location:Coordinates){
+ const key=validPlaceId(id),{lat,lng}=location;
+ if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return;
+ forgetPin(key);if(pins.size>=pinLimit)forgetPin(pins.keys().next().value!);
+ const timer=setTimeout(()=>forgetPin(key),pinTtl);timer.unref();
+ pins.set(key,{location:{lat,lng},expires:Date.now()+pinTtl,timer});
+}
 export async function placeLocation(id:string):Promise<Coordinates|undefined>{
  const key=validPlaceId(id),saved=pins.get(key);
  if(saved&&saved.expires>Date.now())return {...saved.location};
@@ -74,9 +81,7 @@ export async function placeLocation(id:string):Promise<Coordinates|undefined>{
    const lat=result.location?.latitude,lng=result.location?.longitude;
    if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return undefined;
    const location={lat,lng};
-   if(pins.size>=pinLimit)forgetPin(pins.keys().next().value!);
-   const timer=setTimeout(()=>forgetPin(key),pinTtl);timer.unref();
-   pins.set(key,{location,expires:Date.now()+pinTtl,timer});return location;
+   rememberPlaceLocation(key,location);return location;
   })().finally(()=>pendingPins.delete(key));
   pendingPins.set(key,pending);
  }

@@ -39,8 +39,8 @@ export function CompanionPanelView({panel,state,act,onClose,onPanel,onFollow,onG
 }
 function TripOverview(){
  return <div className="welcome-sections">
+  <div className="welcome-section ideas"><LayoutGrid size={27}/><h3>Ideas</h3><p>Save your own finds and Scout’s suggestions.</p></div>
   <div className="welcome-section scout"><Sparkles size={27}/><h3>Scout</h3><p>Find places and possibilities that feel like you.</p></div>
-  <div className="welcome-section ideas"><LayoutGrid size={27}/><h3>Ideas</h3><p>Keep the ones you love.</p></div>
   <div className="welcome-section plan"><CalendarDays size={27}/><h3>Plan</h3><p>Put ideas into days. Move things around.</p></div>
  </div>;
 }

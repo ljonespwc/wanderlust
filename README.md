@@ -32,25 +32,46 @@ The app listens on `127.0.0.1:3226`. In separate processes, run `npm run worker`
 for Scout research and `npm run notifications` for push delivery. `npm run setup:push`
 creates the private notification key. Account setup links are written under `access/`;
 `npm run invite -- email@example.com` renews a person’s password setup link.
-The original Lance and Tina aliases still work.
-Never share or commit these files. Signup is intentionally closed.
+Never share or commit these files. Sign in with an email address; names are display names only.
 
 The existing live installation has its own configuration and process manager.
-Do not run provision, migrations, or a second server against its data as a test.
+Do not run migrations or a second server against its data as a test.
 
 ## Accounts and selected-trip sharing
 
-New accounts start with no trips, survey answers, photos, or activity. Public signup
-is disabled. An operator creates a standalone tester using `account:create`; the
-one-use password setup link is saved privately under `access/` for seven days.
-Sign in with an email address. The original accounts also accept Lance or Tina.
+New accounts start with no trips, survey answers, photos, or activity. Better Auth
+handles email magic links and six-digit codes. New people verify their email before
+an account is created, then choose a display name and enter the existing onboarding.
+Existing accounts retain their IDs, trips, memberships, photos, and preferences.
+Sessions last 30 days and renew with use. Links and codes expire in ten minutes;
+links are one-use, codes allow five guesses, and send endpoints are rate-limited.
 
-Open a trip and choose **Share trip → Invite someone to plan** to invite someone by email. Copy the private
-link and send it yourself; Wanderlust does not send email. Existing users sign in
-with the invited email. New friends choose a name and password from the invitation.
-The link works once and expires after seven days. Only owners can invite people,
-cancel invitations, or remove a member. Members can edit that trip’s content and
-travel preferences. Removing access keeps the trip’s ideas and notes.
+Loading a magic-link landing page does not sign in. Its confirmation button redeems
+the token through a same-origin POST, so ordinary email-link scanners do not use it.
+A code offers a way to finish in the original browser. Tokens/codes are hashed in
+the database. First mailbox verification of a formerly unverified account retires
+its old password and sessions through Better Auth; its identity and trips remain.
+
+Email is off until an operator configures a verified Cloudflare sender. The REST
+API works from the current Node host; moving hosting to Workers is not required.
+Set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_EMAIL_TOKEN` (Email Sending: Edit), and
+`WANDERLUST_EMAIL_FROM` in private server configuration. Verify delivery before
+enabling `WANDERLUST_EMAIL_ENABLED=true` and restarting for a full sign-in test.
+With delivery off, existing email/password login and private setup links remain.
+
+`WANDERLUST_PUBLIC_SIGNUP` defaults to false. With email enabled, existing accounts
+and recipients of valid trip invitations can sign in. Enabling public signup also
+allows new visitors to create their own empty account and makes the shared-trip
+page's **Plan your own trip** link active. It never grants access to that trip's
+editable data. Operator `account:create` remains available for private tests.
+
+Open **Share trip → Invite someone to plan** to invite an email address. When email
+is enabled, Wanderlust sends the invitation and also offers its copyable link. If
+sending fails, the UI says so and keeps the link available. The recipient must
+verify the invited mailbox before joining. With email disabled, the existing
+private link/password flow remains available until cutover. Links work once for
+seven days. Only owners can invite, revoke, or remove a member. Members can edit
+that trip's content and preferences. Removing access keeps its ideas and notes.
 
 Personal travel preferences seed new trips. Each trip then has its own editable
 shared preferences, used by Scout for that trip. Sharing does not expose other
@@ -92,9 +113,8 @@ Public pages use a separate allowlisted data projection and scoped photo route.
 Only photos in the current shared projection can be retrieved with its opaque
 token. Responses are dynamic, no-store, no-referrer, and marked not to index.
 Public views use saved photos and never call Scout, Places, or Maps. Branding and
-a brief value proposition introduce Wanderlust; public signup and email delivery
-remain deferred. Do not send visitors to the private password-setup flow as a
-signup CTA.
+a brief value proposition introduce Wanderlust. The signup CTA follows the
+public-signup setting and leads to verified email sign-in, never password setup.
 
 ## Links, bookings, and flights
 

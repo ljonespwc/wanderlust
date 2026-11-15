@@ -94,7 +94,7 @@ test('refresh replaces the prior tip set, preserves other notes, and rejects sta
  const saved=current();assert.equal(saved.details.menuTips,undefined);assert.equal(saved.details.paymentTips,undefined);assert.equal(saved.details.access,'My saved access note');
  const stale=proposal({_restaurantTipsVersion:'1',menuTips:'A new tip.'});
  call('editIdea',{...saved,booked:Boolean(saved.booked),note:'My revised note'});
- assert.throws(()=>call('acceptCandidate',stale),/changed since/);
+ assert.throws(()=>call('acceptCandidate',stale),/changed/);
  const empty=proposal({_restaurantTipsVersion:'1',menuTips:'A new tip.'});assert.throws(()=>call('acceptCandidate',{...empty,details:{}}),/no tips to save/);
  assert.equal(current().note,'My revised note');
 });

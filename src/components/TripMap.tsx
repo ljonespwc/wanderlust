@@ -3,31 +3,44 @@ import {useEffect,useRef,useState} from 'react';
 import {ArrowRight,MapPin,Utensils} from 'lucide-react';
 import {motionAllowed,MotionList} from './Delight';
 import {request,ActionForm,Dialog,type Act} from './shared';
-import {savedPlaceId,mapSearchQuery,isMapIdea,type Place} from '@/lib/place-types';
+import {savedPlaceId,mapSearchQuery,mapAddress,isMapIdea,type Place} from '@/lib/place-types';
 import type {AppState,Idea} from '@/lib/types';
 import type {DiningIntent} from './Dining';
+import type {MapPin as ResolvedMapPin} from '@/lib/map-pins';
 
 import {loadGoogleMaps as loadMaps,type GoogleMaps} from '@/lib/google-maps-client';
 
 export function TripMap({state,ideas,act,onOpen,onDining}:{state:AppState;ideas:Idea[];act:Act;onOpen:(id:string)=>void;onDining:(intent?:DiningIntent)=>void}){
- const confirmedPin=useRef('');
+ const confirmedPin=useRef(''),pinRevisions=useRef<Record<string,number>>({});
  const visible=ideas.filter(isMapIdea);
  const [selected,setSelected]=useState(''),[places,setPlaces]=useState<Record<string,Place>>({});
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[retry,setRetry]=useState(0),[ready,setReady]=useState(false);
  const [locating,setLocating]=useState<Idea|null>(null),[query,setQuery]=useState(''),[matches,setMatches]=useState<Place[]|null>(null),[linking,setLinking]=useState(false),[chosen,setChosen]=useState<Place|null>(null),[pinError,setPinError]=useState('');
  const canvas=useRef<HTMLDivElement>(null),api=useRef<GoogleMaps|null>(null),map=useRef<any>(null),markers=useRef<any[]>([]);
  const tripId=state.trip!.id;
- const hasPins=visible.some(i=>savedPlaceId(i.details));
- const entities=visible.map(i=>`${i.id}:${savedPlaceId(i.details)||''}`).join('|');
+ const hasPins=Object.keys(places).length>0||visible.some(i=>savedPlaceId(i.details));
+ const entities=JSON.stringify(visible.map(i=>[i.id,i.title,i.location,i.category,i.details.address,savedPlaceId(i.details),i.reactions.some(r=>r.response==='pass')]));
  useEffect(()=>{let active=true;setError('');setReady(false);if(!hasPins)return;loadMaps(tripId).then(g=>{
   if(!active||!canvas.current)return;api.current=g;map.current=new g.Map(canvas.current,{center:{lat:0,lng:0},zoom:2,mapId:'DEMO_MAP_ID',mapTypeControl:false,streetViewControl:false,fullscreenControl:false,clickableIcons:false,gestureHandling:'cooperative'});setReady(true);
  }).catch(e=>{if(active)setError(e.message);});return()=>{active=false;markers.current.forEach(m=>{m.map=null;});markers.current=[];map.current=null;};},[tripId,retry,hasPins]);
  useEffect(()=>{let active=true;setLoading(true);setPlaces({});setSelected('');setError('');
-  async function load(){const linked=visible.filter(i=>savedPlaceId(i.details));const next:Record<string,Place>={};let failed=0,failure='';
-   for(let n=0;n<linked.length;n+=5){if(!active)return;await Promise.all(linked.slice(n,n+5).map(async i=>{try{const r=await request('/api/places',{action:'pin',trip_id:tripId,entity_id:i.id});if(r.location)next[i.id]={id:savedPlaceId(i.details)!,name:i.title,address:i.location,location:r.location,mapsUrl:`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(i.title)}&query_place_id=${encodeURIComponent(savedPlaceId(i.details)!)}`};else failed++;}catch(e){failed++;if(e instanceof Error&&!failure)failure=e.message;}}));}
-   if(active){setPlaces(next);if(confirmedPin.current&&next[confirmedPin.current]){setSelected(confirmedPin.current);confirmedPin.current='';}setLoading(false);if(failed)setError(failure||'Some places couldn’t load. Try again to refresh the map.');}
+  async function load(){const next:Record<string,Place>={};let failed=0,failure='';
+   for(let n=0;n<visible.length;n+=3){
+    if(!active)return;
+    await Promise.all(visible.slice(n,n+3).map(async idea=>{
+     try{
+      const pin:ResolvedMapPin=await request('/api/places',{action:'locate',trip_id:tripId,entity_id:idea.id});
+      if(pin.id&&pin.location){
+       next[idea.id]={id:pin.id,name:idea.title,address:mapAddress(idea)||idea.location,location:pin.location,
+        mapsUrl:`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(idea.title)}&query_place_id=${encodeURIComponent(pin.id)}`};
+       if(active&&pin.revision)pinRevisions.current[idea.id]=pin.revision;
+      }else if(pin.status!=='choose')failed++;
+     }catch(e){failed++;if(e instanceof Error&&!failure)failure=e.message;}
+    }));
+   }
+   if(active){setPlaces(next);if(confirmedPin.current&&next[confirmedPin.current]){setSelected(confirmedPin.current);confirmedPin.current='';}setLoading(false);if(failed)setError(failure||'Some places couldn’t load. Try again in a few minutes, or choose a map pin.');}
   }void load();return()=>{active=false;};
- // The signature changes only when the visible place IDs change, not on the app's polling refresh.
+ // Only a location/identity change or an explicit retry starts another load.
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[entities,tripId,retry]);
  useEffect(()=>{if(!ready||!api.current||!map.current)return;const g=api.current;markers.current.forEach(m=>{m.map=null;});markers.current=[];
@@ -38,21 +51,21 @@ export function TripMap({state,ideas,act,onOpen,onDining}:{state:AppState;ideas:
  },[places,ready,selected,entities]);
  useEffect(()=>{const p=places[selected];if(p?.location&&map.current&&!map.current.getBounds()?.contains(p.location)){if(motionAllowed())map.current.panTo(p.location);else map.current.setCenter(p.location);}},[selected,places]);
  useEffect(()=>{if(locating)document.getElementById('map-place-query')?.focus();},[locating]);
- function chooseLocation(idea:Idea){setLocating(idea);setQuery(mapSearchQuery(idea));setMatches(null);setChosen(null);setPinError('');}
+ function chooseLocation(idea:Idea){setLocating({...idea,revision:Math.max(idea.revision,pinRevisions.current[idea.id]||0)});setQuery(mapSearchQuery(idea));setMatches(null);setChosen(null);setPinError('');}
  const active=visible.find(i=>i.id===selected),place=places[selected];
  return <section className="trip-map">
-  <div className="map-layout"><div className="map-canvas-wrap"><div ref={canvas} className="map-canvas" aria-label="Map of trip ideas" style={{visibility:hasPins&&ready&&Object.keys(places).length?'visible':'hidden'}}/>{!hasPins?<div className="map-empty"><MapPin size={38}/><h3>{visible.length?'Where do these belong?':'A little room for plans.'}</h3><p>{visible.length?'Choose a map pin beside an idea to get started.':'Save an idea, then choose its place on the map.'}</p></div>:!Object.keys(places).length||!ready?<div className="map-loading" role="status">{error||'Finding your places…'}</div>:null}
+  <div className="map-layout"><div className="map-canvas-wrap"><div ref={canvas} className="map-canvas" aria-label="Map of trip ideas" style={{visibility:hasPins&&ready&&Object.keys(places).length?'visible':'hidden'}}/>{loading&&!Object.keys(places).length?<div className="map-loading" role="status">Finding your places…</div>:!hasPins?<div className="map-empty"><MapPin size={38}/><h3>{visible.length?'A little help placing these.':'A little room for plans.'}</h3><p>{visible.length?'Choose a map pin for any places we couldn’t match.':'Save a place to see it here.'}</p></div>:!Object.keys(places).length||!ready?<div className="map-loading" role="status">{error||'Finding your places…'}</div>:null}
    {active&&place?<div className="map-place-card"><h3>{active.title}</h3><p>{place.address}</p><div><button className="text-button" onClick={()=>onOpen(active.id)}>Open idea<ArrowRight size={17}/></button><button className="text-button" onClick={()=>onDining({idea_id:active.id,area:[active.title,active.location].filter(Boolean).join(', ').slice(0,200)})}><Utensils size={17}/>Food nearby</button></div><a href={place.mapsUrl} target="_blank" rel="noreferrer">Google Maps ↗</a></div>:null}
   </div>
   <MotionList className="map-ideas">
-   <h3 className="map-list-heading">{visible.length&&visible.every(i=>!savedPlaceId(i.details))?'Needs a map pin':'Your saved ideas'}</h3>
+   <h3 className="map-list-heading">Your saved ideas</h3>
    {error?<p className="form-error" role="alert">{error}<button className="text-button" onClick={()=>setRetry(n=>n+1)}>Try again</button></p>:null}
    {loading?<p role="status">Finding your places…</p>:null}
    {!visible.length?<p>No ideas in this view yet.</p>:null}
    {visible.map(idea=>{const p=places[idea.id];return <div data-motion-key={idea.id} key={idea.id} className={`map-idea ${selected===idea.id?'selected':''}`}>
-    <div className="map-idea-main"><button className="map-idea-title" onClick={()=>p?setSelected(idea.id):chooseLocation(idea)}><MapPin size={20}/><span><strong>{idea.title}</strong><span>{p?p.address:idea.location||'Choose its place on the map'}</span></span></button>
+    <div className="map-idea-main"><button className="map-idea-title" disabled={loading&&!p} onClick={()=>p?setSelected(idea.id):chooseLocation(idea)}><MapPin size={20}/><span><strong>{idea.title}</strong><span>{p?p.address:idea.location||'Choose its place on the map'}</span></span></button>
     </div>
-    <button className="text-button map-locate-link" onClick={()=>chooseLocation(idea)}>{p?(idea.details._pinKind==='area'?'Choose an exact spot':'Change map pin'):'Choose a map pin'}</button>
+    <button className="text-button map-locate-link" disabled={loading&&!p} onClick={()=>chooseLocation(idea)}>{p||savedPlaceId(idea.details)?(idea.details._pinKind==='area'?'Choose an exact spot':'Change map pin'):loading?'Finding this place…':'Choose a map pin'}</button>
    </div>;})}
   </MotionList></div>
   {locating?<Dialog title={chosen?"Check this map pin":"Choose a map pin"} onBack={chosen&&!linking?()=>setChosen(null):undefined} backLabel="Back to matches" onClose={()=>{if(!linking)setLocating(null);}} wide>

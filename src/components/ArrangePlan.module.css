@@ -65,3 +65,8 @@
 
 .fixedDay{display:grid;place-items:center;flex:none;width:24px;min-height:44px;margin-left:8px;color:#7b85a1}.fixedDay+h3 .dayToggle{padding-left:4px}
 @media print{.fixedDay{display:none}}
+
+/* Keep the whole day visible in hand; the line only marks the destination. */
+.dayDragPreview{position:fixed;top:0;left:0;z-index:80;margin:0;pointer-events:none;user-select:none;opacity:.97;box-shadow:0 16px 38px #252d6a26,0 0 0 2px #8993ff;background:#f1f4ff;will-change:transform}
+.dayDragPreview button{border:0}.dayDragPreview .dayMenu{display:none}.dayDragPreview .editDay{visibility:hidden}
+@media print{.dayDragPreview{display:none!important}}

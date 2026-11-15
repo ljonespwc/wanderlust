@@ -9,7 +9,7 @@ function date(value:string,part:'month'|'day'|'full'='full'){
 }
 function flightTime(value:string){return value?`${date(value.slice(0,10))} · ${value.slice(11,16)}`:'';}
 
-export function PublicTripPage({page,mediaBase='/api/media',preview=false}:{page:Page;mediaBase?:string;preview?:boolean}){
+export function PublicTripPage({page,mediaBase='/api/media',preview=false,signupEnabled=false}:{page:Page;mediaBase?:string;preview?:boolean;signupEnabled?:boolean}){
  const Root=preview?'div':'main';
  const image=(id:string,full=false)=>`${mediaBase}/${id}${full?'?full=1':''}`;
  const credits=[...new Map(pagePhotos(page).filter(p=>p.credit||p.source||p.license).map(p=>[p.id,p])).values()];
@@ -55,8 +55,7 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false}:{page
   </Container>;})}</div>
   {!days.length&&!page.stays.length&&!flights.length?<p className={styles.empty}>A little room for plans.</p>:null}
   <footer className={styles.footer}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/><div><h2>Something to look forward to!</h2><p>Tell Scout what you like. Find your kind of places. Turn them into a trip.</p>
-   {/* TODO: Replace this disabled button with a link to public signup once Lance chooses the Wanderlust domain. */}
-   <button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Plan your own trip<ArrowRight size={18} aria-hidden="true"/></button>
+   {signupEnabled?<a href="/" className={styles.signup}>Plan your own trip<ArrowRight size={18} aria-hidden="true"/></a>:<button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Plan your own trip<ArrowRight size={18} aria-hidden="true"/></button>}
   </div></footer>
   {credits.length?<details className={styles.credits}><summary>Photo credits</summary><ul>{credits.map(p=><li key={p.id}>{p.credit||'Photo'}{p.source?<a href={p.source} target="_blank" rel="noreferrer noopener">{new URL(p.source).hostname.replace(/^www\./,'')}</a>:null}{p.license?<a href={p.license} target="_blank" rel="noreferrer noopener">License</a>:null}</li>)}</ul></details>:null}
  </Root>;

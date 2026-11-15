@@ -89,7 +89,7 @@ test('refresh replaces the tip set, clears resolved gaps, keeps other details an
  const p=proposal({_activityTipsVersion:'1',preparationTips:'The operator asks visitors to carry water.'});call('acceptCandidate',p);
  assert.equal(current().details.fitTips,undefined);assert.equal(current().details.distance,'2 km');assert.equal(current().details.evidenceNotes,'');assert.equal(current().details.access,'My access note');
  const stale=proposal({_activityTipsVersion:'1',distance:'3 km',fitTips:'New advice.'});const saved=current();call('editIdea',{...saved,booked:Boolean(saved.booked),note:'Updated personal note'});
- assert.throws(()=>call('acceptCandidate',stale),/changed since/);
+ assert.throws(()=>call('acceptCandidate',stale),/changed/);
  const facts=proposal({_activityTipsVersion:'1',distance:'2 km'});call('acceptCandidate',facts);assert.equal(hasActivityTips(current().details),false);assert.equal(current().note,'Updated personal note');
 });
 

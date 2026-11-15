@@ -1,10 +1,12 @@
 'use client';
+import {EmailSignIn,useEmailAuth} from './EmailSignIn';
 import {clearDeviceOwner} from './Notifications';
 import { useEffect,useState } from 'react';
 import { Mark,ActionForm,field,request } from './shared';
 export function SignIn({onSignedIn}:{onSignedIn:()=>void}){
- const [email,setEmail]=useState('');useEffect(()=>{setEmail(sessionStorage.getItem('wanderlust:login-email')||'');},[]);
- return <main className="welcome"><div className="welcome-art" aria-hidden="true"><img src="/art/travel-cluster.png" alt=""/><div className="welcome-art-caption">Let’s get out of here.</div></div><div className="welcome-content"><Mark/><h1>Where are you<br/><em>off to?</em></h1><ActionForm label="Come on in" onSubmit={async f=>{await request('/api/auth/sign-in/email',{email:['lance','tina'].includes(field(f,'email').trim().toLowerCase())?`${field(f,'email').trim().toLowerCase()}@wanderlust.local`:field(f,'email').trim().toLowerCase(),password:field(f,'password'),rememberMe:true});onSignedIn();}}><label>Email or name<input name="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} placeholder="Your email address" required maxLength={254}/></label><label>Password<input name="password" type="password" autoComplete="current-password" required/></label></ActionForm><p className="fine-print">First visit? Use your private setup link to choose a password.</p></div></main>;
+ const {config,error}=useEmailAuth();
+ const [email,setEmail]=useState('');useEffect(()=>{const saved=sessionStorage.getItem('wanderlust:login-email')||'';setEmail(saved.includes('@')&&!saved.endsWith('.local')?saved:'');},[]);
+ return <main className="welcome"><div className="welcome-art" aria-hidden="true"><img src="/art/travel-cluster.png" alt=""/><div className="welcome-art-caption">Let’s get out of here.</div></div><div className="welcome-content"><Mark/><h1>Where are you<br/><em>off to?</em></h1>{config?.enabled?<EmailSignIn initialEmail={email} onSignedIn={onSignedIn}/>:config?<><ActionForm label="Come on in" onSubmit={async f=>{await request('/api/auth/sign-in/email',{email:field(f,'email').trim().toLowerCase(),password:field(f,'password'),rememberMe:true});onSignedIn();}}><label>Email<input type="email" name="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} placeholder="Your email address" required maxLength={254}/></label><label>Password<input name="password" type="password" autoComplete="current-password" required/></label></ActionForm><p className="fine-print">First visit? Use your private setup link to choose a password.</p></>:<p role="status">{error||'Getting sign-in ready…'}</p>}</div></main>;
 }
 export function Setup(){
  const [token,setToken]=useState(''),[done,setDone]=useState(false);

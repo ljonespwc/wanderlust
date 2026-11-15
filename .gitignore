@@ -19,7 +19,6 @@
 !/scripts/invite.ts
 !/scripts/create-account.ts
 !/scripts/migrate.ts
-!/scripts/provision.ts
 !/scripts/setup-push.ts
 !/scripts/reset-travel-style.ts
 
