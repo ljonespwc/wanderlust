@@ -3,12 +3,13 @@
 A private travel planner for individuals, couples, and friends. Collect ideas and photos, react and save favourites,
 plan days together, find restaurants, and ask Scout for suggestions you choose to keep.
 
-Cloudflare migration work is documented in [CLOUDFLARE.md](CLOUDFLARE.md). It is in progress; the migration branch is not ready for production cutover.
+Cloudflare production is running at `wanderlust.day` behind temporary Access while final launch acceptance finishes. [CLOUDFLARE.md](CLOUDFLARE.md) is the current deployment, verification and recovery handoff. GitHub hosted builds watch `codex/cloudflare-production` for explicit production releases and `codex/cloudflare-migration` for staging. Hooli remains independent development, with no production hosting dependency.
 
 ## Stack
 
-Next.js, React, TypeScript, SQLite, and Gemini. Google Maps, Places, and Routes are
-optional integrations. Account data and private photos require authentication;
+Next.js, React, TypeScript, and Gemini. Production uses Cloudflare Workers, D1,
+private R2, Queues, Images and Email Sending. Local development retains SQLite
+and filesystem media. Google Maps, Places, and Routes are optional integrations. Account data and private photos require authentication;
 opt-in trip pages expose only the content selected by a trip owner.
 
 ## Run locally

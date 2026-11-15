@@ -1,81 +1,78 @@
-# Cloudflare migration — in progress
+# Cloudflare migration — protected production acceptance
 
 ## Current checkpoint — November 15, 2026
 
-Protected final-domain testing is approved. Production now has eight encrypted
-auth, email, Google and notification-signing secrets, independently listed by
-Wrangler. The new production email token grants only account Email Sending Edit;
-its value and the existing approved Google values were directly transferred into
-encrypted Worker fields and cleared from agent memory. Hooli keys are untouched.
-This release enables production email, signup and Scout behind the approved
-all-traffic Access restriction. Push remains off pending new-origin opt-in/testing.
-Lance approved replacing the two parked apex A records and attaching wanderlust.day
-for protected testing, plus a bounded email/invitation batch to the primary Gmail
-and existing test alias. Public removal of Access remains a separate final step.
-The earlier gated-bootstrap statements below describe the setup sequence.
+Production is attached at https://wanderlust.day behind temporary Cloudflare
+Access for existing account members, app 820ac2ab-357c-456f-bd75-aea79095e1f1.
+Public launch/removing that restriction requires Lance's separate final approval.
+Anonymous HTTPS reaches the gate. The two approved parked apex A records were
+replaced; GoDaddy remains registrar and Cloudflare hosts DNS. The preserved www
+CNAME is not a verified custom domain or redirect.
 
-Live staging Google Places UI Kit rendered restaurant photos, address, opening
-hours, website and phone. Restaurant/Scout locations remain reviewable; when their
-addresses disagree, conservative automatic pinning does not silently choose one.
+GitHub commit 904a89b715e32dc62aa44194734054ae6f1a811a passed validation
+43755210268 (typecheck, 413 tests, Node build and Cloudflare build). Production
+hosted build f6220637-24a1-416f-9420-563e8225a858 deployed version prefix
+1fa12426 in 2m34s. Prior 9f6fb5e also deployed through hosted build
+37246f6d-9599-44de-a3d2-a96f03645ce9 in 3m40s. Hosted deployment preserved
+both the dashboard-attached custom domain and encrypted secrets.
 
-Production is not public yet. The staging deployment at commit `4cb0915` passed
-GitHub checks (run 43750657092) and Cloudflare hosted build
-`ef329911-0249-440e-8908-93cebf7caa9d` in 4m7s, active version prefix `68b37d7b`.
-All application source and hosted build inputs are in GitHub. Hooli remains
-development only; preserve its checkout, services, credentials and local data.
+Normal release path: push codex/cloudflare-migration for protected staging;
+explicitly promote a tested commit to codex/cloudflare-production for production.
+Both have previews disabled and use the approved restricted Cloudflare-managed
+build token. Build: npm run typecheck && npm test && npm run build:cloudflare
+-- --env <environment>. Deploy: npx wrangler d1 migrations apply
+wanderlust-<environment> --remote --env <environment> && npx wrangler deploy
+--env <environment>. No build, runtime, data or credential depends on a Mac.
+GitHub main still holds the Hooli development baseline; do not assume main pushes
+deploy production until the release policy is explicitly changed.
 
-Live staging acceptance now verifies magic-link and email-code sign-in, reload
-session persistence, original trip membership, invited-account verification and
-acceptance, and separate private-trip creation. The inviter cannot open the
-recipient's independent trip. A signed-out read-only share shows its dated stops
-and the working "Plan your own trip" link reaches normal signup/sign-in.
-The requested quieter sign-in labels are visually verified on the unlocked form.
+Production has independent D1 ccd5bed6-4bcc-45d6-b240-929b317f007c, private
+R2 wanderlust-production-uploads, production Scout/push queues and IMAGES.
+Fresh completed source backup was transferred without signing keys; all 73 source
+file hashes match. Independent D1 readback matched all 26 tables/245 rows,
+rowids and sequences. All 71 R2 objects matched downloaded bytes/hashes.
+Import recovery bookmark: 00000003-00000055-00005124-8a3cd94e620b345235f95e9c89c05bb8.
+Hooli's checkout remains clean at ed93343, maintenance released and development
+services, routes, data and credentials preserved. Its later development writes
+are independent from production. Never overwrite either with the other blindly.
 
-Two bounded Scout requests completed with real Google credentials. Closing the
-app while the second showed progress and reopening displayed its persisted result;
-the exact tab-close timestamp was not captured. Saved ideas remain reviewable
-until accepted. Places, manual/automatic pinning and browser Maps work. The
-first-selected-manual-pin zoom fix was reproduced on the deployed bundle and now
-centers Victoria at zoom 14. A synthetic JPEG uploaded through the app and rendered
-in the detail/card views. HEIF/orientation and live push remain unverified. The
-existing Routes endpoint has no caller in the current UI; no new feature was added.
+Eight production secrets are encrypted: BETTER_AUTH_SECRET,
+CLOUDFLARE_EMAIL_TOKEN, GEMINI_API_KEY, GOOGLE_MAPS_SERVER_KEY,
+GOOGLE_MAPS_BROWSER_KEY, WANDERLUST_PUSH_PRIVATE_KEY,
+WANDERLUST_PUSH_PUBLIC_KEY and WANDERLUST_PUSH_SUBJECT. The production email
+credential has only account Email Sending Edit. Google server credentials are the
+approved Cloudflare-specific keys, separate from unchanged Hooli IP-restricted
+keys. No credential value is in this repository. Email, signup and Scout are on;
+remote push remains off pending explicit device opt-in/test approval. A one-line
+production WANDERLUST_PUSH_ENABLED=true change is prepared locally but must not
+be published until that pending approval is received; staging stays off.
 
-Sign-in emails reached Gmail Inbox with SPF, DKIM and DMARC passing. The one test
-invitation reached Spam despite passing authentication. Final-domain invitation
-delivery must be checked before calling email launch acceptance complete.
+Final-domain acceptance passed primary scanner-safe magic-link sign-in, reload
+session persistence, all three original trip cards/covers and avatar. Production
+sign-in and invitation emails reached Gmail Inbox with SPF, DKIM and DMARC passing.
+The earlier staging invitation was Spam; do not conflate the two deliveries.
+Lance approved one disposable Production launch test trip
+b8a32359-6905-4a0e-abe4-3f78a335d876. Scout job
+f2e95225-12b8-44fe-8fd5-054755e30d36 completed on attempt 1 without error;
+Royal BC Museum was saved, automatically matched by Places, and rendered on Maps
+at Victoria zoom 14. The recipient email-code login also passed. Its verified account has exactly one
+membership, the invited test trip, independently checked in D1 and the browser.
+No original trip is visible to that account.
 
-Production preparation created separate `wanderlust-production` D1
-(`ccd5bed6-4bcc-45d6-b240-929b317f007c`), private
-`wanderlust-production-uploads` R2, and `wanderlust-production-scout` /
-`wanderlust-production-push` queues. Cloud migrations 0001/0002 are installed in
-the production database. `--env production` is configured with all gates off,
-no workers.dev/preview URL and no custom-domain route. A fresh completed backup
-was copied with all 73 source hashes verified and signing keys excluded. Its
-production D1 readback matches every table fingerprint, rowid and sequence:
-26 tables/245 rows. All 71 referenced R2 objects were uploaded and independently
-downloaded with matching bytes/hashes. There are no queued/running Scout jobs,
-pending notifications or old-origin push subscriptions in this snapshot.
+Staging acceptance also passed invitation account verification, private-trip
+isolation (including direct unauthorized navigation), signed-out read-only share
+and active Plan your own trip signup entry, email-code login, photo upload and
+Scout completion visible after closing/reopening the app. First manual map-pin
+zoom was fixed and reproduced live. Google Places UI Kit rendered actual
+restaurant photos/address/hours/phone. The quieter sign-in alternatives are
+visually verified: Email me a sign-in code / Use a different email address.
+HEIF/orientation and live push are unverified; Routes has no current UI caller.
 
-The private Worker was bootstrapped from GitHub commit `46e314a` after GitHub
-run 43752515952 passed; bootstrap version is
-`5316fb03-2301-4b17-882a-51d28b3b348f`. Its GitHub connection now watches
-`codex/cloudflare-production`, with preview builds disabled and the existing
-restricted Cloudflare-managed build token. The build runs typecheck, tests and
-`npm run build:cloudflare -- --env production`; deploy applies production D1
-migrations, then `npx wrangler deploy --env production`. A push to this branch
-is an explicit production promotion; ordinary migration work stays on staging.
-The first fully hosted production redeployment must still be verified.
-
-Fresh encrypted production auth and VAPID secrets are installed; Google and
-email secrets remain pending. Lance approved temporary all-traffic Access for
-existing Cloudflare account members, now applied to production via Access app
-`820ac2ab-357c-456f-bd75-aea79095e1f1`. Public cutover remains pending. Hooli's
-backup maintenance is released (0), Git is clean, and its services are preserved.
-
-Staging enables email, open signup and Scout behind all-traffic Cloudflare Access;
-push remains disabled. Production release authorization, new-origin session/push
-expectations and release policy must be settled on a concrete prepared release.
-The following dated checkpoints explain earlier work; current facts above prevail.
+Remaining: notification opt-in/provider test if approved, then a concrete final
+approval to remove Access and verify public
+signup/share. Anyone may sign up at launch, per Lance. Never remove Access as a
+side effect of acceptance. All dated checkpoints below are historical; this
+section overrides their earlier pending/setup statements.
 
 ## November 15 sender and data evidence
 
@@ -605,7 +602,7 @@ server restriction/authentication method before creating those credentials.
 Browser referrers should include only approved production/staging origins;
 adding `wanderlust.day` cannot fix server egress restrictions.
 
-## Next implementation steps
+## Historical implementation checklist (superseded by the current checkpoint)
 
 1. Verify actual provider behavior for public fetch, Images, Google APIs and
    email. Preserve Hooli development credentials; use separate cloud secrets.
