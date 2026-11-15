@@ -28,14 +28,14 @@ test('restaurant requests preserve day context and reject foreign days',()=>{
  assert.throws(()=>act('createJob',{trip_id:trip,kind:'day',brief:'Lunch',dining:{area:'Porto'}}),/restaurant request/);
  assert.throws(()=>act('createJob',{trip_id:trip,kind:'research',brief:'Lunch',dining:{area:'Porto',near:{lat:100,lng:0}}}));
 });
-test('linking a place preserves notes and reactions, stores only its ID, and rejects stale changes',()=>{
+test('linking a place preserves notes and reactions, stores only its ID, and rejects stale changes',async()=>{
  const before=appState(person,trip).ideas.find(i=>i.id===idea)!;
  act('reaction',{idea_id:idea,response:'love',must_do:false});
  act('linkPlace',{id:idea,revision:before.revision,place_id:placeId});
  const saved=appState(person,trip).ideas.find(i=>i.id===idea)!;
  assert.deepEqual(saved.details,{_placeId:placeId});assert.equal(saved.reactions[0].response,'love');assert.equal(saved.title,before.title);
  assert.throws(()=>act('linkPlace',{id:idea,revision:before.revision,place_id:null}),/changed/);
- assert.equal(linkedPlace(trip,idea),placeId);assert.throws(()=>linkedPlace(trip,'foreign-idea'),/this trip/);
+ assert.equal(await linkedPlace(trip,idea),placeId);await assert.rejects(()=>linkedPlace(trip,'foreign-idea'),/this trip/);
 });
 test('live place facts retain attribution without inventing missing facts or currencies',()=>{
  const p=normalizePlace({id:placeId,displayName:{text:'Example'},rating:4.6,userRatingCount:1300,priceLevel:'PRICE_LEVEL_MODERATE',photos:[{name:'places/id/photos/photo',authorAttributions:[{displayName:'Photographer',uri:'https://example.com/person'}]}],reviews:[{text:{text:'A review'},authorAttribution:{displayName:'Reviewer'},googleMapsUri:'https://maps.google.com/review'}]});

@@ -36,34 +36,34 @@ test('draft choices can attach to the newly saved entity but not a different pho
  const token=photoToken({...ticket,tripId:undefined,ideaId:undefined,kind:'trip'});
  assert.equal(readPhotoToken(token,user.id,{tripId:trip}).kind,'trip');assert.throws(()=>readPhotoToken(token,user.id,{tripId:trip,ideaId:idea}),/Find photos again/);
 });
-test('saved photo searches use actual idea context and reject cross-trip IDs',()=>{
- const context=searchContext({kind:'idea',tripId:trip,ideaId:idea,title:'Wrong place',location:'Wrong country'});assert.equal(context.title,'Actual place');assert.equal(context.location,'Porto');
- const other=String(mutate(user,{action:'createTrip',data:{title:'Other'}}).tripId);assert.throws(()=>searchContext({kind:'idea',tripId:other,ideaId:idea,title:'Any'}),/this trip/);
- assert.throws(()=>searchContext({kind:'trip',title:''}),/destination/);
- assert.equal(searchContext({kind:'idea',tripId:trip,title:'A walk in Porto'}).location,'Portugal');
- assert.throws(()=>searchContext({kind:'idea',tripId:trip,title:'A museum'}),/specific place/);
- assert.throws(()=>searchContext({kind:'idea',tripId:trip,title:'',location:'Porto'}),/specific place/);
- assert.equal(searchContext({kind:'idea',tripId:trip,title:'',url:'https://www.serralves.pt/'}).url,'https://www.serralves.pt/');
+test('saved photo searches use actual idea context and reject cross-trip IDs',async()=>{
+ const context=await searchContext({kind:'idea',tripId:trip,ideaId:idea,title:'Wrong place',location:'Wrong country'});assert.equal(context.title,'Actual place');assert.equal(context.location,'Porto');
+ const other=String(mutate(user,{action:'createTrip',data:{title:'Other'}}).tripId);await assert.rejects(()=>searchContext({kind:'idea',tripId:other,ideaId:idea,title:'Any'}),/this trip/);
+ await assert.rejects(()=>searchContext({kind:'trip',title:''}),/destination/);
+ assert.equal((await searchContext({kind:'idea',tripId:trip,title:'A walk in Porto'})).location,'Portugal');
+ await assert.rejects(()=>searchContext({kind:'idea',tripId:trip,title:'A museum'}),/specific place/);
+ await assert.rejects(()=>searchContext({kind:'idea',tripId:trip,title:'',location:'Porto'}),/specific place/);
+ assert.equal((await searchContext({kind:'idea',tripId:trip,title:'',url:'https://www.serralves.pt/'})).url,'https://www.serralves.pt/');
 });
-test('trip covers lead with the current destination rather than a personal title or saved destination',()=>{
- const brief=photoBrief(searchContext({kind:'trip',tripId:trip,title:'Our next adventure',location:'Madeira',note:'Funchal and the north coast'}));
+test('trip covers lead with the current destination rather than a personal title or saved destination',async()=>{
+ const brief=photoBrief(await searchContext({kind:'trip',tripId:trip,title:'Our next adventure',location:'Madeira',note:'Funchal and the north coast'}));
  assert.equal(brief.use,'trip-cover');assert.equal(brief.subject,'Madeira');assert.equal(brief.tripTitle,'Our next adventure');assert.equal(brief.notes,'Funchal and the north coast');
  assert.match(brief.guidance,/whole trip/);assert.match(brief.guidance,/recognizable landmarks/i);
- const newTrip=photoBrief(searchContext({kind:'trip',title:'Portugal'}));assert.equal(newTrip.subject,'Portugal');
- const savedTrip=photoBrief(searchContext({kind:'trip',tripId:trip,title:'Together'}));assert.equal(savedTrip.subject,'Portugal');
+ const newTrip=photoBrief(await searchContext({kind:'trip',title:'Portugal'}));assert.equal(newTrip.subject,'Portugal');
+ const savedTrip=photoBrief(await searchContext({kind:'trip',tripId:trip,title:'Together'}));assert.equal(savedTrip.subject,'Portugal');
 });
-test('idea photos keep the exact idea and derive geographic context from its trip',()=>{
- const saved=photoBrief(searchContext({kind:'idea',tripId:trip,ideaId:idea,title:'Wrong museum',tripDestination:'Wrong country'}));
+test('idea photos keep the exact idea and derive geographic context from its trip',async()=>{
+ const saved=photoBrief(await searchContext({kind:'idea',tripId:trip,ideaId:idea,title:'Wrong museum',tripDestination:'Wrong country'}));
  assert.equal(saved.use,'idea-photo');assert.equal(saved.subject,'Actual place');assert.equal(saved.location,'Porto');assert.equal(saved.tripDestination,'Portugal');assert.equal(saved.category,'activity');assert.match(saved.guidance,/intended site or branch/);
  // Add/edit forms must use the unsaved form values, not the old saved title.
- const draft=photoBrief(searchContext({kind:'idea',tripId:trip,title:'Museu de Serralves',location:'Porto',category:'activity',url:'https://www.serralves.pt/',note:'The museum, not the park.'}));
+ const draft=photoBrief(await searchContext({kind:'idea',tripId:trip,title:'Museu de Serralves',location:'Porto',category:'activity',url:'https://www.serralves.pt/',note:'The museum, not the park.'}));
  assert.equal(draft.subject,'Museu de Serralves');assert.equal(draft.source,'https://www.serralves.pt/');assert.equal(draft.tripDestination,'Portugal');assert.equal(draft.notes,'The museum, not the park.');
 });
-test('category briefs keep venue and trail photos specific without turning them into destination covers',()=>{
+test('category briefs keep venue and trail photos specific without turning them into destination covers',async()=>{
  for(const [category,phrase] of [['stay','exact property'],['food','actual dining room'],['hike','named trail'],['tour','actual route'],['flight','stated route']]){
-  const brief=photoBrief(searchContext({kind:'idea',title:'Our choice',location:'Porto',category}));assert.equal(brief.use,'idea-photo');assert.ok(brief.guidance.includes(phrase));assert.equal(brief.subject,'Our choice');
+  const brief=photoBrief(await searchContext({kind:'idea',title:'Our choice',location:'Porto',category}));assert.equal(brief.use,'idea-photo');assert.ok(brief.guidance.includes(phrase));assert.equal(brief.subject,'Our choice');
  }
- assert.equal(photoBrief(searchContext({kind:'idea',title:'A walk in Porto',category:'unknown'})).use,'idea-photo');
+ assert.equal(photoBrief(await searchContext({kind:'idea',title:'A walk in Porto',category:'unknown'})).use,'idea-photo');
 });
 test('the picker excludes Maps content and private URLs from imported publisher images',()=>{
  assert.equal(photoSourceUrl('https://hotel.example/terrace.jpg'),'https://hotel.example/terrace.jpg');

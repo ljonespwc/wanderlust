@@ -23,6 +23,10 @@ import {ideaFeedbackActions,mutateIdeaFeedback} from '../../src/lib/idea-feedbac
 import {dayActions,mutateDays} from '../../src/lib/day-plan';
 import {ideaEditActions,mutateIdeaEdit} from '../../src/lib/idea-edit';
 import {transportEntryActions,saveTransportEntry} from '../../src/lib/transport-entry';
+import {POST as places} from '../../src/app/api/places/route';
+import {GET as placePhoto} from '../../src/app/api/places/photo/route';
+import {searchContext} from '../../src/lib/photo-search';
+import {POST as flights} from '../../src/app/api/flights/route';
 export default {
   async fetch(request:Request,env:Record<string,unknown>){
     const pathname=new URL(request.url).pathname;
@@ -51,6 +55,12 @@ export default {
     if(pathname==='/api/email-auth')return confirm(request);
     if(pathname==='/api/enroll')return enroll(request);
     if(pathname==='/api/activity')return activity(request);
+    if(pathname==='/api/places')return places(request);
+    if(pathname==='/api/flights')return flights(request);
+    if(pathname==='/api/places/photo')return placePhoto(request);
+    if(pathname==='/fixture/photo-context'){
+      try{checkOrigin(request);return await withUser(request.headers,async()=>Response.json(await searchContext(await request.json())));}catch(error){return failure(error);}
+    }
     if(pathname==='/fixture/companion'){
       try{checkOrigin(request);return await withUser(request.headers,async user=>{const body=await request.json() as {action:string;data:unknown};return Response.json(await (ideaEditActions.has(body.action)?mutateIdeaEdit(user,body.action,body.data):transportEntryActions.has(body.action)?saveTransportEntry(user,body.action,body.data):dayActions.has(body.action)?mutateDays(user,body.action,body.data):ideaFeedbackActions.has(body.action)?mutateIdeaFeedback(user,body.action,body.data):body.action==='createIdea'?createIdea(user,body.data):body.action==='editTrip'?editTrip(user,body.data):body.action==='createTrip'?createTrip(user,body.data):body.action==='saveTravelStyle'?saveTravelStyleAsync(user,body.data):mutateCompanion(user,body.action,body.data)));});}catch(error){return failure(error);}
     }

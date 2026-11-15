@@ -1,7 +1,9 @@
 import { GoogleGenAI, ThinkingLevel, Type, type Part, type Schema } from '@google/genai';
 import { z } from 'zod';
 import {readUpload} from '@/lib/uploads';
-import { db, now } from './db';
+import {first} from '@/lib/sql';
+import {query} from './sql-types';
+const now=()=>new Date().toISOString();
 import { publicGet, publicUrl } from '@/lib/public-fetch';
 import type { Source } from './types';
 import {hasPriority} from './companion-types';
@@ -54,7 +56,7 @@ export async function runResearch(job:Work,signal:AbortSignal){
       }catch{evidence.push(`Source unavailable for ${idea.title}; do not infer that its details are current.`);}
     }
     if(job.kind==='extract')for(const media of idea.media.slice(0,3)){
-      const row=db().prepare('SELECT filename FROM media WHERE id=? AND idea_id=?').get(media.id,idea.id) as {filename:string}|undefined;
+      const row=await first<{filename:string}>(query('SELECT filename FROM media WHERE id=? AND idea_id=? AND trip_id=? AND EXISTS(SELECT 1 FROM trip_members WHERE trip_id=media.trip_id AND user_id=?)',media.id,idea.id,job.trip_id,job.user_id));
       if(row)parts.push({inlineData:{mimeType:'image/webp',data:(await readUpload(row.filename)).toString('base64')}});
     }
   }

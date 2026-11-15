@@ -1,6 +1,6 @@
 import {checkOrigin,withUser,HttpError} from '@/lib/auth';
 import {jsonBody,failure} from '@/lib/http';
-import {parse} from '@/lib/store';
+import {parse} from '@/lib/validation';
 import {flightRequest,findFlights} from '@/lib/flight-search';
 import {safeAiError} from '@/lib/ai';
 export const runtime='nodejs';

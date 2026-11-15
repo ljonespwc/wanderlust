@@ -26,8 +26,9 @@ A successful bundle does not establish application compatibility.
 
 The normal Node build retains Sharp and local files. Cloudflare's build uses
 explicit module replacement before Next's TypeScript path resolution. This is
-limited to image processing, uploads, public fetching, auth storage and the
-shared async SQL adapter and authenticated trip reader. All image consumers,
+limited to image processing, uploads, public fetching, auth storage, the
+shared async SQL adapter and authenticated trip reader, and Worker-compatible
+Google SDK/HTML parser entry points. All image consumers,
 including pasted-link previews and Scout image inputs, use those adapters.
 Private media routes retain authorization and no-store headers; trip access
 and avatar visibility are checked again after asynchronous object reads.
@@ -85,7 +86,7 @@ Do not delete/recreate an existing target just to make an import succeed.
 ## Verified migration prerequisites
 
 - Existing application: 345 baseline tests and TypeScript passed.
-- Current calendar/booking checkpoint: **384/384 tests**, TypeScript and both
+- Current Maps/AI request checkpoint: **386/386 tests**, TypeScript and both
   production builds passed locally. The compiled loopback Worker serves home,
   health and email configuration; unauthenticated data returns 401 and D1-backed
   sign-in rejects a nonexistent fixture account with 401. A separate compiled
@@ -207,6 +208,23 @@ Do not delete/recreate an existing target just to make an import succeed.
   placements, revoked membership, maintenance and late-failure rollback. The
   compiled Worker passes actual HTTP calendar setup, train replay, manual pin,
   idea edit, cascade/Undo, day deletion, flight save/edit and stale-edit checks.
+- Maps usage counters, place references, day routing and automatic pin saves
+  now use D1. Permission checks run in scoped reads and after provider I/O;
+  version/Passed guards prevent stale automatic matches from replacing manual
+  corrections or edits. Only confirmed rollback permits a bounded rebase.
+  Coordinate caching is bounded and opportunistic; it needs no persistent
+  process or post-request timer. Photo-search context and AI image metadata
+  reads also use D1, while flight and link-preview routes no longer import the
+  native mutation store. Real workerd tests cover map concurrency, late manual
+  correction, revocation, routes, maintenance, attribution and private context.
+- The Cloudflare build selects `@google/genai/web` server-side, preserving the
+  installed SDK and API calls without its Node subprocess-auth dependencies.
+  It also selects Cheerio's browser entry, retaining its HTML parser without
+  Node-only stream/URL loaders. See [Google's web client source](https://github.com/googleapis/js-genai/blob/main/src/web/web_client.ts).
+  The actual flight route and SDK complete a workerd test with an intercepted
+  Gemini response; no real API key or paid call is used. Compiled Worker probes
+  verify D1 map paths and the photo/flight credential gates. Live production
+  credential compatibility, quotas and provider responses remain unverified.
 - Public fetching has separate Node/Worker implementations with shared URL/IP
   validation. Worker checks cover every redirect, source restrictions, byte
   caps, abort deadlines, credentials and private/reserved literals. The Worker
@@ -220,8 +238,8 @@ Do not delete/recreate an existing target just to make an import succeed.
   explicitly fail its guard inside the batch before committing associated
   writes/activity, and recheck permissions and relevant versions. A prototype
   constraint guard admitted one competing mutation and rejected the other.
-  This strategy is now applied to sharing/member mutations; remaining trip,
-  media, preference and background writes still need conversion.
+  This strategy protects converted application writes. Remaining Scout,
+  media and background writes still need conversion.
 
 The detailed execution record and local proof programs are in the project
 workspace's `research/cloudflare-migration-2026-11-14/`. The owning migration

@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import Database from 'better-sqlite3';
 import {build} from 'esbuild';
 import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
@@ -13,17 +14,34 @@ import {emptyFlight,emptyTrain} from '../src/lib/bookings';
 
 test('actual passwordless auth and signup gates work in workerd with D1',async t=>{
   const bundle=await build({entryPoints:['tests/fixtures/cloudflare-auth-worker.ts'],bundle:true,write:false,metafile:true,format:'esm',platform:'node',target:'es2022',conditions:['workerd'],external:['node:*'],plugins:[{name:'cloudflare-auth',setup(build){
-    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads|image-tools)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
+    build.onResolve({filter:/^@\/lib\/(auth-database|sql|app-state-reader|uploads|image-tools|public-fetch)$/},args=>({path:path.resolve(`src/lib/cloudflare/${args.path.slice('@/lib/'.length)}.ts`)}));
+    build.onResolve({filter:/^@google\/genai$/},()=>({path:fileURLToPath(import.meta.resolve('@google/genai/web'))}));
+    build.onResolve({filter:/^cheerio$/},()=>({path:path.resolve('node_modules/cheerio/dist/browser/index.js')}));
   }}]});
   assert.ok(!Object.values(bundle.metafile.outputs).some(output=>Object.entries(output.inputs).some(([name,input])=>input.bytesInOutput>0&&(name.includes('node_modules/better-sqlite3/')||name==='src/lib/db.ts'))),'auth/sharing/data reads must not import the native database');
   const origin='https://wanderlust.test';
   const outbox:{to:string;subject:string;text:string}[]=[];let failDelivery=false,ip=1;
   let photoReleased=Promise.resolve(),releasePhoto=()=>{},photoEntered=()=>{};
+  const mapCalls:{url:string;mask:string|null}[]=[];
+  let mapReleased=Promise.resolve(),releaseMap=()=>{},mapEntered=()=>{};
+  const foundPlace={id:'ChIJwhaler12345',displayName:{text:'The Whaler on Kaanapali Beach'},formattedAddress:'2481 Kaanapali Pkwy, Lahaina, HI 96761, USA',location:{latitude:20.923,longitude:-156.694},types:['lodging']};
+  let geminiCalls=0;
   const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat'],script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['UPLOADS'],bindings:{
     BETTER_AUTH_SECRET:'isolated-workerd-auth-test-secret-not-for-live',BETTER_AUTH_URL:origin,WANDERLUST_ORIGINS:origin,
-    WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-never-sent',WANDERLUST_EMAIL_FROM:'Wanderlust <hello@wanderlust.test>'
+    WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'test-account',CLOUDFLARE_EMAIL_TOKEN:'fake-never-sent',WANDERLUST_EMAIL_FROM:'Wanderlust <hello@wanderlust.test>',GOOGLE_MAPS_SERVER_KEY:'fake-never-sent',GEMINI_API_KEY:'fake-never-sent'
   },outboundService:async request=>{
     if(request.url==='https://fixture-hold.invalid/photo'){photoEntered();await photoReleased;return new Response('released');}
+    if(new URL(request.url).hostname==='generativelanguage.googleapis.com'){
+      geminiCalls++;assert.equal(request.headers.get('x-goog-api-key'),'fake-never-sent');assert.ok(!request.url.includes('fake-never-sent'));
+      return Response.json({candidates:[{content:{role:'model',parts:[{text:JSON.stringify({message:'Synthetic draft',flights:[{...emptyFlight(),flightNumber:'AC 123',origin:'YVR',destination:'LHR',departure:'2027-04-02T20:00',arrival:'2027-04-03T13:00'}]})}]}}]});
+    }
+    if(['places.googleapis.com','routes.googleapis.com'].includes(new URL(request.url).hostname)){
+      mapCalls.push({url:request.url,mask:request.headers.get('X-Goog-FieldMask')});mapEntered();await mapReleased;
+      if(request.url.includes(':searchText'))return Response.json({places:[foundPlace]});
+      if(request.url.includes(':computeRoutes'))return Response.json({routes:[{polyline:{encodedPolyline:''},legs:[{duration:'120s',distanceMeters:100}]}]});
+      if(request.url.includes('/media?'))return new Response('synthetic-google-photo',{headers:{'Content-Type':'image/webp'}});
+      return Response.json({...foundPlace,photos:[{name:`places/${foundPlace.id}/photos/synthetic`,authorAttributions:[{displayName:'Fixture author'}]}]});
+    }
     assert.equal(request.url,'https://api.cloudflare.com/client/v4/accounts/test-account/email/sending/send');
     const mail=await request.json() as typeof outbox[number];outbox.push(mail);
     return Response.json({success:!failDelivery,result:failDelivery?null:{delivered:[mail.to],queued:[],permanent_bounces:[]}},{status:failDelivery?503:200});
@@ -514,6 +532,45 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();assert.equal((await act('editIdea',current,guestCookie)).status,404);
       await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await act('linkPlace',{...pin,revision:current.revision})).status,503);
       await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();assert.deepEqual(await read(),current);assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('D1 Maps requests retain manual corrections, current membership and private photo context',async()=>{
+      const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
+      const act=(action:string,data:unknown)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Maps fixture',destination:'Maui'});const {tripId}=await created.json() as {tripId:string};
+      await cloud.prepare("INSERT INTO trip_members SELECT ?,id,'editor' FROM user WHERE email='guest@example.test'").bind(tripId).run();
+      const create=async()=>{const saved=await act('createIdea',{trip_id:tripId,title:"The Whaler on Ka'anapali Beach",category:'stay',location:'2481 Kaanapali Parkway, Lahaina, HI 96761',note:'Preserve this private note'});assert.equal(saved.status,200);return (await saved.json() as {ideaId:string}).ideaId;};
+      const maps=(action:string,entity_id:string,session=cookie,extra={})=>call('/api/places',{action,entity_id,trip_id:tripId,...extra},session);
+      const ideaId=await create(),callsBefore=mapCalls.length;
+      const lookups=await Promise.all([maps('locate',ideaId),maps('locate',ideaId)]);assert.deepEqual(lookups.map(r=>r.status),[200,200]);
+      assert.deepEqual(await lookups[0].json(),await lookups[1].json());assert.equal(mapCalls.length,callsBefore+1);assert.ok(!mapCalls.at(-1)!.mask!.includes('rating'));
+      const read=(id:string)=>cloud.prepare('SELECT details,note,revision FROM ideas WHERE id=?').bind(id).first<{details:string;note:string;revision:number}>();
+      const pinned=(await read(ideaId))!;assert.equal(JSON.parse(pinned.details)._placeId,foundPlace.id);assert.equal(pinned.note,'Preserve this private note');assert.equal(pinned.revision,2);
+      const other=await create();let started=new Promise<void>(resolve=>{mapEntered=resolve;});mapReleased=new Promise(resolve=>{releaseMap=resolve;});
+      const pending=maps('locate',other);await started;
+      assert.equal((await act('linkPlace',{id:other,revision:1,place_id:'ChIJmanualWins12345',pin_kind:'area'})).status,200);
+      releaseMap();assert.equal((await pending).status,200);assert.equal(JSON.parse((await read(other))!.details)._placeId,'ChIJmanualWins12345');
+      const revoke=await create();started=new Promise<void>(resolve=>{mapEntered=resolve;});mapReleased=new Promise(resolve=>{releaseMap=resolve;});
+      const removed=maps('locate',revoke,guestCookie);await started;
+      await cloud.prepare("DELETE FROM trip_members WHERE trip_id=? AND user_id=(SELECT id FROM user WHERE email='guest@example.test')").bind(tripId).run();
+      releaseMap();assert.equal((await removed).status,404);assert.equal(JSON.parse((await read(revoke))!.details)._placeId,undefined);mapEntered=()=>{};
+      const context=await call('/fixture/photo-context',{kind:'idea',tripId,ideaId,title:'Wrong client title'},cookie);assert.equal(context.status,200);const selected=await context.json() as {title:string;tripDestination:string;note:string};assert.equal(selected.title,"The Whaler on Ka'anapali Beach");assert.equal(selected.tripDestination,'Maui');assert.equal(selected.note,'Preserve this private note');
+      assert.equal((await call('/fixture/photo-context',{kind:'idea',tripId,ideaId,title:'Wrong client title'},guestCookie)).status,404);
+      assert.equal((await maps('details',ideaId,guestCookie)).status,404);
+      const photo=await runtime.dispatchFetch(origin+`/api/places/photo?trip=${tripId}&entity=${ideaId}&photo=places/${foundPlace.id}/photos/synthetic`,{headers:{Cookie:cookie}});assert.equal(photo.status,200);assert.equal(await photo.text(),'synthetic-google-photo');
+      const day=await act('addDay',{trip_id:tripId,title:'Map day'});const {dayId}=await day.json() as {dayId:string};
+      await act('schedule',{idea_id:ideaId,day_id:dayId});await act('schedule',{idea_id:other,day_id:dayId});
+      assert.equal((await maps('route',ideaId,cookie,{day_id:dayId})).status,400,'area pins require an exact starting point');
+      await act('linkPlace',{id:other,revision:2,place_id:'ChIJmanualWins12345'});
+      const route=await maps('route',ideaId,cookie,{day_id:dayId});assert.equal(route.status,200);assert.deepEqual(await route.json(),{path:[],legs:[{from:ideaId,to:other,minutes:2,metres:100}]});
+      const count=mapCalls.length;await cloud.prepare("UPDATE app_settings SET value='1' WHERE key='maintenance'").run();assert.equal((await maps('search','',cookie,{query:'Maui'})).status,503);assert.equal(mapCalls.length,count);await cloud.prepare("UPDATE app_settings SET value='0' WHERE key='maintenance'").run();
+      assert.equal(await cloud.prepare('SELECT SUM(CAST(value AS INTEGER)) n FROM app_settings WHERE key LIKE ?').bind('maps-usage:%').first('n'),mapCalls.length);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('the Worker uses the actual Gemini SDK to return a reviewable flight draft',async()=>{
+      const cookie=await signIn('owner@example.test');
+      const response=await call('/api/flights',{mode:'confirmation',text:'Synthetic confirmation: AC123 YVR to LHR, April 2, 2027, departing 20:00.'},cookie);
+      assert.equal(response.status,200,await response.clone().text());const draft=await response.json() as {flights:{departure:string;origin:string}[]};assert.equal(draft.flights[0].departure,'2027-04-02T20:00');assert.equal(draft.flights[0].origin,'YVR');assert.equal(geminiCalls,1);
+      assert.equal((await call('/api/flights',{mode:'confirmation',text:'too short'},cookie)).status,400);assert.equal(geminiCalls,1);
     });
     await t.test('legacy recovery links remain one-use and revoke prior sessions atomically',async()=>{
       const previous='Synthetic-recovery-password-before!',next='Synthetic-recovery-password-after!',secret=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(secret).digest('hex');

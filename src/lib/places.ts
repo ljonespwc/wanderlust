@@ -1,22 +1,21 @@
-import {requireTrip} from './access';
 import {HttpError} from './auth';
-import {db,maintenance} from './db';
+import {first,readBatch,commit} from '@/lib/sql';
+import {query} from './sql-types';
+import {readTrip,tripAccessQuery,writableGuard} from './sql-access';
 import {validPlaceId,savedPlaceId,isMapIdea,type Place,type Coordinates,type TripRoute} from './place-types';
 export {validPlaceId} from './place-types';
 import {placesReady} from './places-config';
 export {placesReady,mapsReady} from './places-config';
-function getTrip(id:string){requireTrip(id);if(!db().prepare('SELECT id FROM trips WHERE id=?').get(id))throw new HttpError('Trip not found.',404);}
 // Diagnostic request counts, not charges or an allowance. Google Cloud enforces
 // the configured daily quotas; historical pre-free-tier estimates never block use.
-function recordMapsRequest(kind:'search'|'details'|'photo'|'route'){
- if(maintenance())throw new HttpError('A backup is in progress. Try again shortly.',503);
+async function recordMapsRequest(kind:'search'|'details'|'photo'|'route'){
  const key=`maps-usage:${new Date().toISOString().slice(0,7)}:${kind}`;
- db().prepare("INSERT INTO app_settings(key,value) VALUES(?,'1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1").run(key);
+ await commit([query("INSERT INTO app_settings(key,value) VALUES(?,'1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1",key)],[writableGuard()]);
 }
 const googleLimitMessage='Google’s request limit has been reached. Try again later. Your saved photos and plans still work.';
 async function google(path:string,fields:string,body?:unknown,kind:'search'|'details'|'route'='details'){
  if(!placesReady())throw new HttpError('Restaurant details and maps aren’t connected yet.',503);
- recordMapsRequest(kind);
+ await recordMapsRequest(kind);
  const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Goog-Api-Key':process.env.GOOGLE_MAPS_SERVER_KEY!,'X-Goog-FieldMask':fields},body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(18000)});
  if(!r.ok)throw new HttpError(r.status===429?googleLimitMessage:'Google Maps couldn’t load this place. Try again shortly.',r.status===429?429:502);
  return r.json();
@@ -58,15 +57,14 @@ export async function placePhoto(id:string):Promise<Place>{return normalizePlace
 // Cache only coordinates, for one day (Google permits up to 30 days). Keep
 // provider descriptions, reviews, hours, and photos out of this bounded cache.
 const pinTtl=24*60*60*1000,pinLimit=256;
-const pins=new Map<string,{location:Coordinates;expires:number;timer:ReturnType<typeof setTimeout>}>();
+const pins=new Map<string,{location:Coordinates;expires:number}>();
 const pendingPins=new Map<string,Promise<Coordinates|undefined>>();
-function forgetPin(id:string){const pin=pins.get(id);if(pin)clearTimeout(pin.timer);pins.delete(id);}
+function forgetPin(id:string){pins.delete(id);}
 export function rememberPlaceLocation(id:string,location:Coordinates){
  const key=validPlaceId(id),{lat,lng}=location;
  if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return;
  forgetPin(key);if(pins.size>=pinLimit)forgetPin(pins.keys().next().value!);
- const timer=setTimeout(()=>forgetPin(key),pinTtl);timer.unref();
- pins.set(key,{location:{lat,lng},expires:Date.now()+pinTtl,timer});
+ pins.set(key,{location:{lat,lng},expires:Date.now()+pinTtl});
 }
 export async function placeLocation(id:string):Promise<Coordinates|undefined>{
  const key=validPlaceId(id),saved=pins.get(key);
@@ -85,9 +83,9 @@ export async function placeLocation(id:string):Promise<Coordinates|undefined>{
  }
  const location=await pending;return location?{...location}:undefined;
 }
-export function linkedPlace(tripId:string,entityId:string){
- getTrip(tripId);
- const row=db().prepare('SELECT details FROM ideas WHERE id=? AND trip_id=? UNION ALL SELECT details FROM ai_candidates WHERE id=? AND trip_id=? LIMIT 1').get(entityId,tripId,entityId,tripId) as {details:string}|undefined;
+export async function linkedPlace(tripId:string,entityId:string){
+ await readTrip(tripId);const access=tripAccessQuery(tripId);
+ const row=await first<{details:string}>(query(`WITH scoped_trip AS (${access.sql}) SELECT details FROM ideas WHERE id=? AND trip_id=(SELECT id FROM scoped_trip) UNION ALL SELECT details FROM ai_candidates WHERE id=? AND trip_id=(SELECT id FROM scoped_trip) LIMIT 1`,...access.values,entityId,entityId));
  if(!row)throw new HttpError('Choose an idea from this trip.',404);
  return savedPlaceId(JSON.parse(row.details));
 }
@@ -101,7 +99,7 @@ export async function photoBytes(id:string,photoName?:string){
  // which could pick a different photo. Old callers can still request the first.
  const name=photoName?checkedPhotoName(id,photoName):(await placePhoto(id)).photo?.name;
  if(!name)throw new HttpError('No photo available.',404);
- recordMapsRequest('photo');
+ await recordMapsRequest('photo');
  const r=await fetch(`https://places.googleapis.com/v1/${checkedPhotoName(id,name)}/media?maxWidthPx=900`,{headers:{'X-Goog-Api-Key':process.env.GOOGLE_MAPS_SERVER_KEY!},cache:'no-store',signal:AbortSignal.timeout(18000)});
  if(r.status===429)throw new HttpError(googleLimitMessage,429);
  if(!r.ok||!r.headers.get('content-type')?.startsWith('image/'))throw new HttpError('The photo couldn’t load.',502);
@@ -114,13 +112,16 @@ export function decodePolyline(value:string):Coordinates[]{
  while(i<value.length){lat+=next();lng+=next();points.push({lat:lat/1e5,lng:lng/1e5});}return points;
 }
 export async function dayRoute(tripId:string,dayId:string,mode:'WALK'|'DRIVE'):Promise<TripRoute>{
- getTrip(tripId);const day=db().prepare('SELECT id FROM trip_days WHERE id=? AND trip_id=?').get(dayId,tripId);if(!day)throw new HttpError('Choose a day from this trip.');
- const items=(db().prepare("SELECT i.id,i.details,i.category FROM day_items di JOIN ideas i ON i.id=di.idea_id WHERE di.day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass') ORDER BY di.position,di.id").all(dayId) as {id:string;details:string;category:string}[]).filter(isMapIdea);
+ await readTrip(tripId);const access=tripAccessQuery(tripId),scope=`WITH scoped_day AS (SELECT id FROM trip_days WHERE id=? AND trip_id=(SELECT id FROM (${access.sql}))) `;
+ const rows=await readBatch([query(scope+'SELECT id FROM scoped_day',dayId,...access.values),query(scope+"SELECT i.id,i.details,i.category FROM day_items di JOIN ideas i ON i.id=di.idea_id WHERE di.day_id=(SELECT id FROM scoped_day) AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass') ORDER BY di.position,di.id",dayId,...access.values)]);
+ if(!rows[0].length)throw new HttpError('Choose a day from this trip.');
+ const items=(rows[1] as {id:string;details:string;category:string}[]).filter(isMapIdea);
  if(items.length<2)return {path:[],legs:[]};if(items.length>12)throw new HttpError('Show a day with twelve stops or fewer.');
  if(items.some(i=>JSON.parse(i.details)._pinKind==='area'))throw new HttpError('Choose an exact starting point for each area pin before showing a route.');
  const places=items.map(i=>savedPlaceId(JSON.parse(i.details)));if(places.some(p=>!p))throw new HttpError('Locate each stop to see this day’s route.');
  const wp=(i:number)=>({placeId:places[i]});
  const r=await google('https://routes.googleapis.com/directions/v2:computeRoutes','routes.polyline.encodedPolyline,routes.legs.duration,routes.legs.distanceMeters',{origin:wp(0),destination:wp(items.length-1),intermediates:items.slice(1,-1).map((_,i)=>wp(i+1)),travelMode:mode,computeAlternativeRoutes:false},'route');
  const route=r.routes?.[0];if(!route)throw new HttpError('No route found for this travel mode.');
+ await readTrip(tripId);
  return {path:decodePolyline(route.polyline?.encodedPolyline||''),legs:(route.legs||[]).map((l:Record<string,any>,i:number)=>({from:items[i].id,to:items[i+1].id,minutes:Math.ceil(parseFloat(l.duration)/60),metres:l.distanceMeters}))};
 }

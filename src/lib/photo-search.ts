@@ -6,16 +6,16 @@ import {HttpError} from './auth';
 import {publicGet,publicUrl} from '@/lib/public-fetch';
 import {usablePreviewSize} from './image-preview';
 import {galleryImages,boundedMap,collectPhotoChoices} from './photo-gallery';
-import {getTrip,getIdea} from './store';
+import {readTrip,readIdea} from './sql-access';
 import {imageDigest,photoToken} from './photo-tokens';
 import type {PhotoContext,FoundPhoto} from './photo-types';
 import {hasPhotoSubject} from './photo-types';
 
 export const photoContextSchema=z.object({kind:z.enum(['idea','trip']),tripId:z.string().max(80).optional(),ideaId:z.string().max(80).optional(),title:z.string().trim().max(3000),location:z.string().max(200).optional(),url:z.string().max(3000).optional(),note:z.string().max(8000).optional(),category:z.string().max(30).optional()});
-export function searchContext(raw:unknown):PhotoContext{
+export async function searchContext(raw:unknown):Promise<PhotoContext>{
  const parsed=photoContextSchema.safeParse(raw);if(!parsed.success)throw new HttpError('Add a name or destination first.');
- const p=parsed.data,trip=p.tripId?getTrip(p.tripId):null;
- if(p.ideaId){const idea=getIdea(p.ideaId);if(idea.trip_id!==p.tripId||p.kind!=='idea')throw new HttpError('Choose an idea from this trip.');return {...p,title:idea.title,location:idea.location||trip?.destination,tripDestination:trip?.destination,url:idea.url,note:idea.note,category:idea.category};}
+ const p=parsed.data,trip=p.tripId?await readTrip(p.tripId):null;
+ if(p.ideaId){const idea=await readIdea(p.ideaId);if(idea.trip_id!==p.tripId||p.kind!=='idea')throw new HttpError('Choose an idea from this trip.');return {...p,title:idea.title,location:idea.location||trip?.destination,tripDestination:trip?.destination,url:idea.url,note:idea.note,category:idea.category};}
  if(!p.title.trim()&&!p.location?.trim()&&!p.url?.trim())throw new HttpError(p.kind==='trip'?'Add a destination first, then Scout can find photos.':'Add an idea or link first, then Scout can find photos.');
  if(p.kind==='idea'&&!hasPhotoSubject(p))throw new HttpError('Add a specific place or link first, then Scout can find matching photos.');
  return {...p,location:p.location||trip?.destination,tripDestination:p.kind==='idea'?trip?.destination:undefined,note:p.note?.slice(0,1800)};

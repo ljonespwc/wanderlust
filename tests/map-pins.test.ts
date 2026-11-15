@@ -81,8 +81,9 @@ test('broad, passed, and transport ideas never launch automatic searches',async 
 });
 test('manual pin correction wins over an in-flight automatic match',async t=>{
  const original=global.fetch;t.after(()=>{global.fetch=original;});let release!:(r:Response)=>void;
- global.fetch=()=>new Promise(resolve=>{release=resolve;});
- const id=create(),lookup=locate(id);
+ let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
+ global.fetch=()=>new Promise(resolve=>{release=resolve;entered();});
+ const id=create(),lookup=locate(id);await started;
  act('linkPlace',{id,revision:saved(id).revision,place_id:'ChIJmanualChoice12345',pin_kind:'area'});
  release(provider([found]));await lookup;
  assert.equal(saved(id).details._placeId,'ChIJmanualChoice12345');assert.equal(saved(id).details._pinKind,'area');
@@ -90,8 +91,9 @@ test('manual pin correction wins over an in-flight automatic match',async t=>{
 test('edits and vetoes during a search prevent an obsolete pin from being saved',async t=>{
  const original=global.fetch;t.after(()=>{global.fetch=original;});let release!:(r:Response)=>void;
  for(const change of ['address','pass']){
-  global.fetch=()=>new Promise(resolve=>{release=resolve;});
-  const id=create(),lookup=locate(id);
+  let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
+  global.fetch=()=>new Promise(resolve=>{release=resolve;entered();});
+  const id=create(),lookup=locate(id);await started;
   if(change==='address')act('editIdea',{...saved(id),booked:false,location:'130 Kai Malina Parkway, Lahaina, HI 96761'});
   else act('reaction',{idea_id:id,response:'pass'});
   release(provider([found]));await lookup;assert.equal(saved(id).details._placeId,undefined);
@@ -99,8 +101,9 @@ test('edits and vetoes during a search prevent an obsolete pin from being saved'
 });
 test('non-location edits made during lookup are retained',async t=>{
  const original=global.fetch;t.after(()=>{global.fetch=original;});let release!:(r:Response)=>void;
- global.fetch=()=>new Promise(resolve=>{release=resolve;});
- const id=create(),lookup=locate(id);act('editIdea',{...saved(id),booked:false,note:'Changed during lookup'});
+ let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
+ global.fetch=()=>new Promise(resolve=>{release=resolve;entered();});
+ const id=create(),lookup=locate(id);await started;act('editIdea',{...saved(id),booked:false,note:'Changed during lookup'});
  release(provider([found]));await lookup;assert.equal(saved(id).note,'Changed during lookup');assert.equal(saved(id).details._placeId,found.id);
 });
 test('editing the place identity invalidates its pin; editing notes keeps it',()=>{

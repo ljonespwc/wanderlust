@@ -16,6 +16,11 @@ if(process.env.WANDERLUST_CLOUDFLARE_BUILD==='1')config.webpack=(build,{webpack}
   build.plugins.push(new webpack.NormalModuleReplacementPlugin(/^@\/lib\/(image-tools|uploads|public-fetch|auth-database|sql|app-state-reader)$/, (resource:{request:string})=>{
     resource.request=path.resolve(`src/lib/cloudflare/${resource.request.slice('@/lib/'.length)}.ts`);
   }));
+  // The web-standards SDK stays server-side in the Worker. The Node entry
+  // imports subprocess-based Google auth, which workerd cannot execute.
+  build.plugins.push(new webpack.NormalModuleReplacementPlugin(/^@google\/genai$/, '@google/genai/web'));
+  // Keep Cheerio's same HTML parser without its Node stream/URL loaders.
+  build.plugins.push(new webpack.NormalModuleReplacementPlugin(/^cheerio$/, path.resolve('node_modules/cheerio/dist/browser/index.js')));
   return build;
 };
 export default config;
