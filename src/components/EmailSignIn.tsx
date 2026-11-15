@@ -23,7 +23,13 @@ export function EmailSignIn({initialEmail='',locked=false,returnTo='/',onSignedI
   {stage==='email'?<ActionForm label="Email me a sign-in link" busyLabel="Sending…" onSubmit={async()=>{await send('link');}}><label>Email<input type="email" autoComplete="email" required maxLength={254} value={email} readOnly={locked} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label></ActionForm>:<>
    <h2>{stage==='link'?'Check your email.':'Enter your code.'}</h2><p>{stage==='link'?'Your sign-in link is on its way to':'We sent a six-digit code to'} <strong>{email}</strong>.</p>
    {stage==='code'?<ActionForm label="Sign in" busyLabel="Signing in…" onSubmit={async form=>{await request('/api/auth/sign-in/email-otp',{email,otp:field(form,'code')});await onSignedIn();}}><label>Sign-in code<input name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" minLength={6} maxLength={6} required autoFocus/></label></ActionForm>:null}
-   <div className="email-access-actions"><button className="text-button" disabled={busy||cooldown>0} onClick={()=>void send(stage).catch(()=>{})}>{cooldown?`Resend in ${cooldown}s`:'Send again'}</button>{stage==='link'?<button className="text-button" disabled={busy} onClick={()=>void send('code').catch(()=>{})}>Use a code instead</button>:null}{!locked?<button className="text-button" disabled={busy} onClick={()=>{setStage('email');setError('');}}>Change email</button>:null}</div>
+   <div className="email-access-actions">
+    <button className="text-button" disabled={busy||cooldown>0} onClick={()=>void send(stage).catch(()=>{})}>{cooldown?`Resend in ${cooldown}s`:'Send again'}</button>
+    {stage==='link'||!locked?<div className="email-access-alternatives">
+     {stage==='link'?<button className="text-button" disabled={busy} onClick={()=>void send('code').catch(()=>{})}>Email me a sign-in code</button>:null}
+     {!locked?<button className="text-button" disabled={busy} onClick={()=>{setStage('email');setError('');}}>Use a different email address</button>:null}
+    </div>:null}
+   </div>
    {error?<p role="alert" className="form-error">{error}</p>:null}
   </>}
  </div>;
