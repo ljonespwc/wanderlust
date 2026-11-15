@@ -2,6 +2,14 @@
 
 ## November 15 sender and provider checkpoint
 
+Email-code login and session persistence after reload also passed. The requested
+login alternatives now read "Email me a sign-in code" and "Use a different email
+address", with quieter stacked styling below the resend control.
+Staging Scout is enabled for bounded provider acceptance after verifying that all
+23 imported jobs were already ready (none queued/researching) and that no push
+deliveries were pending. Push remains disabled. New acceptance work belongs in
+the separate "Cloudflare acceptance test" trip; do not alter the copied real trips.
+
 Lance approved open registration at production launch and the separate staging
 test alias. Protected staging now enables public signup for recipient/account
 acceptance; the Cloudflare Access perimeter still blocks unapproved visitors.

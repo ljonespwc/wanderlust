@@ -78,7 +78,7 @@
         "WANDERLUST_EMAIL_FROM": "sign-in@wanderlust.day",
         "WANDERLUST_EMAIL_ENABLED": "true",
         "WANDERLUST_PUBLIC_SIGNUP": "true",
-        "WANDERLUST_JOBS_ENABLED": "false",
+        "WANDERLUST_JOBS_ENABLED": "true",
         "WANDERLUST_PUSH_ENABLED": "false"
       },
       "queues": {
