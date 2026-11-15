@@ -14,8 +14,8 @@ Wrangler 4.162.0 runs the generated Worker with `npm run preview:cloudflare`.
 The default configuration is a local migration check: D1, Images and a
 placeholder R2 bucket are emulated by Wrangler. The explicit `staging`
 environment binds only the new isolated resources below. No email credential,
-custom domain, or public Worker route is bound. Isolated Scout
-and notification staging queues exist; no consumers are deployed or enabled.
+custom domain, or public Worker route is bound. Staging queue/cron handlers are
+deployed, with Scout and push execution disabled by their runtime gates.
 
 OpenNext's production build passed on November 14, 2026. In local workerd,
 the homepage, health route, and email-configuration route return HTTP 200.
@@ -50,6 +50,42 @@ The first hosted run passed at `e67da45`:
 [GitHub checks](https://github.com/ljonespwc/wanderlust/actions/runs/43672017134).
 Later commits must pass their own hosted run.
 
+### Hosted staging deployment
+
+On November 15, `wanderlust-staging` was bootstrapped from GitHub checkpoint
+`fe69428` with public URLs disabled, then connected to the private GitHub
+repository. The GitHub app installation is limited to `ljonespwc/wanderlust`.
+Cloudflare Workers Builds watches `codex/cloudflare-migration`; other-branch
+preview builds are disabled. The dashboard calls that trigger its production
+branch, but it deploys only this isolated staging Worker, not Wanderlust production.
+
+The saved hosted build command is:
+
+```sh
+npm run typecheck && npm test && npm run build:cloudflare -- --env staging
+```
+
+The saved hosted deploy command is:
+
+```sh
+npx wrangler d1 migrations apply wanderlust-staging --remote --env staging && npx wrangler deploy --env staging
+```
+
+Node is pinned by `.nvmrc`. The separate GitHub Actions workflow also checks the
+normal Node build. Cloudflare runs builds, migrations and deployment in hosted
+infrastructure; no Mac, local path, tunnel or local CLI credential is required.
+Verify the exact commit and deployment result in Workers Builds before treating
+a push as released. The first hosted redeployment is being verified at this
+checkpoint. The initial manual staging version was
+`22f1002a-ec44-4d51-924f-3e0f7384ff10`.
+
+The Cloudflare-managed build token was reduced to the explicitly approved
+account-scoped Workers Scripts/D1/Queues Edit and R2 Storage/Account Settings Read
+permissions before builds were enabled. No zone, email, AI, container, user-profile
+or unrelated product permissions remain. Its value stays in Cloudflare. A separate
+custom token created during setup is unused and has no saved value; record its
+cleanup separately rather than confusing it with the managed build credential.
+
 ## Isolated staging resources
 
 Workers Paid is active in account `d797a92605515e2f17988d4ce8ced066`.
@@ -67,9 +103,11 @@ the key in macOS Keychain. Never copy that credential into source or CI logs.
   227 rows; cloud migrations 0001/0002 adopted after full verification. This
   database has no deployed Worker binding and is not the final production copy.
 - Queues: `wanderlust-staging-scout` and `wanderlust-staging-push`, created
-  November 15. No deployed consumers or submitted messages.
-- No staging Worker is deployed. `workers_dev` and preview URLs are disabled;
-  real data, provider credentials and production routes remain unbound.
+  November 15. Staging consumers are deployed, but runtime execution gates are
+  false. No messages have been submitted remotely for acceptance yet.
+- Worker: `wanderlust-staging`. `workers_dev` and preview URLs are disabled.
+  It binds the empty staging D1 and private staging R2, never the historical
+  rehearsal database. No provider credentials or production routes are bound.
 
 For a new empty D1 target, use the environment and database name explicitly:
 
@@ -424,8 +462,9 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 
 1. Verify actual provider behavior for public fetch, Images, Google APIs and
    email. Preserve Hooli development credentials; use separate cloud secrets.
-2. Configure hosted GitHub deployment and protected staging. Keep email, public
-   signup and both job gates off until their activation checks are complete.
+2. Verify the configured hosted GitHub deployment and protect staging access.
+   Keep email, public signup and both job gates off until their activation
+   checks are complete.
 3. Use the verified historical import/adoption/recovery procedure for the final
    fresh snapshot; verify the imported data through the protected staging app.
 4. Exercise real auth, collaborator isolation, sharing/revocation, photos, Scout
@@ -437,7 +476,8 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 Workers Paid, CLI access and isolated staging resources are prepared. The
 historical D1/R2 import, schema adoption and cloud-readback recovery passed
 November 15. Actual inbox delivery, live-provider checks, protected staging
-deployment, fresh final-data transfer and release remain outstanding.
+access, the first hosted redeployment, fresh final-data transfer and release
+remain outstanding.
 No real messages, Google credential changes,
 DNS changes, Hooli changes or public deployment have occurred.
 
