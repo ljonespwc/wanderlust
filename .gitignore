@@ -1,6 +1,7 @@
 # Source-only repository. Private local project material stays on this machine.
 /*
 !/.gitignore
+!/.github/
 !/.env.example
 !/AGENTS.md
 !/README.md
@@ -24,7 +25,6 @@
 !/scripts/create-account.ts
 !/scripts/migrate.ts
 !/scripts/export-cloudflare.ts
-!/scripts/cloudflare-checks.yml
 !/scripts/setup-push.ts
 !/scripts/reset-travel-style.ts
 

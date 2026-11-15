@@ -35,14 +35,11 @@ verified temporary checkout for this run was
 `/private/tmp/wanderlust-cloudflare-build-20261114`; it contains no live data.
 The durable source is this Git branch, not that disposable directory.
 
-`scripts/cloudflare-checks.yml` is the prepared GitHub-hosted Linux workflow
-for migration-branch pushes and pull requests. GitHub rejected publication
-under `.github/workflows/` because the current CLI authorization lacks the
-`workflow` scope. Authorization is pending with Lance. Once granted, move the
-template there, allow `.github/` in `.gitignore`, push, and verify the run. It
-has read-only repository permission, no cloud credentials, and no deploy step.
-CI is **not active yet**. A passing workflow would establish build/regression
-checks only, not staging acceptance.
+`.github/workflows/cloudflare-checks.yml` runs on GitHub-hosted Linux for
+migration-branch pushes and pull requests. Lance completed GitHub CLI workflow
+authorization on November 14. The workflow has read-only repository permission,
+no cloud credentials, and no deploy step. Verify its hosted result for each
+commit; a passing build does not establish staging acceptance.
 
 ## Verified migration prerequisites
 
@@ -133,7 +130,7 @@ adding `wanderlust.day` cannot fix server egress restrictions.
 3. Replace Scout/notification polling processes with durable queue leases,
    idempotent writes, retries, cancellation and scheduled recovery. Preserve
    all user-facing feature behavior; do not disable features to obtain a build.
-4. Complete Workers Paid/CLI access, isolated D1/R2/Queues resources, secrets,
+4. Complete CLI access, isolated D1/R2/Queues resources, secrets,
    approved Google access, and email sending-domain configuration. Do not
    expose the R2 bucket or staging data publicly. Keep email/signup off until
    their existing gates are deliberately activated and verified.
@@ -145,7 +142,8 @@ adding `wanderlust.day` cannot fix server egress restrictions.
    service accepts writes, rollback requires reconciliation, never blindly
    returning traffic to an older Hooli database.
 
-Workers Paid purchase, account/CLI access, actual inbox delivery, the remaining
+Workers Paid was purchased by Lance and confirmed active in Cloudflare on
+November 14, 2026. CLI access, actual inbox delivery, the remaining
 runtime/data conversion, protected staging, restore rehearsal, and release
 remain outstanding. No real messages were sent and no cloud resource, Google
 credential, DNS record, or Hooli service was changed by this work.
