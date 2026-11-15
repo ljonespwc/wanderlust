@@ -28,13 +28,33 @@ Sign-in emails reached Gmail Inbox with SPF, DKIM and DMARC passing. The one tes
 invitation reached Spam despite passing authentication. Final-domain invitation
 delivery must be checked before calling email launch acceptance complete.
 
-Production preparation creates separate `wanderlust-production` D1
+Production preparation created separate `wanderlust-production` D1
 (`ccd5bed6-4bcc-45d6-b240-929b317f007c`), private
 `wanderlust-production-uploads` R2, and `wanderlust-production-scout` /
 `wanderlust-production-push` queues. Cloud migrations 0001/0002 are installed in
-the empty production database. `--env production` is configured with all gates
-off, no workers.dev/preview URL and no custom-domain route. Secrets, hosted
-production deployment, final data transfer and public cutover remain pending.
+the production database. `--env production` is configured with all gates off,
+no workers.dev/preview URL and no custom-domain route. A fresh completed backup
+was copied with all 73 source hashes verified and signing keys excluded. Its
+production D1 readback matches every table fingerprint, rowid and sequence:
+26 tables/245 rows. All 71 referenced R2 objects were uploaded and independently
+downloaded with matching bytes/hashes. There are no queued/running Scout jobs,
+pending notifications or old-origin push subscriptions in this snapshot.
+
+The private Worker was bootstrapped from GitHub commit `46e314a` after GitHub
+run 43752515952 passed; bootstrap version is
+`5316fb03-2301-4b17-882a-51d28b3b348f`. Its GitHub connection now watches
+`codex/cloudflare-production`, with preview builds disabled and the existing
+restricted Cloudflare-managed build token. The build runs typecheck, tests and
+`npm run build:cloudflare -- --env production`; deploy applies production D1
+migrations, then `npx wrangler deploy --env production`. A push to this branch
+is an explicit production promotion; ordinary migration work stays on staging.
+The first fully hosted production redeployment must still be verified.
+
+Fresh encrypted production auth and VAPID secrets are installed; Google and
+email secrets remain pending. Lance approved temporary all-traffic Access for
+existing Cloudflare account members, now applied to production via Access app
+`820ac2ab-357c-456f-bd75-aea79095e1f1`. Public cutover remains pending. Hooli's
+backup maintenance is released (0), Git is clean, and its services are preserved.
 
 Staging enables email, open signup and Scout behind all-traffic Cloudflare Access;
 push remains disabled. Production release authorization, new-origin session/push
