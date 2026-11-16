@@ -30,7 +30,7 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
    </div>
   </article>;
  }
- return <Root className={`${styles.page}${preview?' '+styles.preview:''}`}>
+ return <Root className={`${styles.page}${preview?' '+styles.preview:''}`}><div className={styles.content}>
   <header className={styles.brand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></header>
   <section className={styles.hero}>
    {page.cover?<div className={styles.heroPhoto}><TripPagePhoto src={image(page.cover.id,true)} fallback="/art/travel-cluster.png" alt={page.destination||page.title} eager/></div>:null}
@@ -57,5 +57,5 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
    {signupEnabled?<a href="/" className={styles.signup} target={preview?'_blank':undefined} rel={preview?'noopener noreferrer':undefined}>Plan your own trip<ArrowRight size={18} aria-hidden="true"/></a>:<button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Plan your own trip<ArrowRight size={18} aria-hidden="true"/></button>}
   </div></footer>
   {credits.length?<details className={styles.credits}><summary>Photo credits</summary><ul>{credits.map(p=><li key={p.id}>{p.credit||'Photo'}{p.source?<a href={p.source} target="_blank" rel="noreferrer noopener">{new URL(p.source).hostname.replace(/^www\./,'')}</a>:null}{p.license?<a href={p.license} target="_blank" rel="noreferrer noopener">License</a>:null}</li>)}</ul></details>:null}
- </Root>;
+ </div></Root>;
 }

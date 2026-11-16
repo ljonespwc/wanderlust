@@ -1,6 +1,16 @@
 # Cloudflare production — live
 
-## Current checkpoint — November 15, 2026
+## Current checkpoint — November 16, 2026
+
+Shared trip pages and the owner preview now use one standard blue travel-doodle
+wallpaper, with near-white disclosure headers, pale expanded panels, white detail
+cards, and blue plane/violet bed icons. The preview is widened to show the same
+wallpaper gutters. Existing trip content, photos, privacy projection, footer CTA
+and disclosure behavior are preserved. The generated WebP is a 44KB static asset.
+This is presentation-only: no migration, new dependency or saved-data change.
+Local desktop/narrow-screen checks, typecheck, 430 tests and both Node and
+Cloudflare builds pass. Verify exact-commit hosted checks and staging before
+promoting this checkpoint to production.
 
 Shared trip pages now show the cover on its own, with the black trip title
 underneath. Dates, destination and attribution use the same black type in a

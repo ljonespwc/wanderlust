@@ -9,3 +9,5 @@
 .controls[open]>.settingsHeading,.selectIdeas[open]>summary,.extra[open]>summary{margin-bottom:0}
 
 .sharedBy{display:grid;gap:9px;margin:22px 0;font-size:17px;font-weight:500}.sharedBy input{width:100%;box-sizing:border-box;background:white;font-weight:400}
+.preview{width:min(1440px,calc(100vw - 48px));position:relative;left:50%;transform:translateX(-50%);margin-left:0;margin-right:0}
+@media(max-width:600px){.preview{width:calc(100vw - 24px)}}
