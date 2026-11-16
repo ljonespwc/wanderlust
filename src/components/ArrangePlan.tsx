@@ -289,7 +289,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
        <div className={styles.stopSummary} data-arrange-handle-row draggable={canDrag&&!busy} onDragStart={e=>start(e,idea)} onDragEnd={clearDrag}>
        {canDrag?handle(idea,`from ${label}`):<span className={styles.locked} title="Use the booking details to change dates"><LockKeyhole size={17}/></span>}
        <button className={styles.stopToggle} aria-expanded={expanded} aria-controls={previewId} onClick={()=>setExpandedId(expanded?null:idea.id)}><span className={`${styles.stopIcon} category-${idea.category}`}><Icon size={21}/></span><span className={styles.stopName}>{idea.title}</span><ChevronDown className={styles.chevron} size={17}/></button>
-       <button className={styles.timing} aria-label={canDrag?`Change day or time for ${idea.title}`:`Open booking for ${idea.title}`} onClick={()=>canDrag?onSchedule(idea,item):onOpen(idea.id)}>{item.timing||<span className={styles.timingPrompt}>{canDrag?'Change day or time':'Booking details'}</span>}<Pencil size={14}/></button>
+       <button className={`${styles.timing} ${canDrag&&!item.timing?styles.timingEmpty:''}`} aria-label={canDrag?`Change day or time for ${idea.title}`:`Open booking for ${idea.title}`} title={canDrag?'Change day or time':'Open booking'} onClick={()=>canDrag?onSchedule(idea,item):onOpen(idea.id)}>{item.timing||(!canDrag?<span className={styles.timingPrompt}>Booking details</span>:null)}<Pencil size={17} aria-hidden="true"/></button>
        </div>
        <div className={styles.preview} id={previewId} hidden={!expanded}>
         {expanded?<><div className={`${styles.previewContent} ${isTransportCategory(idea.category)?styles.flightPreview:''}`}>
