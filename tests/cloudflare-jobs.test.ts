@@ -18,18 +18,12 @@ test('Scout runs independently in queue events with durable D1 leases and schedu
   }}]});
   assert.ok(!Object.values(bundle.metafile.outputs).some(output=>Object.entries(output.inputs).some(([name,input])=>input.bytesInOutput>0&&(name==='src/lib/db.ts'||name.includes('better-sqlite3')))));
   let calls=0,holdNext=false,entered=()=>{},release=()=>{},held=Promise.resolve(),failNext=0;
-  const nameRequests:{contents?:{parts?:{text?:string}[]}[];systemInstruction?:{parts?:{text?:string}[]}}[]=[];
   const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat','global_fetch_strictly_public'],script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['UPLOADS'],queueProducers:{SCOUT_QUEUE:'scout'},queueConsumers:{scout:{maxBatchSize:1,maxBatchTimeout:0,maxRetries:3,retryDelay:60}},bindings:{WANDERLUST_JOBS_ENABLED:'true',GEMINI_API_KEY:'synthetic-never-sent'},outboundService:async request=>{
     if(new URL(request.url).hostname==='example.com')return new Response('<html><title>River walk</title><body><main>'+('A synthetic riverside walking route in Porto with an official visitor page. '.repeat(8))+'</main></body></html>',{headers:{'Content-Type':'text/html'}});
     assert.equal(new URL(request.url).hostname,'generativelanguage.googleapis.com');assert.equal(request.headers.get('x-goog-api-key'),'synthetic-never-sent');calls++;
     if(holdNext){holdNext=false;entered();await held;}
     if(failNext){const status=failNext;failNext=0;return Response.json({error:{code:status,message:'Synthetic provider failure',status:'UNAVAILABLE'}},{status});}
     const body=await request.json() as {tools?:unknown;contents?:{parts?:{text?:string}[]}[];systemInstruction?:{parts?:{text?:string}[]};generationConfig?:{responseMimeType?:string;responseSchema?:{properties?:{title?:unknown}}}},format=body.generationConfig?.responseMimeType==='application/json';
-    if(body.generationConfig?.responseSchema?.properties?.title){
-      assert.match(new URL(request.url).pathname,/gemini-3\.5-flash-lite/);assert.equal(body.tools,undefined);
-      nameRequests.push(body);
-      return Response.json({candidates:[{content:{role:'model',parts:[{text:JSON.stringify({title:'Canyons and a good lunch'})}]}}],usageMetadata:{promptTokenCount:150,candidatesTokenCount:15}});
-    }
     return Response.json({candidates:[{content:{role:'model',parts:[{text:format?JSON.stringify({summary:'Synthetic possibilities',candidates:[{title:'River walk',category:'activity',location:'Porto',reason:'Synthetic proposal',sourceIndices:[0],details:[],gaps:'',existingIdeaId:null}]}):'Synthetic research about a river walk.'}]},...(!format?{groundingMetadata:{groundingChunks:[{web:{title:'River walk',uri:'https://example.com/synthetic-walk'}}]}}:{})}]});
   }}));
   try{
@@ -84,48 +78,12 @@ test('Scout runs independently in queue events with durable D1 leases and schedu
       await gate({TEST_DISPATCH_FAIL:'1'});const removed=await create();await gate({TEST_DISPATCH_FAIL:'0'});await db.prepare("DELETE FROM trip_members WHERE trip_id='jobs-trip'").run();const before=calls;await deliver(removed);assert.equal((await job(removed))!.status,'cancelled');assert.equal(calls,before);
       assert.equal(await db.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
     });
-    await t.test('automatic names debounce in D1, persist through the queue and protect edits during generation',async()=>{
-      await db.batch([
-        db.prepare("INSERT INTO trip_members VALUES('jobs-trip','jobs-owner','owner')"),
-        db.prepare("INSERT INTO trip_days(id,trip_id,title,date,position) VALUES('name-day','jobs-trip','','2027-01-04',1)"),
-        ...['Canyons','Lunch'].map((title,index)=>db.prepare("INSERT INTO ideas(id,trip_id,title,category,contributor_id,created_at,updated_at) VALUES(?,'jobs-trip',?,'activity','jobs-owner','now','now')").bind('name-'+index,title)),
-        ...[0,1].map(index=>db.prepare("INSERT INTO day_items(id,day_id,idea_id,position) VALUES(?,'name-day',?,?)").bind('stop-'+index,'name-'+index,index))
-      ]);
-      const deliverName=()=>worker.queue('scout',[{id:randomUUID(),timestamp:new Date(),attempts:1,body:{id:'name-day',kind:'day-name'}}]);
-      const count=()=>db.prepare("SELECT count(*) n FROM day_name_cache WHERE day_id='name-day'").first('n');
-      let before=calls;await deliverName();assert.equal(calls,before);
-      await db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='name-day'").run();
-      await Promise.all([deliverName(),deliverName()]);assert.equal(calls,before+1);assert.equal(await count(),1);
-      assert.equal(await db.prepare("SELECT title FROM trip_days WHERE id='name-day'").first('title'),'');
-      assert.equal(await db.prepare("SELECT title FROM day_name_cache WHERE day_id='name-day'").first('title'),'Canyons and a good lunch');
-      await db.prepare("UPDATE ideas SET title='New canyon trail' WHERE id='name-0'").run();
-      await db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='name-day'").run();
-      const started=stopAtProvider(),running=deliverName();await started;
-      await db.prepare("UPDATE trip_days SET title='My birthday' WHERE id='name-day'").run();release();await running;
-      assert.equal(await count(),1);assert.equal(await db.prepare("SELECT title FROM trip_days WHERE id='name-day'").first('title'),'My birthday');
-      before=calls;await db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='name-day'").run();await worker.scheduled();
-      for(let i=0;i<40;i++){if(await db.prepare("SELECT status FROM day_name_work WHERE day_id='name-day'").first('status')==='done')break;await delay(50);}
-      assert.equal(calls,before);assert.equal(await db.prepare("SELECT status FROM day_name_work WHERE day_id='name-day'").first('status'),'done');
-    });
-    await t.test('a single flight sends journey guidance through the D1 queue and real SDK without private booking fields',async()=>{
-      await db.batch([
-        db.prepare("INSERT INTO trip_days(id,trip_id,title,date,position) VALUES('flight-day','jobs-trip','','2027-01-03',0)"),
-        db.prepare("INSERT INTO ideas(id,trip_id,title,category,details,contributor_id,created_at,updated_at) VALUES('name-flight','jobs-trip','Flight to Palm Springs','flight',?,'jobs-owner','now','now')").bind(JSON.stringify({origin:'YYJ',destination:'PSP',departure:'2027-01-03T06:00',arrival:'2027-01-03T10:00',confirmation:'SECRET-booking',passenger:'SECRET-passenger'})),
-        db.prepare("INSERT INTO day_items(id,day_id,idea_id,position) VALUES('flight-stop','flight-day','name-flight',0)"),
-        db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='flight-day'")
-      ]);
-      const deliverFlight=()=>worker.queue('scout',[{id:randomUUID(),timestamp:new Date(),attempts:1,body:{id:'flight-day',kind:'day-name'}}]);
-      const before=nameRequests.length;await deliverFlight();assert.equal(nameRequests.length,before+1);
-      const request=nameRequests.at(-1)!,input=JSON.parse(request.contents![0].parts![0].text!);
-      assert.equal(input.ideas.length,1);assert.equal(input.context.position,'first');assert.equal(input.context.journey.destination,'PSP');assert.equal(input.context.journey.arrivalOnDay,true);
-      assert.ok(!JSON.stringify(request).includes('SECRET'));
-      assert.match(request.systemInstruction!.parts![0].text!,/never claim arrival on the departure day of an overnight flight/);
-      assert.equal(await db.prepare("SELECT count(*) n FROM day_name_cache WHERE day_id='flight-day'").first('n'),1);
-      await db.prepare("UPDATE ideas SET details=json_set(details,'$.arrival','2027-01-04T10:00') WHERE id='name-flight'").run();
-      assert.equal(await db.prepare("SELECT status FROM day_name_work WHERE day_id='flight-day'").first('status'),'pending');
-      await db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='flight-day'").run();await deliverFlight();
-      assert.equal(nameRequests.length,before+2);
-      assert.equal(JSON.parse(nameRequests.at(-1)!.contents![0].parts![0].text!).context.journey.arrivalOnDay,false);
+    await t.test('retired naming messages are acknowledged without model calls or new work',async()=>{
+      const before=calls;
+      await worker.queue('scout',[{id:randomUUID(),timestamp:new Date(),attempts:1,body:{id:'retired-day',kind:'day-name'}}]);
+      assert.equal(calls,before);
+      assert.equal(await db.prepare("SELECT count(*) n FROM sqlite_master WHERE type='trigger' AND name LIKE 'day_name_%'").first('n'),0);
+      assert.equal(await db.prepare('SELECT count(*) n FROM day_name_work').first('n'),0);
     });
   }finally{release();await runtime.dispose();}
 });

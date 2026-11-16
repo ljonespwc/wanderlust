@@ -86,3 +86,16 @@ test('a hung request times out and the next poll can retry',async t=>{
  t.mock.timers.tick(20_000);await done;assert.equal(calls[0].signal.aborted,true);assert.deepEqual(connection,[true]);
  const retry=loader.refresh('/api/data',true);calls[1].resolve(snapshot());await retry;assert.deepEqual(connection,[true,false]);
 });
+
+
+test('pending plan saves pause polls and publishing the confirmed plan invalidates older reads',async()=>{
+ const {loader,calls,states}=setup();const old=loader.refresh('/api/data',true),resume=loader.suspend();
+ assert.equal(calls[0].signal.aborted,true);await loader.refresh('/api/data',true);assert.equal(calls.length,1);
+ const saved={trip:{title:'Saved plan'}} as AppState;loader.publish(saved);
+ calls[0].resolve(snapshot('Old plan'));await old;assert.deepEqual(states,[saved]);
+ resume();resume();const poll=loader.refresh('/api/data',true);calls[1].resolve(snapshot('Newer plan'));assert.equal(await poll,true);assert.equal(states.at(-1)!.trip!.title,'Newer plan');
+});
+test('a failed reconciliation reports failure without replacing the pending plan',async()=>{
+ const {loader,calls,states}=setup(),resume=loader.suspend();const pending={trip:{title:'Pending plan'}} as AppState;loader.publish(pending);
+ const read=loader.refresh('/api/data');calls[0].reject(new Error('offline'));assert.equal(await read,false);assert.deepEqual(states,[pending]);resume();
+});

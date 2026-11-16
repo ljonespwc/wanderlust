@@ -1,4 +1,4 @@
-import {dayName,dayContentsLabel} from './day-order';
+import {dayName} from './day-order';
 import {isTransportCategory,type Category} from './types';
 
 export type TripPageOptions={mode:'plan'|'highlights';showDates:boolean;showPhotos:boolean;includeStays:boolean;includeFlights:boolean;excludedIdeas:string[];excludedDays:string[];selectedIdeas:string[];sharedBy:string;intro:string;captions:Record<string,string>};
@@ -17,10 +17,10 @@ export function projectTripPage(source:TripPageSource,o:TripPageOptions):PublicT
  const days=source.days.flatMap((d,index)=>{
   if(o.mode==='plan'&&o.excludedDays.includes(d.id))return [];
   const ideas=d.items.map(id=>source.ideas.find(i=>i.id===id)).filter((i):i is PageIdea=>Boolean(i&&i.category!=='stay'&&pageIdeaAllowed(i,o))).map(clean);
-  // An automatic private name can mention an excluded stop. Reuse it only
-  // when every source stop is visible; otherwise summarize visible titles.
+  // Journey labels depend on the full plan. Reuse them only when the
+  // contributing stops and flight context are visible to the recipient.
   const canReuse=ideas.length===d.items.length&&(!ideas.some(i=>i.category==='flight')||allFlightsVisible);
-  const title=dayName(d)||(canReuse?d.auto_title:'')||(ideas.length&&ideas.every(i=>i.category==='flight')?'Travel day':dayContentsLabel(ideas));
+  const title=dayName(d)||(canReuse?d.auto_title:'')||'';
   return ideas.length||o.mode==='plan'?[{number:index+1,title,date:o.showDates?d.date:null,ideas}]:[];
  });
  return {title:source.title,destination:source.destination,dates:o.showDates?source.dates:'',sharedBy:o.sharedBy||'',intro:o.intro,cover:source.cover,stays,days};

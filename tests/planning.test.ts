@@ -1,3 +1,4 @@
+import {previewPlanMove,applyPlanUpdate,planSnapshot,samePlan,type PlanUpdate} from '../src/lib/plan-update';
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -400,7 +401,7 @@ test('unnamed days survive scheduling, reorder, date edits and undo with their c
  const before=appState(lance,t),order=before.days.map(d=>d.id);
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,id,a]});
  const moved=appState(lance,t),day=moved.days.find(d=>d.id===id)!;
- assert.equal(day.title,'');assert.equal(day.date,'2027-04-02');assert.equal(dayLabel(day),'Keep this stop');assert.deepEqual(moved.dayItems,before.dayItems);
+ assert.equal(day.title,'');assert.equal(day.date,'2027-04-02');assert.equal(dayLabel(day),'Day 2');assert.deepEqual(moved.dayItems,before.dayItems);
  assert.ok(conflictingDayDates(moved.days).size);assert.deepEqual([...duplicateDayDates(moved.days)].sort(),[id,a].sort());
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:order});assert.deepEqual(appState(lance,t).days,before.days);
  act('editDay',{id,revision:getTrip(t).revision,title:'',date:'2027-04-04'});
@@ -477,4 +478,33 @@ test('cascade no-ops leave the revision unchanged and legacy out-of-order plans 
  assert.throws(()=>act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[a,b],cascade:true,moved_id:a}),/Sort the plan by date/);
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[a,b]});
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,a],cascade:true,moved_id:b});assert.equal(conflictingDayDates(appState(lance,t).days).size,0);
+});
+
+
+test('instant stop previews match saved placement, timing and removal without changing the original snapshot',()=>{
+ const {t,a,b,idea}=fixture(),one=idea('Walk'),two=idea('Lunch'),three=idea('Gallery');
+ act('schedule',{idea_id:one,day_id:a,timing:'Morning'});act('schedule',{idea_id:two,day_id:a,timing:'Lunch'});
+ for(const [id,day,beforeId] of [[three,a,null],[two,a,appState(lance,t).dayItems.find(i=>i.idea_id===one)!.id],[one,b,null],[two,null,null]] as [string,string|null,string|null][]){
+  const before=appState(lance,t),frozen=JSON.stringify(before),input={idea_id:id,day_id:day,placement:{before_id:beforeId,revision:before.trip!.revision}};
+  const preview=previewPlanMove(before,'schedule',input)!;assert.ok(preview);assert.equal(JSON.stringify(before),frozen);
+  const result=act('schedule',input),saved=appState(lance,t),patch=result.plan as PlanUpdate;
+  assert.ok(samePlan(preview,planSnapshot(saved)));assert.ok(samePlan(patch,planSnapshot(saved)));
+  assert.deepEqual(Object.keys(patch).sort(),['tripId','revision','days','dayItems'].sort());
+  assert.equal(applyPlanUpdate(before,patch).trip!.revision,saved.trip!.revision);
+  assert.ok(samePlan(planSnapshot(applyPlanUpdate(before,patch)),patch));
+ }
+});
+test('day previews cascade around bookings, preserve custom names, and match complete Undo',()=>{
+ const {t,a,b,idea}=fixture(),c=String(act('addDay',{trip_id:t,title:'Joshua Tree',date:'2027-04-04'}).dayId),d=String(act('addDay',{trip_id:t,title:'Home',date:'2027-04-05'}).dayId);
+ const flight=String(act('createIdea',{trip_id:t,title:'Flight',category:'flight',details:{departure:'2027-04-02T08:00',arrival:'2027-04-02T10:00'}}).ideaId);act('schedule',{idea_id:flight,day_id:a});
+ act('schedule',{idea_id:idea('Canyon'),day_id:c,timing:'10:00'});
+ const before=appState(lance,t),input={trip_id:t,revision:before.trip!.revision,day_ids:[a,c,b,d],cascade:true,moved_id:c};
+ const preview=previewPlanMove(before,'reorderDays',input)!,result=act('reorderDays',input),saved=appState(lance,t);
+ assert.ok(samePlan(preview,planSnapshot(saved)));assert.equal(saved.days[0].id,a);assert.equal(saved.days[1].title,'Joshua Tree');
+ const undo={trip_id:t,revision:result.revision,day_ids:before.days.map(d=>d.id),restore:before.days};
+ assert.ok(samePlan(previewPlanMove(saved,'reorderDays',undo)!,planSnapshot(before)));
+ act('reorderDays',undo);assert.ok(samePlan(planSnapshot(appState(lance,t)),planSnapshot(before)));
+ assert.equal(applyPlanUpdate(saved,planSnapshot(before)),saved,'an older save must not replace a newer revision');
+ assert.equal(applyPlanUpdate(saved,{...result.plan as PlanUpdate,tripId:'another-trip'}),saved);
+ assert.equal(previewPlanMove(saved,'reorderDays',{...input,revision:-1}),null);
 });

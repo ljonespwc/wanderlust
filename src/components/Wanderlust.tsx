@@ -5,6 +5,7 @@ import {isTransportCategory} from '@/lib/types';
 import { useCallback,useEffect,useRef,useState } from 'react';
 import { ArrowLeft,ArrowRight,Check,ChevronRight,Heart,MapPin,Pencil,Plus,Search,Sparkles,Star,X,LayoutGrid,CalendarDays,ThumbsUp,ArrowUpRight,Plane,Map } from 'lucide-react';
 import {createAppRefresh} from '@/lib/app-refresh';
+import {applyPlanUpdate,planSnapshot,previewPlanMove,samePlan,type PlanUpdate} from '@/lib/plan-update';
 import {ShareTrip} from './ShareTrip';
 import {TripPageEditor} from './TripPageEditor';
 import {Users} from 'lucide-react';
@@ -55,13 +56,40 @@ export default function Wanderlust(){
  function beginPick(ids:string[]){setPickTotal(ids.length);setPick(ids);}
 const latestState=useRef<AppState|null>(null),active=useRef(''),restoreScroll=useRef<number|null>(null),focusPage=useRef(false);
  const [loader]=useState(()=>createAppRefresh({state:next=>{latestState.current=next;setState(next);},signedIn:value=>{setSignedIn(value);if(!value){latestState.current=null;setState(null);}},connectionLost:setConnection,unavailable:()=>{latestState.current=null;setState(null);setSharing(false);history.replaceState({},'','/');window.dispatchEvent(new PopStateEvent('popstate'));}}));
- const refresh=useCallback((background=false)=>loader.refresh(`/api/data${active.current?`?trip=${encodeURIComponent(active.current)}`:''}`,background),[loader]);
+ const refresh=useCallback(async(background=false)=>{await loader.refresh(`/api/data${active.current?`?trip=${encodeURIComponent(active.current)}`:''}`,background);},[loader]);
  const readLocation=useCallback(()=>{const p=new URLSearchParams(window.location.search),addingDay=p.get('day')==='new'&&!p.has('job')&&!p.has('assist');if(addingDay){p.delete('day');p.set('view','plan');history.replaceState(history.state,'',`/?${p}`);}const id=p.get('trip')||'',board=readIdeaBoard(p,history.state?.board);if(p.get('view')==='favourites'||p.has('show')&&p.get('show')!==board.favourite){writeIdeaBoard(p,board);history.replaceState({...history.state,board},'',`/?${p}`);}active.current=id;setTripId(id);const v=p.get('view')||'ideas';setView(['ideas','plan','scout'].includes(v)?v as View:'ideas');setOpened(p.get('idea')||'');setRoute(p.toString());setPanel(p.get('preferences')==='travel'?'travel':p.get('updates')?'updates':null);setDialog(addingDay?'day':null);setAddedDay(undefined);setPick(null);setFilter(board.filter);setSearch(board.search);setFavourite(board.favourite);setMapView(board.mapView);restoreScroll.current=history.state?.scroll??0;focusPage.current=true;void refresh();},[refresh]);
  useEffect(()=>{history.scrollRestoration='manual';readLocation();window.addEventListener('popstate',readLocation);const poll=()=>{if(document.visibilityState==='visible')void refresh(true);};const timer=setInterval(poll,5000);document.addEventListener('visibilitychange',poll);return()=>{clearInterval(timer);loader.cancel();window.removeEventListener('popstate',readLocation);document.removeEventListener('visibilitychange',poll);};},[readLocation,refresh,loader]);
  useEffect(()=>{if(!state||state.trip?.id!==(tripId||undefined))return;const frame=requestAnimationFrame(()=>{const fromTop=restoreScroll.current===0;if(restoreScroll.current!==null){window.scrollTo({top:restoreScroll.current,behavior:'instant'});restoreScroll.current=null;}if(focusPage.current){document.querySelector<HTMLElement>('[data-page-title]')?.focus({preventScroll:true});focusPage.current=false;}const p=new URLSearchParams(route);if(fromTop&&p.get('idea')&&p.get('job'))document.getElementById('idea-scout')?.scrollIntoView({block:'start'});});return()=>cancelAnimationFrame(frame);},[route,tripId,Boolean(state),state?.trip?.id]);
  function go(url:string,replace=false){const current=location.pathname+location.search;if(current===url&&!replace)return;history.replaceState({...history.state,scroll:scrollY,board:{filter,search,favourite,mapView}},'',current);if(replace)history.replaceState({...history.state,scroll:0},'',url);else history.pushState({from:current,scroll:0},'',url);readLocation();}
  function back(fallback=tripId?tripUrl(tripId,view):'/'){if(history.state?.from)history.back();else go(fallback,true);}
- const act:Act=useCallback(async(action,data)=>{try{const reaction=action==='reaction'?data as {idea_id:string;response:string}:null;const prior=reaction?latestState.current?.ideas.find(i=>i.id===reaction.idea_id)?.reactions.find(r=>r.user_id===latestState.current?.user.id):undefined;const result=await request('/api/data',{action,data});setToast('');await refresh();if(reaction?.response==='pass'&&prior?.response!=='pass')setSuccess({text:'Passed. It’s out of the active trip.',stamp:Date.now(),undo:{idea_id:reaction.idea_id,response:prior?.response||null}});if(action==='acceptCandidate'&&latestState.current?.candidates.some(c=>c.id===(data as {id:string}).id&&c.target_idea_id))confirm(latestState.current?.candidates.some(c=>c.id===(data as {id:string}).id&&hasRestaurantTips(c.details))?'Tips saved.':'Details saved.');if(action==='deleteDay')confirm('Day deleted. Your ideas are still saved.',undefined,false);if(action==='applyDayDraft'||action==='addDay')confirm(action==='applyDayDraft'?'Day saved to the plan.':'Day added.',String(result.dayId));if((action==='schedule'&&!(data as {direction?:string;placement?:unknown}).direction&&!(data as {placement?:unknown}).placement)||(action==='acceptCandidate'&&result.dayId)){const day=latestState.current?.days.find(d=>d.id===result.dayId);confirm(day?`Saved to ${dayLabel(day)}.`:'Back in Ideas.',day?.id);}return result;}catch(e){const message=e instanceof Error?e.message:'Could not save. Try again.';setSuccess(null);setToast(e instanceof HttpError&&e.code==='DETAILS_CHANGED'?'':message);throw e;}},[refresh]);
+ const act:Act=useCallback(async(action,data)=>{
+  const before=latestState.current,preview=before?previewPlanMove(before,action,data):null;
+  const resume=preview?loader.suspend():undefined;
+  const controller=preview?new AbortController():undefined,timeout=controller?setTimeout(()=>controller.abort(),15_000):undefined;
+  const publish=(plan:PlanUpdate)=>{const current=latestState.current;if(current&&active.current===plan.tripId&&current.user.id===before?.user.id)loader.publish(applyPlanUpdate(current,plan));};
+  const reaction=action==='reaction'?data as {idea_id:string;response:string}:null;
+  const prior=reaction?before?.ideas.find(i=>i.id===reaction.idea_id)?.reactions.find(r=>r.user_id===before?.user.id):undefined;
+  try{
+   if(preview)publish(preview);
+   const result=await request('/api/data',{action,data},controller?.signal);setToast('');
+   if(preview&&result.plan)publish(result.plan as PlanUpdate);else await refresh();
+   if(reaction?.response==='pass'&&prior?.response!=='pass')setSuccess({text:'Passed. It’s out of the active trip.',stamp:Date.now(),undo:{idea_id:reaction.idea_id,response:prior?.response||null}});if(action==='acceptCandidate'&&latestState.current?.candidates.some(c=>c.id===(data as {id:string}).id&&c.target_idea_id))confirm(latestState.current?.candidates.some(c=>c.id===(data as {id:string}).id&&hasRestaurantTips(c.details))?'Tips saved.':'Details saved.');if(action==='deleteDay')confirm('Day deleted. Your ideas are still saved.',undefined,false);if(action==='applyDayDraft'||action==='addDay')confirm(action==='applyDayDraft'?'Day saved to the plan.':'Day added.',String(result.dayId));if((action==='schedule'&&!(data as {direction?:string;placement?:unknown}).direction&&!(data as {placement?:unknown}).placement)||(action==='acceptCandidate'&&result.dayId)){const day=latestState.current?.days.find(d=>d.id===result.dayId);confirm(day?`Saved to ${dayLabel(day)}.`:'Back in Ideas.',day?.id);}
+   return result;
+  }catch(caught){
+   let error=caught;
+   if(preview&&before){
+    const refreshed=await loader.refresh(`/api/data${active.current?`?trip=${encodeURIComponent(active.current)}`:''}`),current=latestState.current;
+    const uncertain=!(caught instanceof HttpError)||caught.status>=500;
+    if(uncertain&&refreshed&&current?.trip?.id===preview.tripId&&current.trip.revision===preview.revision+1&&samePlan(preview,planSnapshot(current))){
+     setToast('');return {revision:current.trip.revision,changed:true,datesUpdated:current.days.some(d=>d.date!==before.days.find(old=>old.id===d.id)?.date),plan:planSnapshot(current)};
+    }
+    if(!refreshed)publish(planSnapshot(before));
+    if(uncertain)error=new Error(refreshed?'The move could not be confirmed. Your latest plan is shown.':'Couldn’t confirm the move. Reconnect to check your plan before trying again.');
+   }
+   const message=error instanceof Error?error.message:'Could not save. Try again.';
+   setSuccess(null);setToast(error instanceof HttpError&&error.code==='DETAILS_CHANGED'?'':message);throw error;
+  }finally{clearTimeout(timeout);resume?.();}
+ },[refresh,loader]);
  useEffect(()=>{
   if(!state||!signedIn)return;
   let frame=0,reading=false;

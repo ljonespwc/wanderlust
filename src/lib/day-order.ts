@@ -21,11 +21,6 @@ export function dayName(day:Pick<Day,'title'|'date'>):string{
 export function dayDisplayName(day:Pick<Day,'title'|'date'|'auto_title'>):string{
   return dayName(day)||day.auto_title||'';
 }
-export function dayContentsLabel(ideas:{id:string;title:string}[]):string{
-  if(ideas.length===1)return ideas[0].title;
-  const short=(title:string)=>title.length>46?title.slice(0,43).trimEnd()+'…':title;
-  return [...ideas].sort((a,b)=>a.id.localeCompare(b.id)).slice(0,2).map(i=>short(i.title)).join(' & ');
-}
 export function dayLabel(day:Pick<Day,'title'|'date'|'auto_title'>&{position?:number},position=day.position):string{
   return dayDisplayName(day)||(position?`Day ${position}`:'Untitled day');
 }

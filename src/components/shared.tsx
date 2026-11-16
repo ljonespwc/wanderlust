@@ -5,7 +5,7 @@ import { X,ArrowLeft,ArrowRight,Check } from 'lucide-react';
 import {createPortal} from 'react-dom';
 import type { Person } from '@/lib/types';
 import {readDraft,writeDraft,clearDraft} from './Workspace';
-export async function request(path:string,body?:unknown){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,cache:'no-store'});const data=await r.json();if(!r.ok)throw new HttpError(data.error?.message||data.error||data.message||'Could not connect. Your input is still here.',r.status,data.code);return data;}
+export async function request(path:string,body?:unknown,signal?:AbortSignal){const r=await fetch(path,{signal,method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,cache:'no-store'});const data=await r.json();if(!r.ok)throw new HttpError(data.error?.message||data.error||data.message||'Could not connect. Your input is still here.',r.status,data.code);return data;}
 export type Act=(action:string,data:unknown)=>Promise<Record<string,unknown>>;
 export function Mark(){return <span className="wordmark"><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></span>;}
 export function Avatar({person}:{person:Person}){

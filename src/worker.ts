@@ -3,7 +3,6 @@ import { recordActivity } from './lib/companion';
 import { setTimeout as delay } from 'node:timers/promises';
 import { db, now, maintenance } from './lib/db';
 import { runResearch, safeAiError, type Work } from './lib/ai';
-import {pendingDayNames,processDayName,recoverDayNames} from './lib/day-name-jobs';
 let stopping=false;
 process.on('SIGTERM',()=>{stopping=true;});process.on('SIGINT',()=>{stopping=true;});
 while(maintenance()&&!stopping)await delay(500);
@@ -13,21 +12,6 @@ db().transaction(()=>{
  for(const j of interrupted)recordActivity({tripId:j.trip_id,actorId:null,recipientId:j.user_id,kind:'scout_failed',entityId:j.id,title:'Your scout needs another try',detail:JSON.parse(j.context).planning?'plan':''});
 })();
 console.log('Wanderlust worker ready.');
-// Naming stays independent of long research requests; neither blocks the other.
-const naming=(async()=>{
-  while(!stopping){
-    if(!maintenance()&&process.env.GEMINI_API_KEY){
-      try{
-        await recoverDayNames();
-        for(const job of (await pendingDayNames()).slice(0,2)){
-          if(stopping)break;
-          await processDayName(job.id);
-        }
-      }catch{console.error('Day naming deferred to recovery.');}
-    }
-    await delay(1500);
-  }
-})();
 while(!stopping){
   if(maintenance()||!process.env.GEMINI_API_KEY){await delay(1500);continue;}
   const job=db().transaction(()=>{
@@ -65,4 +49,3 @@ while(!stopping){
   }catch(e){while(maintenance()&&!stopping)await delay(500);db().transaction(()=>{const changed=db().prepare("UPDATE ai_jobs SET status='failed',error=?,updated_at=? WHERE id=? AND status='researching'").run(safeAiError(e),now(),job.id);if(changed.changes)recordActivity({tripId:job.trip_id,actorId:null,recipientId:job.user_id,kind:'scout_failed',entityId:job.id,title:'Your scout needs another try',detail:JSON.parse(job.context).planning?'plan':''});})();console.log(`Research ${job.id}: failed.`);}
   finally{clearTimeout(timeout);clearInterval(heartbeat);}
 }
-await naming;

@@ -73,3 +73,5 @@
 .dayDragPreview{position:fixed;top:0;left:0;z-index:80;margin:0;pointer-events:none;user-select:none;opacity:.97;box-shadow:0 16px 38px #252d6a26,0 0 0 2px #8993ff;background:#f1f4ff;will-change:transform}
 .dayDragPreview button{border:0}.dayDragPreview .dayMenu{display:none}.dayDragPreview .editDay{visibility:hidden}
 @media print{.dayDragPreview{display:none!important}}
+
+.saving{display:inline-flex;align-items:center;gap:6px;color:var(--blue);font-size:14px;font-weight:500;white-space:nowrap}.saving svg{animation:plan-saving .85s linear infinite}@keyframes plan-saving{to{transform:rotate(360deg)}}

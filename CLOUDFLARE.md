@@ -2,6 +2,23 @@
 
 ## Current checkpoint — November 16, 2026
 
+Plan drops and Undo now update immediately, with Saving in the affected day
+until the server confirms. Successful moves return the authoritative Plan rows
+without a second full-state read. Conflicts restore the saved arrangement;
+uncertain network outcomes reconcile before reporting the result. Existing
+membership, revision and fixed-booking protections remain. Celebration applies
+only when adding an unused idea, not rearranging scheduled stops.
+
+Ordinary days have no automatic title. Manual titles remain, and first/last days
+can show Arrival day or Departure day from unambiguous saved flight facts.
+The title model, worker loop, queue dispatch and cache reads are removed.
+Migration `0005_retire_day_name_jobs.sql` retires naming triggers and pending
+work; manual day titles, dates and placements are untouched. Historical naming
+tables remain for compatibility. A rollback to the prior title generator would
+also need its triggers restored; reverting Worker code alone does not restart it.
+This release includes the already-deployed Scout location/photo fixes below.
+Verify combined checks, the staging migration and browser flow before promotion.
+
 Scout restaurant research gives the latest explicit location request precedence
 over inherited areas, saved stops and prior results. It requests a venue page
 first and promotes attributed sources matching the restaurant's full name.

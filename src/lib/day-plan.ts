@@ -138,6 +138,9 @@ export function dayMutationPlan(user:Person,p:Input,before:DayState,includeEffec
   if(receipt)statements.push(receipt);
   if(includeEffects)statements.push(...contentChangeStatements(user,dayContent(before),dayContent(state),()=>[],p.action==='createTripDays'?trip.id:undefined));
   const changed=new HttpError('The plan changed while you were saving. Please try again.',409,'DAY_MUTATION_CHANGED');
+  if(p.action==='reorderDays'||p.action==='schedule'&&p.placement){
+    result.plan={tripId:trip.id,revision:trip.revision,days:days(),dayItems:order(state.items.filter(item=>!passed.has(item.idea_id)))};
+  }
   return {result,state,statements,guards:[writableGuard(),memberGuard(user.id,trip.id),{query:query('SELECT 1 FROM trips WHERE id=? AND revision=?',trip.id,before.trip.revision),error:changed}]};
 }
 export async function mutateDays(user:Person,action:string,input:unknown){

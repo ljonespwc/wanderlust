@@ -13,6 +13,7 @@ export function createAppRefresh(updates: Updates, fetcher: typeof fetch = fetch
   let pending: {controller: AbortController; done: Promise<void>} | null = null;
   let payload: string | null = null;
   let authenticated = true;
+  let suspended = 0;
 
   function cancel() {
     const previous = pending;
@@ -21,10 +22,11 @@ export function createAppRefresh(updates: Updates, fetcher: typeof fetch = fetch
   }
 
   async function refresh(url: string, background = false) {
-    if (background && (!authenticated || pending)) return;
+    if (background && (!authenticated || pending || suspended)) return false;
     cancel();
     const flight = {controller: new AbortController(), done: Promise.resolve()};
     pending = flight;
+    let refreshed = false;
     flight.done = (async () => {
       const timeout = setTimeout(() => flight.controller.abort(), 20_000);
       try {
@@ -46,6 +48,7 @@ export function createAppRefresh(updates: Updates, fetcher: typeof fetch = fetch
           payload = next;
         }
         authenticated = true;
+        refreshed = true;
         updates.signedIn(true);
         updates.connectionLost(false);
       } catch {
@@ -58,11 +61,14 @@ export function createAppRefresh(updates: Updates, fetcher: typeof fetch = fetch
     await flight.done;
     // A save waiting on a superseded refresh must wait for the newer snapshot.
     while (pending) await pending.done;
+    return refreshed;
   }
 
   return {
     refresh,
     cancel,
+    suspend() {suspended++; cancel(); let active=true; return()=>{if(active){active=false;suspended--;}};},
+    publish(state:AppState) {cancel(); payload=JSON.stringify(state); updates.state(state);},
     signedOut() {cancel(); payload = null; authenticated = false;},
   };
 }
