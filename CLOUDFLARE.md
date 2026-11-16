@@ -2,6 +2,12 @@
 
 ## Current checkpoint — November 15, 2026
 
+Shared trip pages now show the cover on its own, with the black trip title
+underneath. Dates, destination and attribution use the same black type in a
+dot-separated row; narrow layouts move attribution to a clean second line.
+The owner preview uses the same component. Optional introduction text remains
+a per-trip sharing setting. This presentation change requires no migration.
+
 The Plan day-row idea count excludes flights and trains, matching the Ideas
 page's transport classification. Transport remains in the expanded itinerary;
 a transport-only day shows 0 ideas. This display-only follow-up requires no

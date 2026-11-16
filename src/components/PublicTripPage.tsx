@@ -33,13 +33,9 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
  return <Root className={`${styles.page}${preview?' '+styles.preview:''}`}>
   <header className={styles.brand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></header>
   <section className={styles.hero}>
-   <div className={`${styles.heroCover}${page.cover?' '+styles.hasCover:''}`}>
-    {page.cover?<div className={styles.heroPhoto}><TripPagePhoto src={image(page.cover.id,true)} fallback="/art/travel-cluster.png" alt={page.destination||page.title} eager/></div>:null}
-    <div className={styles.heroHeading}><h1>{page.title}</h1>
-     {page.sharedBy?<p className={styles.sharedBy}>Shared by <span>{page.sharedBy}</span></p>:null}
-    </div>
-   </div>
-   <div className={styles.tripFacts}>{page.dates?<p className={styles.dates}>{page.dates}</p>:null}{page.destination?<p>{page.destination}</p>:null}</div>
+   {page.cover?<div className={styles.heroPhoto}><TripPagePhoto src={image(page.cover.id,true)} fallback="/art/travel-cluster.png" alt={page.destination||page.title} eager/></div>:null}
+   <div className={styles.heroHeading}><h1>{page.title}</h1></div>
+   <div className={styles.tripFacts}>{page.dates?<p>{page.dates}</p>:null}{page.destination?<p>{page.destination}</p>:null}{page.sharedBy?<p className={styles.sharedBy}>Shared by {page.sharedBy}</p>:null}</div>
    {page.intro?<p className={styles.intro}>{page.intro}</p>:null}
   </section>
   {flights.length?<details className={`${styles.stays} ${styles.logistics}`} aria-label="Flights"><summary><Plane size={20}/><span>Getting there & back</span><ChevronDown size={18}/></summary><div>{flights.map(idea=><article className={styles.flight} key={idea.id}>
