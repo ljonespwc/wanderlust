@@ -2,6 +2,22 @@
 
 ## Current checkpoint — November 16, 2026
 
+Scout restaurant research gives the latest explicit location request precedence
+over inherited areas, saved stops and prior results. It requests a venue page
+first and promotes attributed sources matching the restaurant's full name.
+Photos use at most two distinct matching sources; existing cached/manual photos,
+credits and stale-write guards remain intact. Exact HTTPS Google grounding
+redirects are allowed while each redirect target still passes the public-URL
+and Google-photo restrictions. No migration, dependency or extra model stage.
+
+Typecheck, 436 tests, Node and Cloudflare builds pass. Three live Gemini checks
+(six model calls) verified day-card correction, Scout food correction and default
+area behavior using synthetic context. The loader retrieved valid images from
+all six screenshot restaurants' official pages. Grounding may still provide only
+general pages for some suggestions; no uncited photo source is invented. Existing
+empty-photo attempts retain their 24-hour expiry. Verify hosted checks and staging
+before promoting this checkpoint. Real trip data was not changed for testing.
+
 Shared trip pages and the owner preview now use one standard blue travel-doodle
 wallpaper, with near-white disclosure headers, pale expanded panels, white detail
 cards, and blue plane/violet bed icons. The preview is widened to show the same

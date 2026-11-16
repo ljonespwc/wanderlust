@@ -7,6 +7,7 @@ import {scoutChoices,scoutInitial,scoutSelection,scoutArrangements,scoutInstruct
 import {db,closeDb} from '../src/lib/db';
 import {appState,mutate} from '../src/lib/store';
 import type {Idea} from '../src/lib/types';
+import {runResearch,type Work} from '../src/lib/ai';
 
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-scout-'));
 process.env.WANDERLUST_DATA_DIR=directory;process.env.GEMINI_API_KEY='isolated-no-network';process.env.BETTER_AUTH_SECRET='isolated-scout-secret-never-live';
@@ -70,6 +71,52 @@ test('refinement retains scope and inspiration, and flights retain the route',()
  const flight=act('createJob',{trip_id:trip,kind:'research',brief:scoutBrief(flightScope,''),scout:flightScope}).jobId;
  assert.deepEqual(appState(people[0],trip).jobs.find(j=>j.id===flight)?.scout,flightScope);
  assert.equal(scoutBrief(flightScope,''),'Find flights from Vancouver to Porto.');
+});
+
+test('day dining and Scout food corrections reach both model stages with location precedence and venue-first sources',async t=>{
+ const area='Disneyland Park, Anaheim, California';
+ const park=String(act('createIdea',{trip_id:trip,title:'Disneyland day out',category:'activity',location:area}).ideaId);
+ const day=String(act('addDay',{trip_id:trip,title:'Disneyland for a Day'}).dayId);
+ act('schedule',{idea_id:park,day_id:day,timing:'Morning'});
+ const parent=String(act('createJob',{trip_id:trip,kind:'research',brief:'Somewhere nice along the main strip where Disney has all those bars and restaurants',selected_ids:[park],dining:{area,day_id:day}}).jobId);
+ db().prepare("UPDATE ai_jobs SET status='ready',summary='Restaurants along Main Street, U.S.A.' WHERE id=?").run(parent);
+ const calls:{contents:{parts:{text:string}[]}[];generationConfig?:{responseMimeType?:string};tools?:unknown[]}[]=[];
+ const generic={title:'Main Street, U.S.A.',uri:'https://dining-fixture.invalid/main-street/'},venue={title:'Carnation Cafe | Dining',uri:'https://dining-fixture.invalid/carnation-cafe/'};
+ t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
+  const request=new Request(input,init);assert.equal(new URL(request.url).hostname,'generativelanguage.googleapis.com');
+  const body=await request.json();calls.push(body);
+  const structured=body.generationConfig?.responseMimeType==='application/json';
+  // Deliberately put the general page first in the model output: source
+  // selection must still promote the attributed restaurant-specific page.
+  const text=structured?JSON.stringify({summary:'Synthetic result',candidates:[{title:'Carnation Café',category:'food',location:area,reason:'Fixture',sourceIndices:[0,1],details:[],gaps:'',existingIdeaId:null}]}):'Synthetic restaurant research';
+  return Response.json({candidates:[{content:{role:'model',parts:[{text}]},...(!structured?{groundingMetadata:{groundingChunks:[{web:generic},{web:venue}]}}:{})}]});
+ });
+ const before=appState(people[0],trip);
+ for(const [brief,fromScout] of [
+  ['I want a nice place for dinner in the evening along the Downtown Disney District',false],
+  ['I want dinner restaurants in downtown Disney.',false],
+  ['A relaxed dinner with outdoor seating.',false],
+  ['Find places to eat in Disneyland Park. Actually, dinner in Downtown Disney District.',true],
+  ['Find places to eat in Disneyland Park. Somewhere nice along the main strip where Disney has all those bars and restaurants.',true]
+ ] as const){
+  const id=String(act('createJob',{trip_id:trip,kind:'research',brief,parent_id:parent,...(fromScout?{selected_ids:[],scout:{category:'food',area}}:{selected_ids:[park],dining:{area,day_id:day}})}).jobId);
+  const job=db().prepare('SELECT * FROM ai_jobs WHERE id=?').get(id) as Work;
+  const stored=JSON.parse(job.context);assert.equal(stored.dining.area,area);assert.equal(job.brief,brief);assert.equal(stored.parent.summary,'Restaurants along Main Street, U.S.A.');
+  calls.length=0;const result=await runResearch(job,new AbortController().signal);
+  assert.equal(calls.length,2);assert.ok(calls[0].tools?.length);assert.equal(calls[1].tools,undefined);
+  for(const call of calls){
+   const prompt=call.contents[0].parts[0].text;
+   assert.ok(prompt.includes('Request: '+brief));
+   assert.match(prompt,/latest explicit location in Request overrides dining.area, saved stops and previous results/);
+   assert.match(prompt,/use dining.area only when Request gives no location/);
+   assert.doesNotMatch(prompt,/Find three distinct real restaurants in Disneyland Park|The request can narrow the area/);
+   assert.match(prompt,/Put that page first in sourceIndices/);
+   if(fromScout)assert.match(prompt,/latest explicit location in Request overrides scout.area/);
+  }
+  assert.equal(result.candidates[0].url,venue.uri);
+  assert.deepEqual(result.candidates[0].sources.map(s=>s.url),[venue.uri,generic.uri]);
+ }
+ const after=appState(people[0],trip);assert.deepEqual(after.ideas,before.ideas);assert.deepEqual(after.dayItems,before.dayItems);
 });
 test('Scout rejects wrong-category and already-saved suggestions without inventing replacements',()=>{
  const saved=[{title:'Café do Rio',category:'food' as const,url:'https://www.example.com/cafe/'}];

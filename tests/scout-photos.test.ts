@@ -11,6 +11,7 @@ import {appState,mutate,getTrip} from '../src/lib/store';
 import {previewCandidate,previewIdea,saveImage} from '../src/lib/media';
 import {assertSourcePhotoUrl,loadSourcePhoto} from '../src/lib/source-photo';
 import {publicGet} from '../src/lib/public-fetch';
+import {publicGet as workerGet} from '../src/lib/cloudflare/public-fetch';
 
 const directory=await fs.mkdtemp(path.join(os.tmpdir(),'wanderlust-scout-photos-'));
 process.env.WANDERLUST_DATA_DIR=directory;
@@ -82,6 +83,55 @@ test('missing, blocked, or failed source previews are remembered across refresh 
  }
 });
 
+test('restaurant previews prefer the named venue page over a generic primary source and keep its credit',async()=>{
+ const {id,trip}=fixture('food'),venue='https://example.com/carnation-cafe/';
+ db().prepare('UPDATE ai_candidates SET title=?,sources=? WHERE id=?').run('Carnation Café',JSON.stringify([
+  {title:'Main Street, U.S.A.',url:'https://example.com/place'},
+  {title:'Carnation Cafe | Dining',url:venue}
+ ]),id);
+ const calls:string[]=[];
+ const image=await previewCandidate(id,async url=>{calls.push(url);return {...photo,source:url};});
+ assert.deepEqual(calls,[venue]);assert.equal(image?.source_url,venue);
+ const idea=String(accept(id).ideaId);
+ assert.equal(appState(user,trip).ideas.find(i=>i.id===idea)?.media[0].id,image?.id);
+});
+
+test('restaurant previews try only one additional matching source after empty or failed downloads',async()=>{
+ for(const failed of [false,true]){
+  const {id}=fixture('food');const calls:string[]=[];
+  const sources=[{title:'Main Street',url:'https://example.com/area'},...['first','second','third'].map(name=>({title:'A specific place | '+name,url:'https://example.com/'+name})),{title:'Unrelated venue',url:'https://example.com/unrelated'}];
+  db().prepare('UPDATE ai_candidates SET url=?,sources=? WHERE id=?').run(sources[1].url,JSON.stringify(sources),id);
+  const image=await previewCandidate(id,async url=>{calls.push(url);if(url===sources[1].url){if(failed)throw new Error('Temporary failure');return null;}return {...photo,source:url};});
+  assert.deepEqual(calls,[sources[1].url,sources[2].url]);assert.equal(image?.source_url,sources[2].url);
+  await previewCandidate(id,async()=>{throw new Error('Cached photos must not refetch');});
+  assert.equal(calls.length,2);
+  const other=fixture('food');db().prepare('UPDATE ai_candidates SET url=?,sources=? WHERE id=?').run(sources[1].url,JSON.stringify(sources),other.id);
+  const misses:string[]=[];assert.equal(await previewCandidate(other.id,async url=>{misses.push(url);if(failed)throw new Error('Failed');return null;}),null);
+  assert.deepEqual(misses,[sources[1].url,sources[2].url]);
+  assert.equal((db().prepare('SELECT status FROM candidate_photos WHERE candidate_id=?').get(other.id) as {status:string}).status,failed?'error':'empty');
+ }
+});
+
+test('the actual source loader follows grounding redirects to publisher images and validates their bytes',async t=>{
+ const redirect='https://vertexaisearch.cloud.google.com/grounding-api-redirect/synthetic',page='https://example.com/restaurant',image='https://example.com/patio.jpg',calls:string[]=[];
+ t.mock.method(globalThis,'fetch',async(url:string)=>{
+  calls.push(url);
+  if(url===redirect)return new Response(null,{status:302,headers:{location:page}});
+  if(url===page)return new Response('<meta property="og:image" content="/patio.jpg">',{headers:{'Content-Type':'text/html'}});
+  assert.equal(url,image);return new Response(new Uint8Array(bytes),{headers:{'Content-Type':'image/jpeg'}});
+ });
+ const result=await loadSourcePhoto(redirect,workerGet);
+ assert.equal(result?.source,page);assert.deepEqual(result?.bytes,bytes);assert.deepEqual(calls,[redirect,page,image]);
+});
+
+test('an allowed grounding redirect cannot reach a private address or Google photo service',async t=>{
+ const redirect='https://vertexaisearch.cloud.google.com/grounding-api-redirect/synthetic';let target='',calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return new Response(null,{status:302,headers:{location:target}});});
+ for(const url of ['http://127.0.0.1/secret','https://places.googleapis.com/v1/photos','https://lh3.googleusercontent.com/photo']){
+  target=url;const before=calls;await assert.rejects(loadSourcePhoto(redirect,workerGet),/Private|Google photos/);assert.equal(calls,before+1);
+ }
+});
+
 test('passing while loading does not create an idea or retain a late image',async()=>{
  const {trip,id}=fixture();let finish!:(value:typeof photo)=>void;
  let entered!:()=>void;const started=new Promise<void>(resolve=>{entered=resolve;});
@@ -106,6 +156,10 @@ test('Google photo services are rejected before any outgoing request, with no pa
   assert.equal(await loadSourcePhoto(url),null);
  }
  assert.doesNotThrow(()=>assertSourcePhotoUrl(new URL('https://vertexaisearch.cloud.google/grounding-api-redirect/example')));
+ assert.doesNotThrow(()=>assertSourcePhotoUrl(new URL('https://vertexaisearch.cloud.google.com/grounding-api-redirect/example')));
+ for(const host of ['vertexaisearch.cloud.google','vertexaisearch.cloud.google.com']){
+  for(const url of [`https://${host}/photos/example`,`https://${host}/grounding-api-redirect/`,`http://${host}/grounding-api-redirect/example`])assert.throws(()=>assertSourcePhotoUrl(new URL(url)),/Google photos/);
+ }
  await assert.rejects(publicGet('http://127.0.0.1/photo',100,0,assertSourcePhotoUrl),/Private/);
 });
 

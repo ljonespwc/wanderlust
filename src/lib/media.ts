@@ -10,7 +10,8 @@ import {saveImage,type PhotoLease} from './media-write';
 export {saveImage} from './media-write';
 import {loadSourcePhoto} from './source-photo';
 import {photoAttemptFresh,type PhotoAttempt} from './photo-attempt';
-import type {Candidate,Media} from './types';
+import {restaurantSourceMatches} from './research-evidence';
+import type {Candidate,Media,Source} from './types';
 
 async function candidatePhoto(candidateId:string,tripId:string):Promise<Media|null>{
  const access=tripAccessQuery(tripId);
@@ -47,7 +48,7 @@ async function savedPhoto(ideaId:string|null|undefined,tripId:string):Promise<Me
 }
 async function readCandidate(candidateId:string){
  const userId=currentUser()?.id??null;
- const candidate=await first<Candidate>(query('SELECT c.* FROM ai_candidates c WHERE c.id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM trip_members WHERE trip_id=c.trip_id AND user_id=?))',candidateId,userId,userId));
+ const candidate=await first<Omit<Candidate,'sources'>&{sources:string}>(query('SELECT c.* FROM ai_candidates c WHERE c.id=? AND (? IS NULL OR EXISTS(SELECT 1 FROM trip_members WHERE trip_id=c.trip_id AND user_id=?))',candidateId,userId,userId));
  if(!candidate)throw new HttpError('Suggestion not found.',404);return candidate;
 }
 export async function previewCandidate(candidateId:string,load=loadSourcePhoto):Promise<Media|null>{
@@ -69,7 +70,17 @@ export async function previewCandidate(candidateId:string,load=loadSourcePhoto):
    }catch(error){if(error instanceof HttpError&&error.code==='PHOTO_ATTEMPT_CHANGED')return candidatePhoto(c.id,c.trip_id);throw error;}
    const finish=(status:string)=>commit([query('UPDATE candidate_photos SET status=? WHERE candidate_id=? AND source_url=? AND attempted_at=? AND attempts=?',status,c.id,c.url,lease.started,lease.attempts)],[writableGuard(),tripAccessGuard(c.trip_id)]);
    try{
-    const photo=await load(c.url),current=await readCandidate(c.id);
+    const sources=JSON.parse(c.sources) as Source[];
+    const matching=c.category==='food'?sources.filter(s=>restaurantSourceMatches(c.title,s)).map(s=>s.url):[];
+    // Prefer a venue page even on older results; never crawl beyond the saved
+    // sources. One extra matching page is enough to recover a missing preview.
+    const urls=[...new Set(matching.length?matching:[c.url])].slice(0,2);
+    let photo:Awaited<ReturnType<typeof load>>=null,failure:unknown;
+    for(const url of urls){
+     try{photo=await load(url);if(photo)break;}catch(error){failure=error;}
+    }
+    if(!photo&&failure)throw failure;
+    const current=await readCandidate(c.id);
     if(current.url!==c.url||current.status==='dismissed')return null;
     if(photo)await saveImage(photo.bytes,c.trip_id,null,c.title,photo.source,undefined,false,c.id,lease);
     await finish(photo?'ready':'empty');
