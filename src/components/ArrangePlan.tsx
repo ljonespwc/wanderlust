@@ -259,6 +259,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
     if(focusDay&&focusDay!==day.id)return null;
     const items=state.dayItems.filter(item=>item.day_id===day.id&&byId.has(item.idea_id));
     const ideaCount=items.filter(item=>!isTransportCategory(byId.get(item.idea_id)!.category)).length;
+    const stays=ideas.filter(idea=>stayingOn(idea,day.date));
     const active=Boolean(dragging&&target?.dayId===day.id);
     const open=!draggingDay&&(Boolean(focusDay)||openDays.has(day.id)||peekDay===day.id),bodyId=`arrange-day-${day.id}`;
     const date=day.date?new Date(day.date+'T12:00:00').toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'}):'Date flexible';
@@ -270,7 +271,6 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
       {focusDay?<h3 className={styles.focusHeading}>{date}</h3>:<h3><button className={styles.dayToggle} aria-expanded={open} aria-controls={bodyId} onClick={()=>toggleDay(day.id)}><span className={styles.dayNumber}>{String(index+1).padStart(2,'0')}</span><span className={styles.dayTitle}>{name}</span><span className={styles.dayMeta}><span className={styles.dateInfo}><span className={`${styles.date} ${dateWarning?styles.dateConflict:''}`} title={dateWarning||undefined}>{dateWarning?<TriangleAlert size={15} aria-hidden="true"/>:null}{date}</span>{dateWarning?<span className={styles.dateWarning}>{dateWarning}</span>:null}</span><span className={styles.count}>{ideaCount} {ideaCount===1?'idea':'ideas'}</span></span><ChevronDown className={styles.chevron} size={18}/></button></h3>}<button className={styles.editDay} data-no-day-drag aria-label={`Edit ${label} · ${date}`} title="Edit day" onClick={()=>onEdit(day)}><Pencil size={17}/></button></header>
      {notice?.dayId===day.id?<div className={styles.notice} role="status"><span><Check size={17}/>{notice.text}</span>{notice.undo||notice.dayUndo?<button disabled={busy||Boolean(dragging||draggingDay)} onClick={()=>void (notice.dayUndo?undoDayOrder():undo())}><Undo2 size={18}/>Undo</button>:null}</div>:null}
      <div className={styles.dayBody} id={bodyId} hidden={!open}>
-     {ideas.filter(i=>stayingOn(i,day.date)).map(i=><button key={i.id} className="day-stay-note text-button" onClick={()=>onOpen(i.id)}><MapPin size={16}/>Staying at {i.title}</button>)}
      <MotionList className={styles.stops}>{items.map((item,itemIndex)=>{
       const idea=byId.get(item.idea_id)!,canDrag=movable(idea),Icon=categoryStyle[idea.category].Icon,expanded=expandedId===idea.id,previewId=`arrange-preview-${idea.id}`;
       return <article key={item.id} data-motion-key={item.id} data-arrange-card data-drop-stop={item.id} data-idea={idea.id} className={`${styles.stop} ${dragging===idea.id?styles.dragging:''} ${active&&target?.beforeId===item.id?styles.before:''} ${arrivedId===idea.id?styles.arrived:''}`}>
@@ -294,7 +294,10 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
       </article>;
      })}</MotionList>
      <div className={`${styles.landing} ${active&&!target?.beforeId?styles.landingActive:''}`} aria-hidden={items.length>0&&!dragging}>{!items.length?<><span className={styles.dragHint}>Drop an idea here</span><span className={styles.touchHint}>Nothing planned yet.</span></>:active&&!target?.beforeId?'Drop here':''}</div>
-     <div className={styles.dayActions}>{onAddSaved?<button className={`text-button ${focusDay?'':styles.touchAdd}`} onClick={()=>onAddSaved(day.id)}><Plus size={17}/>Add saved idea</button>:null}{!focusDay?<><button className="text-button" onClick={()=>onDining({day_id:day.id})}><Utensils size={17}/>Find food</button><button className="text-button" onClick={()=>onPlanDay(day)}><Sparkles size={17}/>Help plan this day</button></>:null}</div>
+     <div className={styles.dayActions}>
+      {stays.length?<div className={styles.dayStays}>{stays.map(idea=><button key={idea.id} className="text-button" onClick={()=>onOpen(idea.id)}><MapPin size={16}/><span>Staying at {idea.title}</span></button>)}</div>:null}
+      <div className={styles.dayActionLinks}>{onAddSaved?<button className={`text-button ${focusDay?'':styles.touchAdd}`} onClick={()=>onAddSaved(day.id)}><Plus size={17}/>Add saved idea</button>:null}{!focusDay?<><button className="text-button" onClick={()=>onDining({day_id:day.id})}><Utensils size={17}/>Find food</button><button className="text-button" onClick={()=>onPlanDay(day)}><Sparkles size={17}/>Help plan this day</button></>:null}</div>
+     </div>
      </div>
     </section>;
    })}
