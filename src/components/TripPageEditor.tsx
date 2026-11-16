@@ -8,7 +8,7 @@ import {Workspace,readDraft,writeDraft,clearDraft} from './Workspace';
 import {PublicTripPage} from './PublicTripPage';
 import {projectTripPage,pageCount,type TripPageOptions,type TripPageSource,type PageIdea} from '@/lib/trip-page-view';
 import styles from './TripPageEditor.module.css';
-type Settings={version:number;enabled:boolean;url:string;options:TripPageOptions;source:TripPageSource};
+type Settings={version:number;enabled:boolean;url:string;options:TripPageOptions;source:TripPageSource;signupEnabled:boolean};
 type Draft={version:number;options:TripPageOptions};
 function toggle(list:string[],id:string,on:boolean){return on?[...new Set([...list,id])]:list.filter(v=>v!==id);}
 export function TripPageEditor({tripId,userId,onBack}:{tripId:string;userId:string;onBack:()=>void}){
@@ -57,6 +57,6 @@ export function TripPageEditor({tripId,userId,onBack}:{tripId:string;userId:stri
    {error?<p className="form-error" role="alert">{error}</p>:null}{conflict?<button className="text-button" onClick={()=>void load().catch(e=>setError(e.message))}>Load latest settings</button>:null}
   </div>
   {saved.enabled?<details className={styles.manage}><summary>Manage link</summary><button className="text-button" disabled={busy||dirty} onClick={()=>setConfirm('disable')}><Link2Off size={18}/>Stop sharing</button><button className="text-button" disabled={busy||dirty} onClick={()=>setConfirm('replace')}><RefreshCw size={18}/>Replace link</button></details>:null}
-  <section className={styles.preview} aria-label="Trip page preview"><div className={styles.previewLabel}><span>Preview</span><span>{count} included</span></div><PublicTripPage page={page} preview/></section>
+  <section className={styles.preview} aria-label="Trip page preview"><div className={styles.previewLabel}><span>Preview</span><span>{count} included</span></div><PublicTripPage page={page} preview signupEnabled={saved.signupEnabled}/></section>
  </div>{confirm?<Dialog title={confirm==='disable'?'Stop sharing this trip?':'Replace the share link?'} onClose={()=>{if(!busy)setConfirm(null);}}><p className={styles.confirm}>{confirm==='disable'?'The shared page and its photos will stop opening. Your trip stays exactly as it is.':'The old link will stop working. You’ll get a new link to send instead.'}</p><button className="primary" disabled={busy} onClick={()=>void save(confirm)}>{busy?'Saving…':confirm==='disable'?'Stop sharing':'Replace link'}</button>{error?<p role="alert" className="form-error">{error}</p>:null}</Dialog>:null}</Workspace></div>;
 }

@@ -33,11 +33,14 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
  return <Root className={`${styles.page}${preview?' '+styles.preview:''}`}>
   <header className={styles.brand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></header>
   <section className={styles.hero}>
-   <h1>{page.title}</h1>
-   {page.sharedBy?<p className={styles.sharedBy}>Shared by <span>{page.sharedBy}</span></p>:null}
+   <div className={`${styles.heroCover}${page.cover?' '+styles.hasCover:''}`}>
+    {page.cover?<div className={styles.heroPhoto}><TripPagePhoto src={image(page.cover.id,true)} fallback="/art/travel-cluster.png" alt={page.destination||page.title} eager/></div>:null}
+    <div className={styles.heroHeading}><h1>{page.title}</h1>
+     {page.sharedBy?<p className={styles.sharedBy}>Shared by <span>{page.sharedBy}</span></p>:null}
+    </div>
+   </div>
    <div className={styles.tripFacts}>{page.dates?<p className={styles.dates}>{page.dates}</p>:null}{page.destination?<p>{page.destination}</p>:null}</div>
    {page.intro?<p className={styles.intro}>{page.intro}</p>:null}
-   {page.cover?<div className={styles.heroPhoto}><TripPagePhoto src={image(page.cover.id,true)} fallback="/art/travel-cluster.png" alt={page.destination||page.title} eager/></div>:null}
   </section>
   {flights.length?<section className={styles.logistics} aria-label="Flights"><h2><Plane size={20}/>Getting there & back</h2>{flights.map(idea=><article className={styles.flight} key={idea.id}>
    <div><span className={styles.route}>{idea.flight!.origin||'Departure'}<ArrowRight size={19}/>{idea.flight!.destination||'Arrival'}</span><span className={styles.flightNumber}>{idea.flight!.number||idea.title}</span></div>
@@ -54,8 +57,8 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
    {day.ideas.length?<div className={styles.stops}>{day.ideas.map(stop)}</div>:null}
   </Container>;})}</div>
   {!days.length&&!page.stays.length&&!flights.length?<p className={styles.empty}>A little room for plans.</p>:null}
-  <footer className={styles.footer}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/><div><h2>Something to look forward to!</h2><p>Tell Scout what you like. Find your kind of places. Turn them into a trip.</p>
-   {signupEnabled?<a href="/" className={styles.signup}>Plan your own trip<ArrowRight size={18} aria-hidden="true"/></a>:<button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Plan your own trip<ArrowRight size={18} aria-hidden="true"/></button>}
+  <footer className={styles.footer}><div className={styles.footerBrand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></div><div className={styles.footerCopy}><h2>Something to look forward to!</h2><p>Find your kind of places. Turn them into a trip.</p>
+   {signupEnabled?<a href="/" className={styles.signup} target={preview?'_blank':undefined} rel={preview?'noopener noreferrer':undefined}>Plan your own trip<ArrowRight size={18} aria-hidden="true"/></a>:<button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Plan your own trip<ArrowRight size={18} aria-hidden="true"/></button>}
   </div></footer>
   {credits.length?<details className={styles.credits}><summary>Photo credits</summary><ul>{credits.map(p=><li key={p.id}>{p.credit||'Photo'}{p.source?<a href={p.source} target="_blank" rel="noreferrer noopener">{new URL(p.source).hostname.replace(/^www\./,'')}</a>:null}{p.license?<a href={p.license} target="_blank" rel="noreferrer noopener">License</a>:null}</li>)}</ul></details>:null}
  </Root>;

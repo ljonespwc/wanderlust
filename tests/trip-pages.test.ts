@@ -68,6 +68,22 @@ test('public projection contains no private descriptions, notes, contacts, booki
  // Even the owner's preview input has the same restricted field set.
  assert.equal(JSON.stringify((await tripPageSource(f.trip))).includes('SECRET'),false);
 });
+test('sharing preview receives the public signup state on load and save without exposing email configuration',async()=>{
+ const values={WANDERLUST_EMAIL_ENABLED:'true',WANDERLUST_PUBLIC_SIGNUP:'true',CLOUDFLARE_ACCOUNT_ID:'preview-test-account',CLOUDFLARE_EMAIL_TOKEN:'preview-test-secret',WANDERLUST_EMAIL_FROM:'preview@example.invalid'};
+ const previous=Object.fromEntries(Object.keys(values).map(key=>[key,process.env[key]]));
+ try{
+  Object.assign(process.env,values);
+  const f=fixture(),loaded=await settings(request(`/api/trip-page?trip=${f.trip}`,ownerCookie));
+  assert.equal(loaded.status,200);const initial=await loaded.json();assert.equal(initial.signupEnabled,true);
+  assert.equal(JSON.stringify(initial).includes('preview-test-secret'),false);
+  const saved=await save(request('/api/trip-page',ownerCookie,{tripId:f.trip,version:initial.version,action:'save',options:options()}));
+  assert.equal(saved.status,200);assert.equal((await saved.json()).signupEnabled,true);
+  process.env.WANDERLUST_PUBLIC_SIGNUP='false';
+  assert.equal((await (await settings(request(`/api/trip-page?trip=${f.trip}`,ownerCookie))).json()).signupEnabled,false);
+  process.env.WANDERLUST_PUBLIC_SIGNUP='true';process.env.WANDERLUST_EMAIL_ENABLED='false';
+  assert.equal((await (await settings(request(`/api/trip-page?trip=${f.trip}`,ownerCookie))).json()).signupEnabled,false);
+ }finally{for(const [key,value] of Object.entries(previous)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
+});
 test('the same link reflects edits, added plans and moves, while excluded days and activities stay hidden',async ()=>{
  const f=fixture(),s=(await changeTripPage(owner,f.trip,0,'save',{...options(),excludedIdeas:[f.food]}));const t=token(s.url);
  db().prepare('UPDATE ideas SET title=? WHERE id=?').run('A better walk',f.walk);assert.equal((await publicTripPage(t)).days[0].ideas[0].title,'A better walk');
