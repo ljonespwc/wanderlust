@@ -11,12 +11,16 @@ export function pageIdeaAllowed(idea:PageIdea,o:TripPageOptions){return (idea.ca
 export function projectTripPage(source:TripPageSource,o:TripPageOptions):PublicTripPage{
  const clean=(i:PageIdea):PageIdea=>({...i,photo:o.showPhotos&&!isTransportCategory(i.category)?i.photo:null,caption:o.captions?.[i.id]||'',dates:o.showDates?i.dates:''});
  const stays=source.ideas.filter(i=>i.category==='stay'&&pageIdeaAllowed(i,o)).map(clean);
+ // Flight names can depend on the trip's outward route. Do not reuse that
+ // context when another flight/day has been withheld from the shared page.
+ const allFlightsVisible=source.ideas.filter(i=>i.category==='flight'&&source.days.some(d=>d.items.includes(i.id))).every(i=>pageIdeaAllowed(i,o)&&source.days.some(d=>d.items.includes(i.id)&&(o.mode!=='plan'||!o.excludedDays.includes(d.id))));
  const days=source.days.flatMap((d,index)=>{
   if(o.mode==='plan'&&o.excludedDays.includes(d.id))return [];
   const ideas=d.items.map(id=>source.ideas.find(i=>i.id===id)).filter((i):i is PageIdea=>Boolean(i&&i.category!=='stay'&&pageIdeaAllowed(i,o))).map(clean);
   // An automatic private name can mention an excluded stop. Reuse it only
   // when every source stop is visible; otherwise summarize visible titles.
-  const title=dayName(d)||(ideas.length===d.items.length?d.auto_title:'')||dayContentsLabel(ideas);
+  const canReuse=ideas.length===d.items.length&&(!ideas.some(i=>i.category==='flight')||allFlightsVisible);
+  const title=dayName(d)||(canReuse?d.auto_title:'')||(ideas.length&&ideas.every(i=>i.category==='flight')?'Travel day':dayContentsLabel(ideas));
   return ideas.length||o.mode==='plan'?[{number:index+1,title,date:o.showDates?d.date:null,ideas}]:[];
  });
  return {title:source.title,destination:source.destination,dates:o.showDates?source.dates:'',sharedBy:o.sharedBy||'',intro:o.intro,cover:source.cover,stays,days};

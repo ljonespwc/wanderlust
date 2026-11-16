@@ -3,7 +3,7 @@ import {query,hasUncertainWrite} from './sql-types';
 import {writableGuard} from './sql-access';
 import {HttpError} from './errors';
 import {dayName} from './day-order';
-import {nameFingerprint,type NamingIdea} from './day-naming';
+import {nameFingerprint,dayNamingContext,type NamingIdea} from './day-naming';
 import {generateDayName,cleanDayName,dayNameModel} from './day-name-ai';
 import type {Day} from './types';
 
@@ -21,16 +21,19 @@ export async function processDayName(id:string,run:typeof generateDayName=genera
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),20_000);
   try{
     const [days,rows,cached]=await readBatch([
-      query('SELECT * FROM trip_days WHERE id=?',id),
-      query("SELECT i.id,i.title,i.category,i.location FROM ideas i JOIN day_items di ON di.idea_id=i.id WHERE di.day_id=? AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass') ORDER BY i.id",id),
+      query('SELECT d.*,t.destination trip_destination FROM trip_days d JOIN trips t ON t.id=d.trip_id WHERE d.trip_id=(SELECT trip_id FROM trip_days WHERE id=?) ORDER BY d.position,d.id',id),
+      query("SELECT i.id,i.title,i.category,i.location,i.details,di.day_id FROM ideas i JOIN day_items di ON di.idea_id=i.id JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=(SELECT trip_id FROM trip_days WHERE id=?) AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass') ORDER BY i.id",id),
       query('SELECT fingerprint FROM day_name_cache WHERE day_id=?',id)
     ]);
-    const day=days[0] as Day|undefined,ideas=rows as NamingIdea[],fingerprint=nameFingerprint(ideas);
-    if(day&&!dayName(day)&&ideas.length>1&&!(cached as {fingerprint:string}[]).some(c=>c.fingerprint===fingerprint)){
+    const tripDays=days as (Day&{trip_destination:string})[],day=tripDays.find(d=>d.id===id);
+    const planned=rows as (NamingIdea&{day_id:string})[],ideas=planned.filter(i=>i.day_id===id);
+    const context=dayNamingContext(id,tripDays,planned.map(i=>({day_id:i.day_id,idea_id:i.id})),planned,day?.trip_destination);
+    const fingerprint=nameFingerprint(ideas,context);
+    if(day&&!dayName(day)&&(ideas.length>1||ideas.some(i=>i.category==='flight'))&&!(cached as {fingerprint:string}[]).some(c=>c.fingerprint===fingerprint)){
       const [current]=await readBatch([lease(work)]);
       if(!current.length)return;
       attemptedFingerprint=fingerprint;
-      const result=await run(ideas,controller.signal),title=cleanDayName(result.title);
+      const result=await run(ideas,controller.signal,context),title=cleanDayName(result.title);
       if(controller.signal.aborted)throw new Error('Naming timed out.');
       await commit([
         query('INSERT INTO day_name_cache(day_id,fingerprint,title,model,usage,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(day_id,fingerprint) DO NOTHING',id,fingerprint,title,result.model,JSON.stringify(result.usage),Date.now()),

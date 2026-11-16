@@ -2,6 +2,23 @@
 
 ## Current checkpoint — November 15, 2026
 
+Flight-day naming now receives trip position, connected journey endpoints,
+local arrival-day context and evidence of a return to the starting airport.
+The prompt favours arrival, setting off overnight, onward travel and departure
+as appropriate, without flight numbers, layovers or invented activities in the
+title. Single-flight days use the generator too; custom names remain untouched.
+Only allowlisted booking facts reach the model. Flight caches refresh when
+journey context changes, and shared titles cannot reuse hidden outward flights.
+
+Migration `0004_journey_day_names.sql` updates existing derived-work triggers
+and queues flight days for refresh; it adds no tables and changes no saved day
+titles, dates, ideas or placements. Prior Workers remain schema-compatible for
+rollback. All 430 tests, TypeScript, Node and Cloudflare builds passed locally.
+The workerd/D1 test checks the real SDK request with an intercepted provider;
+local checks do not establish live-model wording quality. Verify the exact
+commit's hosted checks, staging, production migration and live names before
+treating this checkpoint as deployed.
+
 Shared trip pages now use the trip's existing cover as a panoramic header and
 a violet signup footer. The owner preview uses the same presentation and the
 same public-signup setting; its CTA opens the home page in a new tab. Flights

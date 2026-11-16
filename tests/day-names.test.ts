@@ -8,7 +8,7 @@ import {mutate,appState} from '../src/lib/store';
 import {dayDisplayName,dayName,dayLabel} from '../src/lib/day-order';
 import {processDayName,pendingDayNames,recoverDayNames} from '../src/lib/day-name-jobs';
 import {cleanDayName} from '../src/lib/day-name-ai';
-import {nameFingerprint,namingInput} from '../src/lib/day-naming';
+import {nameFingerprint,namingInput,dayNamingContext,flightJourney,dayNamingFallback,type NamingIdea,type DayNamingContext} from '../src/lib/day-naming';
 import {projectTripPage,emptyTripPageOptions} from '../src/lib/trip-page-view';
 import {tripPageSource} from '../src/lib/trip-pages';
 
@@ -112,4 +112,70 @@ test('deleting a day clears derived work and cache, preserves ideas, and rejects
   act('deleteDay',{id:f.day,revision:f.read().trip!.revision});
   assert.equal(cached(f.day).length,0);assert.equal(db().prepare('SELECT * FROM day_name_work WHERE day_id=?').get(f.day),undefined);assert.equal(f.read().ideas.length,2);
 });
+
+function journeyFixture(){
+ const days=[{id:'first',title:'',date:'2027-01-04'},{id:'middle',title:'',date:'2027-01-08'},{id:'last',title:'',date:'2027-01-15'}];
+ const leg=(id:string,origin:string,destination:string,departure:string,arrival:string):NamingIdea=>({id,title:'A saved flight',category:'flight',location:'',details:{origin,destination,departure,arrival,confirmation:'SECRET-confirmation',passenger:'SECRET-passenger'}});
+ const ideas=[leg('z','YYJ','YYC','2027-01-04T06:00','2027-01-04T08:30'),leg('a','YYC','PSP','2027-01-04T11:35','2027-01-04T12:55'),leg('y','PSP','YVR','2027-01-15T12:25','2027-01-15T16:35'),leg('b','YVR','YYJ','2027-01-15T17:50','2027-01-15T18:30')];
+ const items=ideas.map((i,index)=>({day_id:index<2?'first':'last',idea_id:i.id}));
+ const context=(id:string)=>dayNamingContext(id,days,items,ideas,'Palm Springs')!;
+ return {days,ideas,items,context,leg};
+}
+test('flight context follows connection order, identifies arrival and the return to the trip origin, and omits private fields',()=>{
+ const f=journeyFixture(),out=f.context('first'),back=f.context('last');
+ assert.deepEqual(out,{position:'first',date:'2027-01-04',tripDestination:'Palm Springs',journey:{origin:'YYJ',destination:'PSP',departure:'2027-01-04T06:00',arrival:'2027-01-04T12:55',arrivalOnDay:true,returnsToStart:false}});
+ assert.equal(back.journey?.origin,'PSP');assert.equal(back.journey?.destination,'YYJ');assert.equal(back.journey?.returnsToStart,true);
+ assert.equal(dayNamingFallback(f.ideas.slice(0,2),out),'Arrival day');assert.equal(dayNamingFallback(f.ideas.slice(2),back),'Heading home');
+ assert.ok(!JSON.stringify(namingInput(f.ideas)).includes('SECRET'));
+ assert.deepEqual(flightJourney([...f.ideas.slice(0,2)].reverse()),flightJourney(f.ideas.slice(0,2)));
+});
+test('overnight flights, onward travel, incomplete routes and one-day trips do not imply arrival or homecoming',()=>{
+ const f=journeyFixture();f.ideas[1].details={origin:'YYC',destination:'PSP',departure:'2027-01-04T23:00',arrival:'2027-01-05T02:00'};
+ assert.equal(f.context('first').journey?.arrivalOnDay,false);assert.equal(dayNamingFallback(f.ideas.slice(0,2),f.context('first')),'On our way');
+ f.ideas[3].details={origin:'YVR',destination:'NRT',departure:'2027-01-15T18:00',arrival:'2027-01-16T20:00'};
+ assert.equal(f.context('last').journey?.returnsToStart,false);assert.equal(dayNamingFallback(f.ideas.slice(2),f.context('last')),'Departure day');
+ f.items[0].day_id='middle';f.items[1].day_id='middle';assert.equal(f.context('middle').position,'middle');
+ assert.equal(flightJourney([f.ideas[0],f.leg('disconnected','LAX','SFO','','')]),null);
+ assert.equal(flightJourney([f.leg('missing','','PSP','','')]),null);
+ assert.equal(flightJourney([f.leg('round1','YYJ','YVR','',''),f.leg('round2','YVR','YYJ','','')]),null);
+ const only=dayNamingContext('middle',[f.days[1]],f.items,f.ideas,'Several destinations')!;
+ assert.equal(only.position,'only');assert.equal(only.journey?.returnsToStart,false);
+});
+test('flight fingerprints include context and route facts but exclude personal details and input ordering',()=>{
+ const f=journeyFixture(),ideas=f.ideas.slice(0,2),context=f.context('first'),fingerprint=nameFingerprint(ideas,context);
+ assert.equal(nameFingerprint([...ideas].reverse(),context),fingerprint);
+ assert.notEqual(nameFingerprint(ideas,{...context,position:'middle'}),fingerprint);
+ assert.notEqual(nameFingerprint(ideas,{...context,tripDestination:'Japan'}),fingerprint);
+ ideas[0].details={...(ideas[0].details as object),confirmation:'Different private reference'};
+ assert.equal(nameFingerprint(ideas,context),fingerprint);
+ ideas[0].details={...(ideas[0].details as object),origin:'YVR'};
+ assert.notEqual(nameFingerprint(ideas,context),fingerprint);
+});
+test('a single flight is named with context, route edits invalidate it, and custom names still win',async()=>{
+ const f=fixture();db().prepare('UPDATE trips SET destination=? WHERE id=?').run('Palm Springs',f.trip);
+ const id=String(act('createIdea',{trip_id:f.trip,title:'A saved flight',category:'flight',details:{origin:'YYJ',destination:'PSP',departure:'2027-01-04T06:00',arrival:'2027-01-04T10:00',confirmation:'SECRET'}}).ideaId);f.add(id);
+ let calls=0,seen:DayNamingContext|undefined;
+ const run=async(ideas:NamingIdea[],_signal:AbortSignal,context?:DayNamingContext)=>{calls++;seen=context;assert.equal(ideas.length,1);return {title:'Arriving in Palm Springs',model:'fixture',usage:{}};};
+ assert.equal(f.label(),'Arrival day');due(f.day);await processDayName(f.day,run);
+ assert.equal(calls,1);assert.equal(seen?.position,'first');assert.equal(seen?.journey?.destination,'PSP');assert.equal(f.label(),'Arriving in Palm Springs');
+ due(f.day);await processDayName(f.day,run);assert.equal(calls,1);
+ const before=version(f.day);db().prepare("UPDATE ideas SET details=json_set(details,'$.confirmation','OTHER') WHERE id=?").run(id);assert.equal(version(f.day),before);
+ db().prepare("UPDATE ideas SET details=json_set(details,'$.arrival','2027-01-05T10:00') WHERE id=?").run(id);assert.ok(version(f.day)>before);assert.equal(f.label(),'On our way');
+ f.edit('Our holiday begins');due(f.day);await processDayName(f.day,run);assert.equal(calls,1);assert.equal(f.label(),'Our holiday begins');
+});
+test('trip-boundary and outward-route changes refresh return names and guard against late results',async()=>{
+ const f=fixture(),out=String(act('createIdea',{trip_id:f.trip,title:'Outward flight',category:'flight',details:{origin:'YYJ',destination:'PSP'}}).ideaId),back=String(act('createIdea',{trip_id:f.trip,title:'Return flight',category:'flight',details:{origin:'PSP',destination:'YYJ'}}).ideaId);
+ f.add(out);f.add(back,f.second);assert.equal(f.label(f.second),'Heading home');
+ const before=version(f.second);db().prepare("UPDATE ideas SET details=json_set(details,'$.origin','YVR') WHERE id=?").run(out);assert.ok(version(f.second)>before);assert.equal(f.label(f.second),'Departure day');
+ const beforeDate=version(f.second);db().prepare("UPDATE trip_days SET date='2027-01-06' WHERE id=?").run(f.second);assert.ok(version(f.second)>beforeDate);
+ due(f.second);await processDayName(f.second,async()=>{act('addDay',{trip_id:f.trip,title:'',date:'2027-01-10'});return {title:'Stale departure title',model:'fixture',usage:{}};});
+ assert.equal(cached(f.second).length,0);assert.equal(f.label(f.second),'Travel day');
+ const beforeDestination=version(f.second);db().prepare("UPDATE trips SET destination='New destination' WHERE id=?").run(f.trip);assert.ok(version(f.second)>beforeDestination);
+});
+test('shared flight names cannot reuse context from hidden outward flights',()=>{
+ const source={title:'Trip',destination:'Palm Springs',dates:'',cover:null,ideas:[{id:'out',title:'Hidden outward flight',category:'flight' as const,location:'',photo:null,facts:[],dates:''},{id:'back',title:'Visible return flight',category:'flight' as const,location:'',photo:null,facts:[],dates:''}],days:[{id:'first',date:'2027-01-04',title:'',items:['out'],auto_title:'Private outward destination'},{id:'last',date:'2027-01-15',title:'',items:['back'],auto_title:'Private context summary'}]};
+ const page=projectTripPage(source,{...emptyTripPageOptions(),excludedDays:['first']});
+ assert.equal(page.days[0].title,'Travel day');assert.ok(!JSON.stringify(page).includes('Private'));
+});
+
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

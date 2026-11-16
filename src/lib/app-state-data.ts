@@ -49,7 +49,7 @@ export function assembleAppState(user:Person,tripId:string|undefined,data:Record
   if(!trip)return state;
   const media=rows<Media>('media'),reactions=rows<Reaction>('reactions');
   state.ideas=rows<Idea & {details:string;sources:string}>('ideas').map(i=>{const details=JSON.parse(i.details);return {...i,details,sources:JSON.parse(i.sources),media:media.filter(m=>m.idea_id===i.id).sort((a,b)=>Number(b.id===details._photoId)-Number(a.id===details._photoId)),reactions:reactions.filter(r=>r.idea_id===i.id)};});
-  state.comments=rows<Comment>('comments');state.dayItems=rows<DayItem>('dayItems');state.days=withDayNames(rows<Day>('days'),state.dayItems,state.ideas.filter(i=>!isPassed(i)),rows<CachedDayName>('dayNames'));
+  state.comments=rows<Comment>('comments');state.dayItems=rows<DayItem>('dayItems');state.days=withDayNames(rows<Day>('days'),state.dayItems,state.ideas.filter(i=>!isPassed(i)),rows<CachedDayName>('dayNames'),trip.destination);
   const planState={...state,ideas:state.ideas.filter(i=>!isPassed(i))};
   state.jobs=rows<Job & {selected_ids:string;context:string}>('jobs').map(({context,...j})=>{
     const saved=JSON.parse(context),planning=saved.planning as Planning|undefined;
