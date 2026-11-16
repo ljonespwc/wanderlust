@@ -2,6 +2,16 @@
 
 ## Current checkpoint — November 15, 2026
 
+Shared trip pages now use the trip's existing cover as a panoramic header and
+a violet signup footer. The owner preview uses the same presentation and the
+same public-signup setting; its CTA opens the home page in a new tab. Flights
+start collapsed, like stays. Populated days still expand; empty days stay plain.
+No sharing scope, private-data projection, trip data, or schema is changed by
+this presentation release. It is based on the Plan release `c90623d`, preserving
+automatic day names and whole-bar dragging. Typecheck, all 423 tests, the Node
+build, and the Cloudflare production build passed together. Exact-commit hosted
+checks and deployment must pass before treating this checkpoint as live.
+
 Automatic day names and whole-bar Plan dragging are ready for the approved
 release. Empty unnamed days stay blank, one idea supplies its title without AI,
 and multiple ideas get a short cached Gemini summary after a five-second
@@ -16,8 +26,8 @@ clicks, timing controls, six-dot handles, booking restrictions and Undo remain.
 The green day action now reads "Help plan this day". Local Chrome checks covered
 within-day order, cross-day moves, expanded previews, Undo and reload. All 422
 tests, TypeScript, Node and Cloudflare builds passed. Two bounded real-model
-checks passed before this release. The separate shared-page presentation work
-is excluded. Verify this exact commit through hosted staging and production
+checks passed before that Plan release. The shared-page presentation work is
+included in the checkpoint above. Verify the release through hosted staging and production
 before treating the release as deployed.
 
 Plan Undo notices now dismiss after 10 seconds for both stop moves and day
