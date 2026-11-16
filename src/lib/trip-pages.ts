@@ -20,16 +20,17 @@ function publicScope(token:string){
 }
 async function snapshot(scope:Statement):Promise<Snapshot>{
   const q=(sql:string)=>query(sql,...scope.values),id=`(${scope.sql})`;
-  const [trip,page,photos,days,items,ideas,ideaIds]=await readBatch([
+  const [trip,page,photos,days,items,ideas,ideaIds,dayNames]=await readBatch([
     q(`SELECT title,destination,start_date,end_date,cover_id,archived,revision FROM trips WHERE id=${id}`),
     q(`SELECT * FROM trip_pages WHERE trip_id=${id}`),
     q(`SELECT id,idea_id,source_url,filename,thumbnail FROM media WHERE trip_id=${id} ORDER BY rowid`),
     q(`SELECT id,title,date FROM trip_days WHERE trip_id=${id} ORDER BY position,id`),
     q(`SELECT di.day_id,di.idea_id FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=${id} ORDER BY di.position,di.id`),
     q(`SELECT id,title,category,location,details,booked FROM ideas i WHERE trip_id=${id} AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=i.id AND r.response='pass') ORDER BY created_at,i.id`),
-    q(`SELECT id FROM ideas WHERE trip_id=${id}`)
+    q(`SELECT id FROM ideas WHERE trip_id=${id}`),
+    q(`SELECT n.day_id,n.fingerprint,n.title FROM day_name_cache n JOIN trip_days d ON d.id=n.day_id WHERE d.trip_id=${id}`)
   ]);
-  return {trip:trip[0] as Snapshot['trip'],page:page[0] as PageRow|undefined,photos:photos as Snapshot['photos'],days:days as Snapshot['days'],items:items as Snapshot['items'],ideas:ideas as Snapshot['ideas'],ideaIds:ideaIds as Snapshot['ideaIds']};
+  return {trip:trip[0] as Snapshot['trip'],page:page[0] as PageRow|undefined,photos:photos as Snapshot['photos'],days:days as Snapshot['days'],items:items as Snapshot['items'],ideas:ideas as Snapshot['ideas'],ideaIds:ideaIds as Snapshot['ideaIds'],dayNames:dayNames as Snapshot['dayNames']};
 }
 // Internal/operator helper. HTTP callers use the owner or live-token scopes.
 export async function tripPageSource(tripId:string){return assembleTripPageSource(await snapshot(query('SELECT id FROM trips WHERE id=?',tripId)));}

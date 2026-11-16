@@ -23,7 +23,11 @@ test('Scout runs independently in queue events with durable D1 leases and schedu
     assert.equal(new URL(request.url).hostname,'generativelanguage.googleapis.com');assert.equal(request.headers.get('x-goog-api-key'),'synthetic-never-sent');calls++;
     if(holdNext){holdNext=false;entered();await held;}
     if(failNext){const status=failNext;failNext=0;return Response.json({error:{code:status,message:'Synthetic provider failure',status:'UNAVAILABLE'}},{status});}
-    const body=await request.json() as {generationConfig?:{responseMimeType?:string}},format=body.generationConfig?.responseMimeType==='application/json';
+    const body=await request.json() as {tools?:unknown;generationConfig?:{responseMimeType?:string;responseSchema?:{properties?:{title?:unknown}}}},format=body.generationConfig?.responseMimeType==='application/json';
+    if(body.generationConfig?.responseSchema?.properties?.title){
+      assert.match(new URL(request.url).pathname,/gemini-3\.5-flash-lite/);assert.equal(body.tools,undefined);
+      return Response.json({candidates:[{content:{role:'model',parts:[{text:JSON.stringify({title:'Canyons and a good lunch'})}]}}],usageMetadata:{promptTokenCount:150,candidatesTokenCount:15}});
+    }
     return Response.json({candidates:[{content:{role:'model',parts:[{text:format?JSON.stringify({summary:'Synthetic possibilities',candidates:[{title:'River walk',category:'activity',location:'Porto',reason:'Synthetic proposal',sourceIndices:[0],details:[],gaps:'',existingIdeaId:null}]}):'Synthetic research about a river walk.'}]},...(!format?{groundingMetadata:{groundingChunks:[{web:{title:'River walk',uri:'https://example.com/synthetic-walk'}}]}}:{})}]});
   }}));
   try{
@@ -77,6 +81,29 @@ test('Scout runs independently in queue events with durable D1 leases and schedu
       failNext=403;const id=await create();await until(id,'failed');assert.match((await job(id))!.error,/authenticate/);
       await gate({TEST_DISPATCH_FAIL:'1'});const removed=await create();await gate({TEST_DISPATCH_FAIL:'0'});await db.prepare("DELETE FROM trip_members WHERE trip_id='jobs-trip'").run();const before=calls;await deliver(removed);assert.equal((await job(removed))!.status,'cancelled');assert.equal(calls,before);
       assert.equal(await db.prepare('SELECT count(*) n FROM cloudflare_write_guards').first('n'),0);
+    });
+    await t.test('automatic names debounce in D1, persist through the queue and protect edits during generation',async()=>{
+      await db.batch([
+        db.prepare("INSERT INTO trip_members VALUES('jobs-trip','jobs-owner','owner')"),
+        db.prepare("INSERT INTO trip_days(id,trip_id,title,date,position) VALUES('name-day','jobs-trip','','2027-01-04',1)"),
+        ...['Canyons','Lunch'].map((title,index)=>db.prepare("INSERT INTO ideas(id,trip_id,title,category,contributor_id,created_at,updated_at) VALUES(?,'jobs-trip',?,'activity','jobs-owner','now','now')").bind('name-'+index,title)),
+        ...[0,1].map(index=>db.prepare("INSERT INTO day_items(id,day_id,idea_id,position) VALUES(?,'name-day',?,?)").bind('stop-'+index,'name-'+index,index))
+      ]);
+      const deliverName=()=>worker.queue('scout',[{id:randomUUID(),timestamp:new Date(),attempts:1,body:{id:'name-day',kind:'day-name'}}]);
+      const count=()=>db.prepare("SELECT count(*) n FROM day_name_cache WHERE day_id='name-day'").first('n');
+      let before=calls;await deliverName();assert.equal(calls,before);
+      await db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='name-day'").run();
+      await Promise.all([deliverName(),deliverName()]);assert.equal(calls,before+1);assert.equal(await count(),1);
+      assert.equal(await db.prepare("SELECT title FROM trip_days WHERE id='name-day'").first('title'),'');
+      assert.equal(await db.prepare("SELECT title FROM day_name_cache WHERE day_id='name-day'").first('title'),'Canyons and a good lunch');
+      await db.prepare("UPDATE ideas SET title='New canyon trail' WHERE id='name-0'").run();
+      await db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='name-day'").run();
+      const started=stopAtProvider(),running=deliverName();await started;
+      await db.prepare("UPDATE trip_days SET title='My birthday' WHERE id='name-day'").run();release();await running;
+      assert.equal(await count(),1);assert.equal(await db.prepare("SELECT title FROM trip_days WHERE id='name-day'").first('title'),'My birthday');
+      before=calls;await db.prepare("UPDATE day_name_work SET due_at=0 WHERE day_id='name-day'").run();await worker.scheduled();
+      for(let i=0;i<40;i++){if(await db.prepare("SELECT status FROM day_name_work WHERE day_id='name-day'").first('status')==='done')break;await delay(50);}
+      assert.equal(calls,before);assert.equal(await db.prepare("SELECT status FROM day_name_work WHERE day_id='name-day'").first('status'),'done');
     });
   }finally{release();await runtime.dispose();}
 });

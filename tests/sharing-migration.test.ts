@@ -22,6 +22,7 @@ db().transaction(()=>db().exec(sql))();
 // The current appState reader also expects the suggestion-photo cache.
 db().exec(await fs.readFile('migrations/007-scout-photos.sql','utf8'));
 db().exec(await fs.readFile('migrations/008-data-flow-reliability.sql','utf8'));
+db().exec(await fs.readFile('migrations/009-day-names.sql','utf8'));
 test('migration preserves existing trips, both original owners and their travel preferences',()=>{
  assert.deepEqual(db().prepare('SELECT * FROM trips').all(),before);
  for(const person of [{id:'l',name:'Lance'},{id:'t',name:'Tina'}]){

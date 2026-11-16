@@ -22,7 +22,7 @@ export function databaseExport(database:Database.Database) {
   return database.transaction(()=>{
     if(database.pragma('integrity_check',{simple:true})!=='ok'||(database.pragma('foreign_key_check') as unknown[]).length)throw new Error('Source database failed integrity checks.');
     const schema=database.prepare("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type,name").all() as Schema[];
-    if(schema.some(s=>s.type==='trigger'))throw new Error('Review trigger import order before exporting this schema.');
+    if(schema.some(s=>s.type==='trigger'&&!s.name.startsWith('day_name_')))throw new Error('Review trigger import order before exporting this schema.');
     const tables=schema.filter(s=>s.type==='table');
     const statements=['PRAGMA defer_foreign_keys = ON;',...tables.map(s=>s.sql+';')];
     // Remote imports may commit statement batches independently, so deferred
@@ -47,6 +47,8 @@ export function databaseExport(database:Database.Database) {
       manifest[table.name]={rows:rows.length,sha256:hash(encoded.join('\n'))};
       statements.push(...encoded.map(values=>`INSERT INTO ${identifier(table.name)} (${names}) VALUES (${values});`));
     }
+    // Install naming triggers after the restored rows. Importing existing
+    // contents must not invalidate their cache or schedule fresh paid work.
     statements.push(...schema.filter(s=>s.type!=='table').map(s=>s.sql+';'));
     // Deleted AUTOINCREMENT rows can leave a higher high-water mark than MAX(id).
     const sequence=database.prepare("SELECT 1 FROM sqlite_schema WHERE name='sqlite_sequence'").get();

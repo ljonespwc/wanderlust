@@ -1,11 +1,11 @@
-import {dayLabel} from './day-order';
+import {dayName,dayContentsLabel} from './day-order';
 import {isTransportCategory,type Category} from './types';
 
 export type TripPageOptions={mode:'plan'|'highlights';showDates:boolean;showPhotos:boolean;includeStays:boolean;includeFlights:boolean;excludedIdeas:string[];excludedDays:string[];selectedIdeas:string[];sharedBy:string;intro:string;captions:Record<string,string>};
 export const emptyTripPageOptions=():TripPageOptions=>({mode:'plan',showDates:true,showPhotos:false,includeStays:false,includeFlights:true,excludedIdeas:[],excludedDays:[],selectedIdeas:[],sharedBy:'',intro:'',captions:{}});
 export type PagePhoto={id:string;credit:string;source:string;license:string};
 export type PageIdea={id:string;title:string;category:Category;location:string;photo:PagePhoto|null;facts:string[];dates:string;caption?:string;flight?:{origin:string;destination:string;number:string;departure:string;arrival:string};train?:{origin:string;destination:string;number:string;departure:string;arrival:string}};
-export type TripPageSource={title:string;destination:string;dates:string;cover:PagePhoto|null;ideas:PageIdea[];days:{id:string;title:string;date:string|null;items:string[]}[]};
+export type TripPageSource={title:string;destination:string;dates:string;cover:PagePhoto|null;ideas:PageIdea[];days:{id:string;title:string;date:string|null;items:string[];auto_title?:string}[]};
 export type PublicTripPage={title:string;destination:string;dates:string;sharedBy:string;intro:string;cover:PagePhoto|null;stays:PageIdea[];days:{number:number;title:string;date:string|null;ideas:PageIdea[]}[]};
 export function pageIdeaAllowed(idea:PageIdea,o:TripPageOptions){return (idea.category!=='stay'||o.includeStays)&&(!isTransportCategory(idea.category)||o.includeFlights)&&(o.mode==='highlights'?o.selectedIdeas.includes(idea.id):!o.excludedIdeas.includes(idea.id));}
 export function projectTripPage(source:TripPageSource,o:TripPageOptions):PublicTripPage{
@@ -14,7 +14,10 @@ export function projectTripPage(source:TripPageSource,o:TripPageOptions):PublicT
  const days=source.days.flatMap((d,index)=>{
   if(o.mode==='plan'&&o.excludedDays.includes(d.id))return [];
   const ideas=d.items.map(id=>source.ideas.find(i=>i.id===id)).filter((i):i is PageIdea=>Boolean(i&&i.category!=='stay'&&pageIdeaAllowed(i,o))).map(clean);
-  return ideas.length||o.mode==='plan'?[{number:index+1,title:dayLabel(d,index+1),date:o.showDates?d.date:null,ideas}]:[];
+  // An automatic private name can mention an excluded stop. Reuse it only
+  // when every source stop is visible; otherwise summarize visible titles.
+  const title=dayName(d)||(ideas.length===d.items.length?d.auto_title:'')||dayContentsLabel(ideas);
+  return ideas.length||o.mode==='plan'?[{number:index+1,title,date:o.showDates?d.date:null,ideas}]:[];
  });
  return {title:source.title,destination:source.destination,dates:o.showDates?source.dates:'',sharedBy:o.sharedBy||'',intro:o.intro,cover:source.cover,stays,days};
 }

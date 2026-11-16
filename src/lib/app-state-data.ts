@@ -7,6 +7,7 @@ import {isPassed,type Activity} from './companion-types';
 import {emptyTravelStyle} from './travel-style';
 import {photoAttemptFresh,type PhotoAttempt} from './photo-attempt';
 import {planChanged} from './proposal-conflicts';
+import {withDayNames,type CachedDayName} from './day-naming';
 import type {AppState,Candidate,Day,DayItem,Idea,Job,Media,Person,Reaction,Trip,Comment,Planning} from './types';
 
 // Both databases execute this read set as one consistent snapshot. Every trip
@@ -29,6 +30,7 @@ export function appStateQueries(userId:string,tripId?:string):Record<string,Stat
     ideas:q(`SELECT * FROM ideas WHERE trip_id=${scope} ORDER BY created_at DESC`),
     comments:q(`SELECT c.* FROM comments c JOIN ideas i ON i.id=c.idea_id WHERE i.trip_id=${scope} ORDER BY c.created_at`),
     days:q(`SELECT * FROM trip_days WHERE trip_id=${scope} ORDER BY position,id`),
+    dayNames:q(`SELECT n.day_id,n.fingerprint,n.title FROM day_name_cache n JOIN trip_days d ON d.id=n.day_id WHERE d.trip_id=${scope}`),
     dayItems:q(`SELECT di.* FROM day_items di JOIN trip_days d ON d.id=di.day_id WHERE d.trip_id=${scope} AND NOT EXISTS(SELECT 1 FROM reactions r WHERE r.idea_id=di.idea_id AND r.response='pass') ORDER BY di.position,di.id`),
     jobs:q(`SELECT id,trip_id,kind,brief,status,summary,error,trip_revision,created_at,selected_ids,sources,context FROM ai_jobs WHERE trip_id=${scope} ORDER BY created_at DESC`),
     candidates:q(`SELECT c.*,CASE WHEN p.candidate_id IS NOT NULL THEN json_object('media_id',p.media_id,'attempted_at',p.attempted_at,'status',p.status,'source_url',p.source_url,'attempts',p.attempts) END photo_attempt FROM ai_candidates c LEFT JOIN candidate_photos p ON p.candidate_id=c.id WHERE c.trip_id=${scope} ORDER BY c.rowid`)
@@ -47,7 +49,7 @@ export function assembleAppState(user:Person,tripId:string|undefined,data:Record
   if(!trip)return state;
   const media=rows<Media>('media'),reactions=rows<Reaction>('reactions');
   state.ideas=rows<Idea & {details:string;sources:string}>('ideas').map(i=>{const details=JSON.parse(i.details);return {...i,details,sources:JSON.parse(i.sources),media:media.filter(m=>m.idea_id===i.id).sort((a,b)=>Number(b.id===details._photoId)-Number(a.id===details._photoId)),reactions:reactions.filter(r=>r.idea_id===i.id)};});
-  state.comments=rows<Comment>('comments');state.days=rows<Day>('days');state.dayItems=rows<DayItem>('dayItems');
+  state.comments=rows<Comment>('comments');state.dayItems=rows<DayItem>('dayItems');state.days=withDayNames(rows<Day>('days'),state.dayItems,state.ideas.filter(i=>!isPassed(i)),rows<CachedDayName>('dayNames'));
   const planState={...state,ideas:state.ideas.filter(i=>!isPassed(i))};
   state.jobs=rows<Job & {selected_ids:string;context:string}>('jobs').map(({context,...j})=>{
     const saved=JSON.parse(context),planning=saved.planning as Planning|undefined;

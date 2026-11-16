@@ -2,6 +2,24 @@
 
 ## Current checkpoint — November 15, 2026
 
+Automatic day names and whole-bar Plan dragging are ready for the approved
+release. Empty unnamed days stay blank, one idea supplies its title without AI,
+and multiple ideas get a short cached Gemini summary after a five-second
+debounce. Custom names always win. Stale results and failed-input retries are
+guarded, and shared pages never expose an excluded idea through an automatic
+title. The additive `0003_day_names.sql` migration preserves existing titles,
+dates, bookings and placements; a compatible prior Worker can still run against
+the expanded schema if rollback is needed.
+
+Planned ideas can be dragged from anywhere on their gray summary bar. Normal
+clicks, timing controls, six-dot handles, booking restrictions and Undo remain.
+The green day action now reads "Help plan this day". Local Chrome checks covered
+within-day order, cross-day moves, expanded previews, Undo and reload. All 422
+tests, TypeScript, Node and Cloudflare builds passed. Two bounded real-model
+checks passed before this release. The separate shared-page presentation work
+is excluded. Verify this exact commit through hosted staging and production
+before treating the release as deployed.
+
 Plan Undo notices now dismiss after 10 seconds for both stop moves and day
 reorders. Previously the expiry effect skipped notices with Undo actions.
 A newer notice gets a fresh timer; ordinary notices retain their 3-second expiry.

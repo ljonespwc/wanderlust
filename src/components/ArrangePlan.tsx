@@ -11,7 +11,7 @@ import {MomentBurst,MotionList,scrollToDay} from './Delight';
 import {isPassed,hasPriority,prioritiesFirst} from '@/lib/companion-types';
 import {stayingOn} from '@/lib/bookings';
 import {readPlanView} from '@/lib/journeys';
-import {dayName,dayLabel,duplicateDayDates,missingDaysLabel,conflictingDayDates,moveDayBefore,sortDatedDays,tripDayDates,fixedBookingDays,cascadeDayDates,type DaySnapshot} from '@/lib/day-order';
+import {dayDisplayName,dayLabel,duplicateDayDates,missingDaysLabel,conflictingDayDates,moveDayBefore,sortDatedDays,tripDayDates,fixedBookingDays,cascadeDayDates,type DaySnapshot} from '@/lib/day-order';
 import type {AppState,Day,DayItem,Idea} from '@/lib/types';
 import type {DiningIntent} from './Dining';
 import styles from './ArrangePlan.module.css';
@@ -41,6 +41,8 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  const dayPicked=useRef<(DayOrder&{id:string})|null>(null),daysElement=useRef<HTMLDivElement>(null);
  const dayPointer=useRef<{pointerId:number;element:HTMLElement;header:HTMLElement;preview:HTMLElement|null;offsetX:number;offsetY:number;from:DayOrder&{id:string};x:number;y:number;startX:number;startY:number;started:boolean;frame:number|null}|null>(null);
  const [draggingDay,setDraggingDay]=useState(''),[dayTarget,setDayTarget]=useState<string|null|undefined>(undefined),[dayMenu,setDayMenu]=useState<string|null>(null);
+ const dragNames=useRef(new Map<string,string>());
+ function keepDragNames(){dragNames.current=new Map(state.days.map(day=>[day.id,dayDisplayName(day)]));}
  const dateConflicts=conflictingDayDates(state.days),duplicateDates=duplicateDayDates(state.days);
  const dates=tripDayDates(state.trip!.start_date,state.trip!.end_date),plannedDates=new Set(state.days.map(day=>day.date));
  const missingDates=dates.filter(date=>!plannedDates.has(date));
@@ -101,6 +103,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  function startDay(e:ReactPointerEvent<HTMLElement>,day:Day){
   if(e.pointerType!=='mouse'||e.button!==0||focusDay||saving.current||fixedDays.has(day.id)||flexibleDays.length<2||e.target instanceof Element&&e.target.closest('[data-no-day-drag]'))return;
   clearDrag();
+  keepDragNames();
   // Capture on the clicked button so a normal click still opens its contents.
   const element=e.target instanceof Element?e.target.closest<HTMLElement>('button')||e.currentTarget:e.currentTarget;
   element.setPointerCapture(e.pointerId);
@@ -182,6 +185,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   e.stopPropagation();
   if(saving.current||!movable(idea)){e.preventDefault();return;}
   didDrag.current=true;
+  keepDragNames();
   clearHover();picked.current=snapshot(idea);setDragging(idea.id);setExpandedId(null);setArrivedId(null);
   e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-wanderlust-idea',idea.id);
   const card=e.currentTarget.closest<HTMLElement>('[data-arrange-handle-row]')||e.currentTarget.closest<HTMLElement>('[data-arrange-card]');if(card)e.dataTransfer.setDragImage(card,25,25);
@@ -257,12 +261,12 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
     const active=Boolean(dragging&&target?.dayId===day.id);
     const open=!draggingDay&&(Boolean(focusDay)||openDays.has(day.id)||peekDay===day.id),bodyId=`arrange-day-${day.id}`;
     const date=day.date?new Date(day.date+'T12:00:00').toLocaleDateString('en-CA',{weekday:'short',month:'short',day:'numeric'}):'Date flexible';
-    const name=dayName(day),label=dayLabel(day,index+1),fixed=fixedDays.has(day.id),canMoveDay=!focusDay&&!fixed&&flexibleDays.length>1,flexIndex=flexibleDays.findIndex(value=>value.id===day.id);
+    const name=(dragging||draggingDay?dragNames.current.get(day.id):undefined)??dayDisplayName(day),label=dayLabel(day,index+1),fixed=fixedDays.has(day.id),canMoveDay=!focusDay&&!fixed&&flexibleDays.length>1,flexIndex=flexibleDays.findIndex(value=>value.id===day.id);
     const dateWarning=[duplicateDates.has(day.id)?'Date already used':'',dateConflicts.has(day.id)?'Date out of order':''].filter(Boolean).join(' · ');
     return <section key={day.id} id={`day-${day.id}`} className={`${styles.day} ${active?styles.dropDay:''} ${draggingDay===day.id?styles.dragging:''} ${draggingDay&&dayTarget===day.id?styles.dayBefore:''}`} aria-label={`Day ${index+1}: ${name||'Unnamed'} · ${date}`} data-drop-day={day.id} onDragOver={e=>overDay(e,day.id,open)} onDragLeave={e=>leaveDay(e,day.id)} onDrop={e=>drop(e,dayDestination(e,day.id,open))}>
      <header className={styles.dayHeading} data-day-header data-day-movable={canMoveDay&&!busy} onPointerDown={e=>startDay(e,day)} onPointerMove={moveDayPointer} onPointerUp={finishDayPointer} onPointerCancel={clearDrag} onLostPointerCapture={()=>{if(dayPointer.current)clearDrag();}} onDragStart={e=>e.preventDefault()}>
       {fixed&&!focusDay?<span className={styles.fixedDay} role="img" aria-label="Date fixed by a booking" title="Date fixed by a booking"><LockKeyhole size={15}/></span>:canMoveDay?<div className={styles.dayMove} data-day-menu onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDayMenu(null);}}><button className={styles.dayGrip} disabled={busy} aria-label={`Move day: ${label} · ${date}`} aria-expanded={dayMenu===day.id} title="Drag to reorder, or click for options" onClick={()=>setDayMenu(current=>current===day.id?null:day.id)} onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();stepDay(day,e.key==='ArrowUp'?-1:1);}}}><GripVertical size={19}/></button>{dayMenu===day.id?<div className={styles.dayMenu} data-no-day-drag><button disabled={busy||flexIndex===0} onClick={()=>stepDay(day,-1)}><ArrowUp size={17}/>Move earlier</button><button disabled={busy||flexIndex===flexibleDays.length-1} onClick={()=>stepDay(day,1)}><ArrowDown size={17}/>Move later</button></div>:null}</div>:null}
-      {focusDay?<h3 className={styles.focusHeading}>{date}</h3>:<h3><button className={styles.dayToggle} aria-expanded={open} aria-controls={bodyId} onClick={()=>toggleDay(day.id)}><span className={styles.dayNumber}>{String(index+1).padStart(2,'0')}</span><span className={`${styles.dayTitle} ${name?'':styles.unnamedDay}`}><span className={styles.screenDayName}>{name||'Name this day'}</span><span className={styles.printDayName}>{label}</span></span><span className={styles.dayMeta}><span className={styles.dateInfo}><span className={`${styles.date} ${dateWarning?styles.dateConflict:''}`} title={dateWarning||undefined}>{dateWarning?<TriangleAlert size={15} aria-hidden="true"/>:null}{date}</span>{dateWarning?<span className={styles.dateWarning}>{dateWarning}</span>:null}</span><span className={styles.count}>{items.length} {items.length===1?'idea':'ideas'}</span></span><ChevronDown className={styles.chevron} size={18}/></button></h3>}<button className={styles.editDay} data-no-day-drag aria-label={`Edit ${label} · ${date}`} title="Edit day" onClick={()=>onEdit(day)}><Pencil size={17}/></button></header>
+      {focusDay?<h3 className={styles.focusHeading}>{date}</h3>:<h3><button className={styles.dayToggle} aria-expanded={open} aria-controls={bodyId} onClick={()=>toggleDay(day.id)}><span className={styles.dayNumber}>{String(index+1).padStart(2,'0')}</span><span className={styles.dayTitle}>{name}</span><span className={styles.dayMeta}><span className={styles.dateInfo}><span className={`${styles.date} ${dateWarning?styles.dateConflict:''}`} title={dateWarning||undefined}>{dateWarning?<TriangleAlert size={15} aria-hidden="true"/>:null}{date}</span>{dateWarning?<span className={styles.dateWarning}>{dateWarning}</span>:null}</span><span className={styles.count}>{items.length} {items.length===1?'idea':'ideas'}</span></span><ChevronDown className={styles.chevron} size={18}/></button></h3>}<button className={styles.editDay} data-no-day-drag aria-label={`Edit ${label} · ${date}`} title="Edit day" onClick={()=>onEdit(day)}><Pencil size={17}/></button></header>
      {notice?.dayId===day.id?<div className={styles.notice} role="status"><span><Check size={17}/>{notice.text}</span>{notice.undo||notice.dayUndo?<button disabled={busy||Boolean(dragging||draggingDay)} onClick={()=>void (notice.dayUndo?undoDayOrder():undo())}><Undo2 size={18}/>Undo</button>:null}</div>:null}
      <div className={styles.dayBody} id={bodyId} hidden={!open}>
      {ideas.filter(i=>stayingOn(i,day.date)).map(i=><button key={i.id} className="day-stay-note text-button" onClick={()=>onOpen(i.id)}><MapPin size={16}/>Staying at {i.title}</button>)}
@@ -270,7 +274,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
       const idea=byId.get(item.idea_id)!,canDrag=movable(idea),Icon=categoryStyle[idea.category].Icon,expanded=expandedId===idea.id,previewId=`arrange-preview-${idea.id}`;
       return <article key={item.id} data-motion-key={item.id} data-arrange-card data-drop-stop={item.id} data-idea={idea.id} className={`${styles.stop} ${dragging===idea.id?styles.dragging:''} ${active&&target?.beforeId===item.id?styles.before:''} ${arrivedId===idea.id?styles.arrived:''}`}>
        {arrivedId===idea.id?<span className={styles.arrivalBurst}><MomentBurst/></span>:null}
-       <div className={styles.stopSummary} data-arrange-handle-row>
+       <div className={styles.stopSummary} data-arrange-handle-row draggable={canDrag&&!busy} onDragStart={e=>start(e,idea)} onDragEnd={clearDrag}>
        {canDrag?handle(idea,`from ${label}`):<span className={styles.locked} title="Use the booking details to change dates"><LockKeyhole size={17}/></span>}
        <button className={styles.stopToggle} aria-expanded={expanded} aria-controls={previewId} onClick={()=>setExpandedId(expanded?null:idea.id)}><span className={`${styles.stopIcon} category-${idea.category}`}><Icon size={21}/></span><span className={styles.stopName}>{idea.title}</span><ChevronDown className={styles.chevron} size={17}/></button>
        <button className={styles.timing} aria-label={canDrag?`Change day or time for ${idea.title}`:`Open booking for ${idea.title}`} onClick={()=>canDrag?onSchedule(idea,item):onOpen(idea.id)}>{item.timing||<span className={styles.timingPrompt}>{canDrag?'Change day or time':'Booking details'}</span>}<Pencil size={14}/></button>
@@ -289,7 +293,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
       </article>;
      })}</MotionList>
      <div className={`${styles.landing} ${active&&!target?.beforeId?styles.landingActive:''}`} aria-hidden={items.length>0&&!dragging}>{!items.length?<><span className={styles.dragHint}>Drop an idea here</span><span className={styles.touchHint}>Nothing planned yet.</span></>:active&&!target?.beforeId?'Drop here':''}</div>
-     <div className={styles.dayActions}>{onAddSaved?<button className={`text-button ${focusDay?'':styles.touchAdd}`} onClick={()=>onAddSaved(day.id)}><Plus size={17}/>Add saved idea</button>:null}{!focusDay?<><button className="text-button" onClick={()=>onDining({day_id:day.id})}><Utensils size={17}/>Find food</button><button className="text-button" onClick={()=>onPlanDay(day)}><Sparkles size={17}/>Ask Scout</button></>:null}</div>
+     <div className={styles.dayActions}>{onAddSaved?<button className={`text-button ${focusDay?'':styles.touchAdd}`} onClick={()=>onAddSaved(day.id)}><Plus size={17}/>Add saved idea</button>:null}{!focusDay?<><button className="text-button" onClick={()=>onDining({day_id:day.id})}><Utensils size={17}/>Find food</button><button className="text-button" onClick={()=>onPlanDay(day)}><Sparkles size={17}/>Help plan this day</button></>:null}</div>
      </div>
     </section>;
    })}

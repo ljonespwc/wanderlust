@@ -400,7 +400,7 @@ test('unnamed days survive scheduling, reorder, date edits and undo with their c
  const before=appState(lance,t),order=before.days.map(d=>d.id);
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,id,a]});
  const moved=appState(lance,t),day=moved.days.find(d=>d.id===id)!;
- assert.equal(day.title,'');assert.equal(day.date,'2027-04-02');assert.equal(dayLabel(day),'Day 2');assert.deepEqual(moved.dayItems,before.dayItems);
+ assert.equal(day.title,'');assert.equal(day.date,'2027-04-02');assert.equal(dayLabel(day),'Keep this stop');assert.deepEqual(moved.dayItems,before.dayItems);
  assert.ok(conflictingDayDates(moved.days).size);assert.deepEqual([...duplicateDayDates(moved.days)].sort(),[id,a].sort());
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:order});assert.deepEqual(appState(lance,t).days,before.days);
  act('editDay',{id,revision:getTrip(t).revision,title:'',date:'2027-04-04'});
@@ -411,7 +411,7 @@ test('unnamed days survive scheduling, reorder, date edits and undo with their c
 test('shared pages label unnamed days without exposing hidden legacy dates through a title',()=>{
  const source={title:'Trip',destination:'Somewhere',dates:'Jan 4–5',cover:null,ideas:[],days:[{id:'a',title:'Monday, Jan 4',date:'2027-01-04',items:[]},{id:'b',title:'',date:'2027-01-05',items:[]},{id:'c',title:'A custom day',date:null,items:[]}]};
  const page=projectTripPage(source,{...emptyTripPageOptions(),showDates:false});
- assert.deepEqual(page.days.map(d=>d.title),['Day 1','Day 2','A custom day']);assert.ok(page.days.every(d=>d.date===null));
+ assert.deepEqual(page.days.map(d=>d.title),['','','A custom day']);assert.ok(page.days.every(d=>d.date===null));
 });
 test('Scout day requests and saved drafts accept an optional name',()=>{
  const {t}=fixture();
