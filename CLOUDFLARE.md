@@ -2,6 +2,14 @@
 
 ## Current checkpoint — November 16, 2026
 
+The Plan Ideas sidebar is now 420px on large desktop screens. The existing
+310px sidebar at 1200px and below, stacked layout below 1050px, typography,
+photos, gap and all Plan behavior remain unchanged. This is a one-line CSS
+change with no migration. Typecheck, 437 tests and the Node build passed;
+local Chrome checks at 1396, 1280, 1164, 768 and 390 CSS pixels verified
+expanded days/stops and no horizontal overflow. Verify the Cloudflare build
+and staged layout before promoting the same commit to production.
+
 Stop time/notes now survive removal from Plan, deletion of their day, and later
 re-addition. The additive `0006_retain_stop_notes.sql` migration keeps the last
 unscheduled time/note on its saved idea; placement writes transfer it atomically.
