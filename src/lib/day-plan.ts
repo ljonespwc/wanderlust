@@ -10,6 +10,7 @@ import {HttpError} from './errors';
 import {dayName,positionDatedDay,tripDayDates,fixedBookingDays,cascadeDayDates,conflictingDayDates} from './day-order';
 import {isMapIdea} from './place-types';
 import {isTransportCategory,type Person,type Trip,type Day,type DayItem,type Idea,type Reaction} from './types';
+import {unscheduledTimingChanges} from './plan-update';
 
 export const dayActions=new Set(['addDay','createTripDays','editDay','reorderDays','deleteDay','schedule']);
 export function parseDayInput(action:string,input:unknown){
@@ -53,7 +54,8 @@ function changes<T extends {id:string}>(table:'trip_days'|'day_items',columns:(k
 export const dayContent=(s:DayState):ContentSnapshot=>({...emptyContent(),trips:[s.trip],ideas:s.ideas,reactions:s.reactions,trip_days:s.days,day_items:s.items}) as ContentSnapshot;
 export function dayChangeStatements(before:Pick<DayState,'days'|'items'>,after:Pick<DayState,'days'|'items'>){
   const days=changes('trip_days',['id','trip_id','title','date','position'],before.days,after.days),items=changes('day_items',['id','day_id','idea_id','timing','position'],before.items,after.items);
-  return [...items.removed,...days.removed,...days.saved,...items.saved];
+  const retained=Object.entries(unscheduledTimingChanges(before.items,after.items)).map(([ideaId,timing])=>query('UPDATE ideas SET unscheduled_timing=? WHERE id=?',timing,ideaId));
+  return [...retained,...items.removed,...days.removed,...days.saved,...items.saved];
 }
 
 export function dayMutationPlan(user:Person,p:Input,before:DayState,includeEffects=true){
@@ -124,7 +126,7 @@ export function dayMutationPlan(user:Person,p:Input,before:DayState,includeEffec
       if(a>=0&&b>=0&&b<all.length&&(!p.map_only||isMapIdea(all[a]))){[all[a],all[b]]=[all[b],all[a]];const positions=new Map(all.map((item,index)=>[item.id,index+1]));state.items=state.items.map(item=>positions.has(item.id)?{...item,position:positions.get(item.id)!}:item);}
     }else{
       const existing=state.items.find(item=>item.idea_id===idea.id),other=state.items.filter(item=>item.day_id===dayId),position=existing?.day_id===dayId?existing.position:other.length?Math.max(...other.map(item=>item.position))+1:1;
-      const item:DayItem={id:existing?.id||randomUUID(),day_id:dayId,idea_id:idea.id,timing:p.timing??existing?.timing??'',position};
+      const item:DayItem={id:existing?.id||randomUUID(),day_id:dayId,idea_id:idea.id,timing:p.timing??existing?.timing??idea.unscheduled_timing??'',position};
       if(existing)state.items=state.items.map(row=>row.id===existing.id?item:row);else state.items.push(item);
     }
     if(p.placement&&dayId){
@@ -134,12 +136,13 @@ export function dayMutationPlan(user:Person,p:Input,before:DayState,includeEffec
     revisions++;result={dayId,...(p.placement?{revision:trip.revision+revisions}:{})};
   }
   const statements=dayChangeStatements(before,state);
+  for(const [ideaId,timing] of Object.entries(unscheduledTimingChanges(before.items,state.items)))state.ideas.find(idea=>idea.id===ideaId)!.unscheduled_timing=timing;
   if(revisions){trip.revision+=revisions;statements.push(query('UPDATE trips SET revision=revision+?,updated_at=? WHERE id=?',revisions,new Date().toISOString(),trip.id));}
   if(receipt)statements.push(receipt);
   if(includeEffects)statements.push(...contentChangeStatements(user,dayContent(before),dayContent(state),()=>[],p.action==='createTripDays'?trip.id:undefined));
   const changed=new HttpError('The plan changed while you were saving. Please try again.',409,'DAY_MUTATION_CHANGED');
   if(p.action==='reorderDays'||p.action==='schedule'&&p.placement){
-    result.plan={tripId:trip.id,revision:trip.revision,days:days(),dayItems:order(state.items.filter(item=>!passed.has(item.idea_id)))};
+    result.plan={tripId:trip.id,revision:trip.revision,days:days(),dayItems:order(state.items.filter(item=>!passed.has(item.idea_id))),unscheduledTimings:Object.fromEntries(state.ideas.map(idea=>[idea.id,idea.unscheduled_timing??'']))};
   }
   return {result,state,statements,guards:[writableGuard(),memberGuard(user.id,trip.id),{query:query('SELECT 1 FROM trips WHERE id=? AND revision=?',trip.id,before.trip.revision),error:changed}]};
 }

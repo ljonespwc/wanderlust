@@ -11,7 +11,7 @@ export function ScheduleIdea({state,act,ideas,ideaId,dayId,timingLabel,onSaved,o
  const [selected,setSelected]=useState(ideaId);
  const initial=snapshots.get(ideaId);
  const [day,setDay]=useState(initial?.day_id||dayId||(state.days.length?'':'new'));
- const [timing,setTiming]=useState(initial?.timing||'');
+ const [timing,setTiming]=useState(initial?.timing??ideas.find(i=>i.id===ideaId)?.unscheduled_timing??'');
  const [removing,setRemoving]=useState(false);
  const idea=ideas.find(i=>i.id===selected)!;
  const prior=snapshots.get(selected),unchanged=Boolean(prior&&day===prior.day_id&&timing===prior.timing);
@@ -22,7 +22,7 @@ export function ScheduleIdea({state,act,ideas,ideaId,dayId,timingLabel,onSaved,o
   const result=await act('schedule',{idea_id:selected,day_id:day==='new'?null:day||null,timing,expected:snapshots.get(selected)||null,...(day==='new'?{new_day:{title:field(f,'title'),date:field(f,'date')||null}}:{})});
   onSaved(typeof result.dayId==='string'?result.dayId:null);
  }}>
-  {ideas.length>1?<label>Idea<select value={selected} onChange={e=>{const next=snapshots.get(e.target.value);setSelected(e.target.value);setDay(next?.day_id||dayId||(state.days.length?'':'new'));setTiming(next?.timing||'');}}>{ideas.map(i=><option key={i.id} value={i.id}>{i.title}</option>)}</select></label>:<p className="schedule-idea-name">{idea.title}</p>}
+  {ideas.length>1?<label>Idea<select value={selected} onChange={e=>{const next=snapshots.get(e.target.value);setSelected(e.target.value);setDay(next?.day_id||dayId||(state.days.length?'':'new'));setTiming(next?.timing??ideas.find(i=>i.id===e.target.value)?.unscheduled_timing??'');}}>{ideas.map(i=><option key={i.id} value={i.id}>{i.title}</option>)}</select></label>:<p className="schedule-idea-name">{idea.title}</p>}
   <DayFields days={state.days} day={day} setDay={setDay} timing={timing} setTiming={setTiming} timingLabel={timingLabel}/>
  </ActionForm></div></Dialog>;
 }

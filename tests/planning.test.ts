@@ -109,7 +109,7 @@ test('removing a stop preserves the saved idea and refuses to unschedule a concu
  const saved=appState(lance,t);
  act('schedule',{idea_id:i,day_id:null,expected:{day_id:a,timing:'Lunch'}});
  assert.equal(appState(lance,t).dayItems.length,0);
- assert.deepEqual(appState(lance,t).ideas,saved.ideas);assert.deepEqual(appState(lance,t).comments,saved.comments);
+ assert.deepEqual(appState(lance,t).ideas,saved.ideas.map(idea=>({...idea,unscheduled_timing:'Lunch'})));assert.deepEqual(appState(lance,t).comments,saved.comments);
  act('schedule',{idea_id:i,day_id:b,timing:'Dinner',expected:null});
  assert.throws(()=>act('schedule',{idea_id:i,day_id:null,expected:{day_id:a,timing:'Lunch'}}),/stop moved/);
  assert.equal(appState(lance,t).dayItems[0].day_id,b);
@@ -124,12 +124,13 @@ test('deleting a day keeps every idea, booking, reaction and comment, and only r
  db().prepare('INSERT INTO media (id,trip_id,idea_id,filename,thumbnail,mime,alt,source_url,created_at) VALUES (?,?,?,?,?,?,?,?,?)').run(randomUUID(),t,keep,'qa.jpg','qa-thumb.jpg','image/jpeg','Saved photo','https://example.com/photo',now());
  const before=appState(lance,t),revision=getTrip(t).revision;
  act('deleteDay',{id:a,revision});const after=appState(lance,t);
- assert.deepEqual(after.ideas,before.ideas);assert.deepEqual(after.comments,before.comments);
+ assert.deepEqual(after.ideas,before.ideas.map(idea=>({...idea,unscheduled_timing:idea.id===elsewhere?'':'Morning'})));assert.deepEqual(after.comments,before.comments);
  assert.deepEqual(after.dayItems,before.dayItems.filter(item=>item.day_id===b));
  assert.equal((db().prepare('SELECT count(*) n FROM day_items WHERE day_id=?').get(a) as {n:number}).n,0);
  assert.deepEqual(after.days.map(d=>[d.id,d.position]),[[b,1]]);assert.equal(getTrip(t).revision,revision+1);
  assert.equal(appState(tina,t).days.length,1);assert.equal(appState(tina,t).ideas.length,3);
  act('reaction',{idea_id:passed,response:null,must_do:false});assert.ok(!appState(lance,t).dayItems.some(item=>item.idea_id===passed));
+ act('schedule',{idea_id:passed,day_id:b});assert.equal(appState(lance,t).dayItems.find(item=>item.idea_id===passed)?.timing,'Morning');
  assert.deepEqual(db().pragma('foreign_key_check'),[]);
 });
 test('stale or repeated day deletion cannot remove current plans',()=>{
@@ -164,6 +165,45 @@ test('revising a day keeps fixed bookings and leaves removed stops in Ideas',()=
  act('schedule',{idea_id:fixed,day_id:a,timing:'14:00'});act('schedule',{idea_id:old,day_id:a,timing:'16:00'});db().prepare('UPDATE ideas SET booked=1 WHERE id=?').run(fixed);
  const j=job(t,a),c=candidate(t,j);act('applyDayDraft',{job_id:j,version:1,draft:draft([suggestion(c),stop(fixed,'14:00')])});
  const state=appState(lance,t);assert.equal(state.dayItems.find(x=>x.idea_id===fixed)?.timing,'14:00');assert.equal(state.ideas.find(x=>x.id===fixed)?.booked,1);assert.ok(state.ideas.some(x=>x.id===old));assert.ok(!state.dayItems.some(x=>x.idea_id===old));
+});
+test('a stop omitted from a Scout day keeps its note when added back',()=>{
+ const {t,a,idea}=fixture(),old=idea('Old stop'),kept=idea('Kept stop');
+ act('schedule',{idea_id:old,day_id:a,timing:'16:00'});act('schedule',{idea_id:kept,day_id:a,timing:'12:00'});
+ const j=job(t,a);act('applyDayDraft',{job_id:j,version:1,draft:draft([stop(kept,'12:00')])});
+ act('schedule',{idea_id:old,day_id:a});assert.equal(appState(lance,t).dayItems.find(item=>item.idea_id===old)?.timing,'16:00');
+});
+test('stop notes survive removal, reload, another planner re-adding, and explicit clearing',()=>{
+ const {t,a,b,idea}=fixture(),i=idea('Naples'),other=idea('Black Tap');
+ act('schedule',{idea_id:i,day_id:a,timing:'a dinner idea'});act('schedule',{idea_id:other,day_id:a,timing:'a second dinner idea'});
+ const otherBefore=appState(lance,t).dayItems.find(item=>item.idea_id===other);
+ act('schedule',{idea_id:i,day_id:null});closeDb();
+ assert.equal(appState(tina,t).ideas.find(idea=>idea.id===i)?.unscheduled_timing,'a dinner idea');
+ mutate(tina,{action:'schedule',data:{idea_id:i,day_id:b}});
+ assert.equal(appState(lance,t).dayItems.find(item=>item.idea_id===i)?.timing,'a dinner idea');
+ assert.equal(appState(lance,t).ideas.find(idea=>idea.id===i)?.unscheduled_timing,'');
+ act('schedule',{idea_id:i,day_id:b,timing:'a revised dinner idea'});act('schedule',{idea_id:i,day_id:null});
+ act('schedule',{idea_id:i,day_id:a});assert.equal(appState(lance,t).dayItems.find(item=>item.idea_id===i)?.timing,'a revised dinner idea');
+ act('schedule',{idea_id:i,day_id:a,timing:''});act('schedule',{idea_id:i,day_id:null});act('schedule',{idea_id:i,day_id:b});
+ assert.equal(appState(lance,t).dayItems.find(item=>item.idea_id===i)?.timing,'');
+ assert.deepEqual(appState(lance,t).dayItems.find(item=>item.idea_id===other),otherBefore);
+});
+test('optimistic removal, re-add and Undo preserve retained notes without a state reload',()=>{
+ const {t,a,b,idea}=fixture(),i=idea('Dinner');act('schedule',{idea_id:i,day_id:a,timing:'a dinner idea'});
+ let state=appState(lance,t);
+ const move=(day:string|null,timing?:string)=>{
+  const item=state.dayItems.find(item=>item.idea_id===i),input={idea_id:i,day_id:day,...(timing===undefined?{}:{timing}),expected:item?{day_id:item.day_id,timing:item.timing}:null,placement:{before_id:null,revision:state.trip!.revision}};
+  const preview=previewPlanMove(state,'schedule',input)!;
+  const result=act('schedule',input).plan as PlanUpdate;state=applyPlanUpdate(applyPlanUpdate(state,preview),result);
+  assert.ok(samePlan(planSnapshot(state),planSnapshot(appState(lance,t))));
+  return state.dayItems.find(item=>item.idea_id===i);
+ };
+ move(null);assert.equal(state.ideas.find(idea=>idea.id===i)?.unscheduled_timing,'a dinner idea');
+ // Re-add, undo the addition, re-add on the original day, then move and undo.
+ assert.equal(move(b)?.timing,'a dinner idea');move(null,'');
+ assert.equal(move(a)?.timing,'a dinner idea');assert.equal(move(b)?.timing,'a dinner idea');assert.equal(move(a)?.timing,'a dinner idea');
+ const before=planSnapshot(state);
+ assert.throws(()=>act('schedule',{idea_id:i,day_id:null,placement:{before_id:null,revision:state.trip!.revision-1}}),/plan changed/);
+ assert.ok(samePlan(before,planSnapshot(appState(lance,t))));
 });
 test('AI cannot remove, retime, or change the date of a booked stop, or pull from another day',()=>{
  const {t,a,b,idea}=fixture(),fixed=idea('Booked'),other=idea('Elsewhere');act('schedule',{idea_id:fixed,day_id:a,timing:'12:00'});act('schedule',{idea_id:other,day_id:b});db().prepare('UPDATE ideas SET booked=1 WHERE id=?').run(fixed);
@@ -489,7 +529,7 @@ test('instant stop previews match saved placement, timing and removal without ch
   const preview=previewPlanMove(before,'schedule',input)!;assert.ok(preview);assert.equal(JSON.stringify(before),frozen);
   const result=act('schedule',input),saved=appState(lance,t),patch=result.plan as PlanUpdate;
   assert.ok(samePlan(preview,planSnapshot(saved)));assert.ok(samePlan(patch,planSnapshot(saved)));
-  assert.deepEqual(Object.keys(patch).sort(),['tripId','revision','days','dayItems'].sort());
+  assert.deepEqual(Object.keys(patch).sort(),['tripId','revision','days','dayItems','unscheduledTimings'].sort());
   assert.equal(applyPlanUpdate(before,patch).trip!.revision,saved.trip!.revision);
   assert.ok(samePlan(planSnapshot(applyPlanUpdate(before,patch)),patch));
  }

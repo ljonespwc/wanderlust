@@ -488,6 +488,30 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       assert.equal(await cloud.prepare('SELECT count(*) n FROM comments WHERE idea_id=?').bind(walk).first('n'),1);
       assert.equal(await cloud.prepare('SELECT booked FROM ideas WHERE id=?').bind(flight).first('booked'),1);
     });
+    await t.test('D1 retains unscheduled notes atomically and restores them through authenticated scheduling',async()=>{
+      const cookie=await signIn('owner@example.test'),act=(action:string,data:unknown)=>call('/fixture/companion',{action,data},cookie);
+      const created=await act('createTrip',{title:'Stop note fixture'}),{tripId}=await created.json() as {tripId:string};
+      const saved=await act('createIdea',{trip_id:tripId,title:'Naples fixture',category:'food'}),{ideaId}=await saved.json() as {ideaId:string};
+      const added=await act('addDay',{trip_id:tripId,title:'Disneyland'}),{dayId}=await added.json() as {dayId:string};
+      const snapshot=async()=>{
+        const response=await runtime.dispatchFetch(origin+'/api/data?trip='+tripId,{headers:{Cookie:cookie}});assert.equal(response.status,200);
+        return await response.json() as import('../src/lib/types').AppState;
+      };
+      assert.equal((await act('schedule',{idea_id:ideaId,day_id:dayId,timing:'a dinner idea'})).status,200);
+      const before=await snapshot();
+      await cloud.exec("CREATE TRIGGER fail_note_removal BEFORE DELETE ON day_items BEGIN SELECT RAISE(ABORT,'synthetic placement failure'); END");
+      assert.equal((await act('schedule',{idea_id:ideaId,day_id:null})).status,500);
+      const failed=await snapshot();assert.deepEqual(failed.dayItems,before.dayItems);assert.deepEqual(failed.ideas,before.ideas);assert.equal(failed.trip!.revision,before.trip!.revision);
+      await cloud.exec('DROP TRIGGER fail_note_removal');
+      const removed=await act('schedule',{idea_id:ideaId,day_id:null,placement:{before_id:null,revision:before.trip!.revision}});assert.equal(removed.status,200);
+      const patch=await removed.json() as {plan:{unscheduledTimings:Record<string,string>}};
+      assert.equal(patch.plan.unscheduledTimings[ideaId],'a dinner idea');assert.equal((await snapshot()).ideas[0].unscheduled_timing,'a dinner idea');
+      assert.equal((await act('schedule',{idea_id:ideaId,day_id:dayId})).status,200);
+      assert.equal((await snapshot()).dayItems[0].timing,'a dinner idea');assert.equal((await snapshot()).ideas[0].unscheduled_timing,'');
+      assert.equal((await act('schedule',{idea_id:ideaId,day_id:dayId,timing:''})).status,200);
+      assert.equal((await act('schedule',{idea_id:ideaId,day_id:null})).status,200);assert.equal((await act('schedule',{idea_id:ideaId,day_id:dayId})).status,200);
+      assert.equal((await snapshot()).dayItems[0].timing,'');
+    });
     await t.test('D1 day writes roll back placements, receipts, revisions and activity together',async()=>{
       const ownerCookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test');
       const act=(action:string,data:unknown,cookie=ownerCookie)=>call('/fixture/companion',{action,data},cookie);

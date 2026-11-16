@@ -2,6 +2,17 @@
 
 ## Current checkpoint — November 16, 2026
 
+Stop time/notes now survive removal from Plan, deletion of their day, and later
+re-addition. The additive `0006_retain_stop_notes.sql` migration keeps the last
+unscheduled time/note on its saved idea; placement writes transfer it atomically.
+An explicitly cleared note stays blank. Drag previews, authoritative save results,
+Undo and the scheduling form use the same retained value. No prior lost notes can
+be reconstructed by this migration. Private retained notes are not included in
+the shared itinerary projection. Typecheck, 437 tests and both production builds
+pass; verify removal, reload, re-addition and Undo in staging before promotion.
+The schema is backward-compatible, but rolling back the Worker restores the
+original note-loss behavior on removal.
+
 Plan drops and Undo now update immediately, with Saving in the affected day
 until the server confirms. Successful moves return the authoritative Plan rows
 without a second full-state read. Conflicts restore the saved arrangement;

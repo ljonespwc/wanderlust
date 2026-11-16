@@ -3,9 +3,18 @@ import {cascadeDayDates,fixedBookingDays} from './day-order';
 import {isPassed} from './companion-types';
 import type {AppState,Day,DayItem} from './types';
 
-export type PlanUpdate={tripId:string;revision:number;days:Day[];dayItems:DayItem[]};
+export type PlanUpdate={tripId:string;revision:number;days:Day[];dayItems:DayItem[];unscheduledTimings:Record<string,string>};
+// All placement writers share this retention rule, including day deletion and
+// Scout removing a stop from a reviewed draft. An explicit blank stays blank.
+export function unscheduledTimingChanges(before:DayItem[],after:DayItem[]):Record<string,string>{
+  const previous=new Set(before.map(item=>item.idea_id)),current=new Set(after.map(item=>item.idea_id));
+  return Object.fromEntries([
+    ...before.filter(item=>!current.has(item.idea_id)).map(item=>[item.idea_id,item.timing]),
+    ...after.filter(item=>!previous.has(item.idea_id)).map(item=>[item.idea_id,'']),
+  ]);
+}
 export function planSnapshot(state:AppState):PlanUpdate{
-  return {tripId:state.trip!.id,revision:state.trip!.revision,days:state.days,dayItems:state.dayItems};
+  return {tripId:state.trip!.id,revision:state.trip!.revision,days:state.days,dayItems:state.dayItems,unscheduledTimings:Object.fromEntries(state.ideas.map(idea=>[idea.id,idea.unscheduled_timing??'']))};
 }
 // Only the Plan's drag/Undo protocol gets an immediate preview. The server
 // still validates membership, revision, placement and protected bookings.
@@ -29,17 +38,17 @@ export function previewPlanMove(state:AppState,action:string,input:unknown):Plan
     const destination=dayItems.filter(i=>i.day_id===p.day_id).sort((a,b)=>a.position-b.position||a.id.localeCompare(b.id));
     const index=p.placement.before_id?destination.findIndex(i=>i.id===p.placement!.before_id):destination.length;
     if(index<0)return null;
-    destination.splice(index,0,{id:prior?.id||`pending-${p.idea_id}`,idea_id:p.idea_id,day_id:p.day_id,timing:p.timing??prior?.timing??'',position:0});
+    destination.splice(index,0,{id:prior?.id||`pending-${p.idea_id}`,idea_id:p.idea_id,day_id:p.day_id,timing:p.timing??prior?.timing??before.unscheduledTimings[p.idea_id]??'',position:0});
     dayItems=[...dayItems.filter(i=>i.day_id!==p.day_id),...destination.map((item,index)=>({...item,position:index+1}))];
   }
-  return {...before,dayItems};
+  return {...before,dayItems,unscheduledTimings:{...before.unscheduledTimings,...unscheduledTimingChanges(before.dayItems,dayItems)}};
 }
 export function applyPlanUpdate(state:AppState,plan:PlanUpdate):AppState{
   if(state.trip?.id!==plan.tripId||state.trip.revision>plan.revision)return state;
-  return {...state,trip:{...state.trip,revision:plan.revision},days:withDayNames(plan.days,plan.dayItems,state.ideas.filter(i=>!isPassed(i))),dayItems:plan.dayItems};
+  return {...state,trip:{...state.trip,revision:plan.revision},days:withDayNames(plan.days,plan.dayItems,state.ideas.filter(i=>!isPassed(i))),dayItems:plan.dayItems,ideas:state.ideas.map(idea=>({...idea,unscheduled_timing:plan.unscheduledTimings[idea.id]??idea.unscheduled_timing??''}))};
 }
 // IDs of newly created stop rows are assigned by the server, not the preview.
 export function samePlan(a:PlanUpdate,b:PlanUpdate){
-  const shape=(p:PlanUpdate)=>({trip:p.tripId,days:p.days.map(({id,title,date,position})=>({id,title,date,position})),items:p.dayItems.map(({idea_id,day_id,timing,position})=>({idea_id,day_id,timing,position})).sort((a,b)=>a.idea_id.localeCompare(b.idea_id))});
+  const shape=(p:PlanUpdate)=>({trip:p.tripId,days:p.days.map(({id,title,date,position})=>({id,title,date,position})),items:p.dayItems.map(({idea_id,day_id,timing,position})=>({idea_id,day_id,timing,position})).sort((a,b)=>a.idea_id.localeCompare(b.idea_id)),unscheduledTimings:Object.entries(p.unscheduledTimings).sort(([a],[b])=>a.localeCompare(b))});
   return JSON.stringify(shape(a))===JSON.stringify(shape(b));
 }

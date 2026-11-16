@@ -85,7 +85,7 @@ export function scoutProposalPlan(user:Person,p:ReturnType<typeof parseScoutProp
     for(const id of new Set(p.candidate_ids)){
       const ideaId=accept(id,{}),idea=scoutIdea(state,ideaId);
       if(idea.booked||state.items.some(item=>item.idea_id===ideaId))throw new HttpError('A selected stop is already scheduled or booked. Save it individually and review its existing place in the plan.',409);
-      state.items.push({id:randomUUID(),day_id:day.id,idea_id:ideaId,timing:'',position:n+(++added)});
+      state.items.push({id:randomUUID(),day_id:day.id,idea_id:ideaId,timing:idea.unscheduled_timing??'',position:n+(++added)});
     }
     statements.push(...dayChangeStatements(before,state));changed();result={added};
   }

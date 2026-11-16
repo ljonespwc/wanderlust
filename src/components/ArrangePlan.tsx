@@ -226,7 +226,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
   if(!notice?.undo||saving.current)return;const {picked:from,destination,revision}=notice.undo;
   saving.current=true;setBusy(true);setSavingDay(from.item?.day_id||notice.dayId);
   try{
-   await act('schedule',{idea_id:from.idea.id,day_id:from.item?.day_id||null,timing:from.item?.timing||'',expected:destination.dayId?{day_id:destination.dayId,timing:from.item?.timing||''}:null,placement:{before_id:from.nextId,revision}});
+   await act('schedule',{idea_id:from.idea.id,day_id:from.item?.day_id||null,timing:from.item?.timing??'',expected:destination.dayId?{day_id:destination.dayId,timing:from.item?.timing??from.idea.unscheduled_timing??''}:null,placement:{before_id:from.nextId,revision}});
    if(from.item)openDay(from.item.day_id);
    setNotice({dayId:from.item?.day_id||notice.dayId,text:'Move undone.'});
   }catch{/* The shared action shows the conflict or connection error. */}finally{saving.current=false;setBusy(false);setSavingDay(null);}

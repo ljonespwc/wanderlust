@@ -18,7 +18,7 @@ test('versioned D1 schema matches the current auth/application schema and enforc
     const cloud=await runtime.getD1Database('DB');
     await cloud.batch(actual.statements.map(sql=>cloud.prepare(sql)));
     assert.equal((await cloud.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").all()).results.length,29);
-    assert.equal(await cloud.prepare('SELECT count(*) n FROM schema_migrations').first('n'),11);
+    assert.equal(await cloud.prepare('SELECT count(*) n FROM schema_migrations').first('n'),12);
     assert.deepEqual((await cloud.prepare('PRAGMA foreign_key_check').all()).results,[]);
     await assert.rejects(cloud.prepare("INSERT INTO trip_members VALUES('missing-trip','missing-user','owner')").run(),/FOREIGN KEY/);
     await assert.rejects(cloud.batch(actual.statements.map(sql=>cloud.prepare(sql))),/already exists/);
