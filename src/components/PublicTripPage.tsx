@@ -42,11 +42,11 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
    <div className={styles.tripFacts}>{page.dates?<p className={styles.dates}>{page.dates}</p>:null}{page.destination?<p>{page.destination}</p>:null}</div>
    {page.intro?<p className={styles.intro}>{page.intro}</p>:null}
   </section>
-  {flights.length?<section className={styles.logistics} aria-label="Flights"><h2><Plane size={20}/>Getting there & back</h2>{flights.map(idea=><article className={styles.flight} key={idea.id}>
+  {flights.length?<details className={`${styles.stays} ${styles.logistics}`} aria-label="Flights"><summary><Plane size={20}/><span>Getting there & back</span><ChevronDown size={18}/></summary><div>{flights.map(idea=><article className={styles.flight} key={idea.id}>
    <div><span className={styles.route}>{idea.flight!.origin||'Departure'}<ArrowRight size={19}/>{idea.flight!.destination||'Arrival'}</span><span className={styles.flightNumber}>{idea.flight!.number||idea.title}</span></div>
    {idea.flight!.departure||idea.flight!.arrival?<dl className={styles.flightTimes}><div><dt>Departs</dt><dd>{flightTime(idea.flight!.departure)||'Time to come'}</dd></div><div><dt>Arrives</dt><dd>{flightTime(idea.flight!.arrival)||'Time to come'}</dd></div></dl>:null}
    {idea.caption?<p className={styles.caption}>{idea.caption}</p>:null}
-  </article>)}</section>:null}
+  </article>)}</div></details>:null}
   {page.stays.length?<details className={styles.stays}><summary><BedDouble size={20}/><span>Places to stay</span><ChevronDown size={18}/></summary><div>{page.stays.map(stop)}</div></details>:null}
   <div className={styles.days}>{days.map(day=>{const Container=day.ideas.length?'details':'section',Heading=day.ideas.length?'summary':'header';return <Container key={day.number} className={styles.day}>
    <Heading className={styles.dayHeading}>
