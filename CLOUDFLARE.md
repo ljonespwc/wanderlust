@@ -2,6 +2,14 @@
 
 ## Current checkpoint — November 15, 2026
 
+The Plan day-row idea count excludes flights and trains, matching the Ideas
+page's transport classification. Transport remains in the expanded itinerary;
+a transport-only day shows 0 ideas. This display-only follow-up requires no
+migration or stored-data change. TypeScript, all 430 tests and both builds pass.
+Local browser verification shows 0 ideas on flight-only
+days while expansion still reveals both saved flights. Verify hosted checks and
+the exact staged commit before promoting this checkpoint.
+
 Flight-day naming now receives trip position, connected journey endpoints,
 local arrival-day context and evidence of a return to the starting airport.
 The prompt favours arrival, setting off overnight, onward travel and departure
