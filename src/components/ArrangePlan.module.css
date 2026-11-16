@@ -57,29 +57,19 @@
 .date{display:inline-flex;align-items:center;gap:5px}.dateConflict{color:#b9364a;font-weight:500}.dateConflict svg{flex:none}
 .orderTools{display:flex;justify-content:flex-end;margin-bottom:-8px}.orderTools button{font-size:16px;gap:7px;color:var(--muted)}.orderTools button:hover{color:var(--blue)}
 @media(max-width:600px){.dayMove{margin-left:4px;width:20px}.dayGrip{width:20px}.dayMove+h3 .dayToggle{padding-left:2px}.dayBefore:before{top:-9px}}
-@media screen{.stopSummary:has(.timingEmpty){grid-template-columns:26px minmax(0,1fr) 32px}}
-@media screen and (max-width:600px){.stopSummary:has(.timingEmpty){grid-template-columns:28px minmax(0,1fr) 32px}.timingEmpty{grid-column:3;grid-row:1;justify-content:center;padding:5px 0}}
 @media print{.dayMove,.orderTools,.dayEnd,.dateConflict svg{display:none!important}.dateConflict{color:var(--muted);font-weight:400}.day:before{display:none}}
 
 @media(max-width:600px){.firstDay{padding:24px}.firstDay .setupActions{align-items:flex-start;flex-direction:column}.setupMissing{padding:16px}}
-@media screen{.stopSummary:has(.timingEmpty){grid-template-columns:26px minmax(0,1fr) 32px}}
-@media screen and (max-width:600px){.stopSummary:has(.timingEmpty){grid-template-columns:28px minmax(0,1fr) 32px}.timingEmpty{grid-column:3;grid-row:1;justify-content:center;padding:5px 0}}
 @media print{.firstDay,.setupMissing{display:none!important}}
 
 .dateInfo{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.dateWarning{font-size:13px;line-height:1.35;color:#b9364a;max-width:170px;text-align:right}
 @media(max-width:600px){.dateInfo{align-items:flex-start}.dateWarning{text-align:left;max-width:none}.dayMeta{align-items:flex-start;flex-wrap:wrap;gap:4px 12px}}
-@media screen{.stopSummary:has(.timingEmpty){grid-template-columns:26px minmax(0,1fr) 32px}}
-@media screen and (max-width:600px){.stopSummary:has(.timingEmpty){grid-template-columns:28px minmax(0,1fr) 32px}.timingEmpty{grid-column:3;grid-row:1;justify-content:center;padding:5px 0}}
 @media print{.dateWarning{display:none}}
 
 .fixedDay{display:grid;place-items:center;flex:none;width:24px;min-height:44px;margin-left:8px;color:#7b85a1}.fixedDay+h3 .dayToggle{padding-left:4px}
-@media screen{.stopSummary:has(.timingEmpty){grid-template-columns:26px minmax(0,1fr) 32px}}
-@media screen and (max-width:600px){.stopSummary:has(.timingEmpty){grid-template-columns:28px minmax(0,1fr) 32px}.timingEmpty{grid-column:3;grid-row:1;justify-content:center;padding:5px 0}}
 @media print{.fixedDay{display:none}}
 
 /* Keep the whole day visible in hand; the line only marks the destination. */
 .dayDragPreview{position:fixed;top:0;left:0;z-index:80;margin:0;pointer-events:none;user-select:none;opacity:.97;box-shadow:0 16px 38px #252d6a26,0 0 0 2px #8993ff;background:#f1f4ff;will-change:transform}
 .dayDragPreview button{border:0}.dayDragPreview .dayMenu{display:none}.dayDragPreview .editDay{visibility:hidden}
-@media screen{.stopSummary:has(.timingEmpty){grid-template-columns:26px minmax(0,1fr) 32px}}
-@media screen and (max-width:600px){.stopSummary:has(.timingEmpty){grid-template-columns:28px minmax(0,1fr) 32px}.timingEmpty{grid-column:3;grid-row:1;justify-content:center;padding:5px 0}}
 @media print{.dayDragPreview{display:none!important}}
