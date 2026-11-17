@@ -2,6 +2,20 @@
 
 ## Current checkpoint — November 17, 2026
 
+Scout lodging discovery now follows guide-based research with at most one
+grounded property-page search before formatting results. Property sources are
+prioritized within the existing 12-page fetch budget. Full property identity
+still needs fetched evidence: known website decorations and a single structured
+lodging entity are accepted, while wrong branches/units, hotel collections,
+bot pages, duplicates and unsupported quote claims remain excluded. Other
+explicit Scout categories, comparisons and detail extraction keep their existing
+model flow. Failed follow-up searches retain the original source checks.
+The empty-results screen gives one explanation, offers a guarded retry only when
+no candidates exist, and avoids a misleading possibilities heading. The app
+footer's About Wanderlust link is removed. No schema or dependency changes.
+The exact Tokyo request returned two source-verified hotels in a three-call live
+Gemini test; verify the exact hosted commit and result/retry UI before promotion.
+
 Plan days now support touch hold-and-drag through the same full-card preview,
 fixed-booking date cascade and complete Undo used on desktop. Swipes before the
 hold keep scrolling; taps still expand days. Touch cancellation and unmount

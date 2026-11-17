@@ -1,6 +1,10 @@
 import * as cheerio from 'cheerio';
 import type {Source} from './types';
 
+export function blockedResearchPage(title:string,text:string){
+ return /just a moment|access denied|making sure you.re not a bot|verify (?:that )?you (?:are|.re) human|security verification|captcha/i.test(title+' '+text.slice(0,500));
+}
+
 // Only rank sources already attributed to this restaurant. Full-name matches
 // avoid promoting a general area guide or another venue sharing one word.
 export function restaurantSourceMatches(title:string,source:Source){
@@ -19,7 +23,7 @@ export function researchPage(page:{bytes:Buffer;type:string;url:string}){
  const title=$('title').text().replace(/\s+/g,' ').trim().slice(0,200);
  $('script,style,nav,noscript,svg,input,textarea,select,button').remove();
  const text=$('body').text().replace(/\s+/g,' ').trim();
- if(text.length<80||/just a moment|access denied|making sure you.re not a bot|verify (?:that )?you (?:are|.re) human|security verification|captcha/i.test(title+' '+text.slice(0,500)))return null;
+ if(text.length<80||blockedResearchPage(title,text))return null;
  // Retain contact information at the end of larger catalogue pages as well.
  const excerpt=text.length>12000?text.slice(0,9000)+' … '+text.slice(-3000):text;
  return {source:{title:title||new URL(page.url).hostname,url:page.url},text:excerpt};

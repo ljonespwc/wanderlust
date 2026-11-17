@@ -1,11 +1,28 @@
 import * as cheerio from 'cheerio';
 import {publicGet,publicUrl} from '@/lib/public-fetch';
 import type {Details,Source} from './types';
+import {blockedResearchPage} from './research-evidence';
 
 type Page = {source:Source;names:string[];text:string};
 type FetchPage = (url:string,maxBytes?:number)=>Promise<{url:string;type:string;bytes:Buffer}>;
 type StayCandidate = {title:string;category:string;url:string;reason:string;gaps:string;details:Details;sources:Source[];existingIdeaId?:string|null};
-const normalized=(s:string)=>s.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const normalized=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+
+// Only a single lodging entity identifies the page. A guide's ItemList or a
+// collection of hotels must never masquerade as a property-specific source.
+function lodgingNames(values:string[]){
+ const names=new Set<string>();let collection=false;
+ function visit(value:unknown){
+  if(Array.isArray(value)){value.forEach(visit);return;}
+  if(!value||typeof value!=='object')return;
+  const item=value as Record<string,unknown>,types=[item['@type']].flat();
+  if(types.some(t=>t==='ItemList'||t==='CollectionPage'))collection=true;
+  if(types.some(t=>typeof t==='string'&&/^(Hotel|Resort|Hostel|Motel|BedAndBreakfast|LodgingBusiness|VacationRental)$/.test(t))&&typeof item.name==='string')names.add(item.name.trim());
+  visit(item['@graph']);visit(item.mainEntity);
+ }
+ for(const value of values)try{visit(JSON.parse(value));}catch{/* Malformed markup is not evidence. */}
+ return !collection&&names.size===1?[...names]:[];
+}
 
 // Locale, tracking, and date parameters must not turn one property into two ideas.
 export function propertyKey(value:string){
@@ -23,21 +40,24 @@ function readPage(fetched:Awaited<ReturnType<FetchPage>>):Page|null{
  if(!/text\/html|application\/xhtml\+xml/i.test(fetched.type))return null;
  const $=cheerio.load(fetched.bytes.toString('utf8'));
  const names=[$('h1').first().text(),$('meta[property="og:title"]').attr('content')||'',$('title').text()].map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
- if(!names.length||names.some(n=>/access denied|just a moment|captcha|verify you are human/i.test(n)))return null;
+ const entities=lodgingNames($('script[type="application/ld+json"]').map((_,e)=>$(e).text()).get());
  let url=fetched.url;
  const canonical=$('link[rel="canonical"]').attr('href');
  if(canonical){try{const next=publicUrl(new URL(canonical,url).href);if(next.hostname===new URL(url).hostname)url=next.href;}catch{/* Keep the safely fetched URL. */}}
  $('script,style,nav,footer,header,noscript').remove();
- return {source:{title:names[0].slice(0,200),url},names,text:($('main').first().text()||$('body').text()).replace(/\s+/g,' ').trim().slice(0,4000)};
+ const text=($('main').first().text()||$('body').text()).replace(/\s+/g,' ').trim();
+ if(!names.length||text.length<80||blockedResearchPage(names.join(' '),text))return null;
+ return {source:{title:names[0].slice(0,200),url},names:[...names,...entities],text:text.slice(0,6000)};
 }
 
-// Generic search/category pages are not evidence for a named property. Require
-// the property's full name, allowing only the host site's title suffix.
+// Preserve the complete property name (including its branch/unit). Strip only
+// known website decorations, never arbitrary extra words or partial names.
 export function matchesProperty(title:string,names:string[]){
  const wanted=normalized(title);
- if(wanted.split(' ').length<2)return false;
- return names.some(name=>name.split(/\s+[|–—]\s+|\s+-\s+(?=apartments? for rent|vacation rental|airbnb|vrbo|booking\.com|acme house)/i)
-  .some(part=>normalized(part)===wanted));
+ if(wanted.length<4||wanted.split(' ').length<2&&!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(wanted)||/^(hotel|resort|villa|apartment|stay|ホテル)$/.test(wanted))return false;
+ const undecorated=(value:string)=>normalized(value.replace(/(?:\[|\(|【)?\s*(?:official (?:web\s*site|site|homepage)|公式(?:サイト|ホームページ)?)\s*(?:\]|\)|】)?/gi,'').replace(/^\s*(?:welcome to|home\s*[-:|])\s*/i,''));
+ return names.some(name=>name.split(/\s*[|｜]\s*|\s+[–—-]\s+/)
+  .some(part=>undecorated(part)===wanted));
 }
 
 export async function checkStaySources(sources:Source[],excluded:Source[],signal:AbortSignal,fetchPage:FetchPage=publicGet){

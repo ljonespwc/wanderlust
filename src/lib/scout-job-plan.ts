@@ -83,7 +83,7 @@ export function scoutJobPlan(user:Person,input:ReturnType<typeof parseScoutJob>,
     if(!before.jobs.some(j=>j.id===p.id))throw new HttpError('This item was not found.',404);
     statements.push(query("UPDATE ai_jobs SET status='cancelled',updated_at=? WHERE id=? AND status IN ('queued','researching')",stamp,p.id));
   }else if(p.action==='retryJob'){
-    const j=before.jobs.find(j=>j.id===p.id&&['failed','cancelled'].includes(j.status));if(!j)throw new HttpError('This request cannot be retried.');
+    const j=before.jobs.find(j=>j.id===p.id&&(['failed','cancelled'].includes(j.status)||j.status==='ready'&&j.kind!=='compare'&&!before.candidates.some(c=>c.job_id===j.id)));if(!j)throw new HttpError('This request cannot be retried.');
     const state=before.app,context=JSON.parse(j.context);let selectedIds=JSON.parse(j.selected_ids) as string[];selectedIds.forEach(id=>activeScoutIdea(before,id));
     if(context.scout){
       selectedIds=scoutSelection(state.ideas,context.scout.category,selectedIds);
@@ -92,6 +92,7 @@ export function scoutJobPlan(user:Person,input:ReturnType<typeof parseScoutJob>,
     }
     if(context.dining?.idea_id)activeScoutIdea(before,context.dining.idea_id);
     guards.push(...scoutGuards(user,before).slice(2),jobGuard(j));
+    if(j.status==='ready')guards.push({query:query('SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM ai_candidates WHERE job_id=?)',j.id),error:scoutChanged()});
     statements.push(query("UPDATE ai_jobs SET status='queued',error='',claimed_at=NULL,trip_revision=?,selected_ids=?,context=?,updated_at=? WHERE id=?",state.trip!.revision,JSON.stringify(selectedIds),JSON.stringify({...context,travelStyle:state.travelStyle,trip:state.trip,people:state.people.map(({id,name})=>({id,name})),...scoutContext(state)}),stamp,p.id));
   }else{
     const job=planningJob(before,p.job_id,p.action==='saveDayDraft');

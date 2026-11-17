@@ -177,4 +177,18 @@ test('retry and refinement recheck newly booked stays without changing the saved
  assert.equal(appState(people[0],trip).ideas.find(i=>i.id===stay1)?.booked,1);
 });
 
+test('an empty completed search can be retried without losing context, but existing suggestions cannot',()=>{
+ const id=String(act('createJob',{trip_id:trip,kind:'research',brief:'A fresh hotel request',scout:{category:'stay',area:'Tokyo'}}).jobId);
+ db().prepare("UPDATE ai_jobs SET status='ready',summary='Could not verify properties' WHERE id=?").run(id);
+ const before=appState(people[0],trip);
+ act('retryJob',{id});
+ const queued=appState(people[0],trip).jobs.find(j=>j.id===id)!;
+ assert.equal(queued.status,'queued');assert.equal(queued.brief,'A fresh hotel request');assert.deepEqual(queued.scout,{category:'stay',area:'Tokyo'});
+ assert.deepEqual(appState(people[0],trip).ideas,before.ideas);
+ assert.throws(()=>act('retryJob',{id}),/cannot be retried/);
+ db().prepare("UPDATE ai_jobs SET status='ready' WHERE id=?").run(id);
+ db().prepare("INSERT INTO ai_candidates(id,job_id,trip_id,title,category,reason,evidence_date,position) VALUES('retry-result',?,?,'A verified hotel','stay','Fixture','now',0)").run(id,trip);
+ assert.throws(()=>act('retryJob',{id}),/cannot be retried/);
+});
+
 after(async()=>{closeDb();await fs.rm(directory,{recursive:true,force:true});});

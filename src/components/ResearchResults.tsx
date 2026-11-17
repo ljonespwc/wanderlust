@@ -19,6 +19,7 @@ import {savedPlaceId} from '@/lib/place-types';
 import type {AppState,Candidate,Job,Idea} from '@/lib/types';
 export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine,showRefine=true}:{job:Job;state:AppState;act:Act;onOpen:(id:string)=>void;onDay:(id:string)=>void;onInspect:(id:string)=>void;onRefine:(brief?:string,kind?:string)=>void;showRefine?:boolean}){
  const candidates=state.candidates.filter(c=>c.job_id===job.id),pending=['queued','researching'].includes(job.status);
+ const empty=job.status==='ready'&&job.kind!=='compare'&&!candidates.length;
  const passed=candidates.filter(c=>c.status==='dismissed'||passedCandidateIdea(c,state.ideas));
  const active=candidates.filter(c=>!passed.includes(c));
  const tipsJob=job.kind==='extract'&&(candidates.some(c=>hasRestaurantTips(c.details))||job.brief===restaurantTipsBrief);
@@ -30,12 +31,12 @@ export function JobResults({job,state,act,onOpen,onDay,onInspect,onRefine,showRe
   {['failed','cancelled'].includes(job.status)?<div className="job-retry"><p>{job.status==='cancelled'?'This search was stopped.':'Scout needs another try.'}</p><button className="secondary" onClick={()=>void act('retryJob',{id:job.id}).catch(()=>{})}><RotateCcw size={18}/>Try again</button></div>:null}
   {job.status==='ready'?<>
    {job.kind==='extract'?<h3 className="inline-scout-title"><Sparkles size={22}/>{tipsJob?'A few things worth knowing':'Here’s what Scout found'}</h3>:null}
-   {job.summary&&job.kind!=='extract'?<p className="job-summary">{job.summary}</p>:null}
-   {!candidates.length&&job.kind!=='compare'?<p>{tipsJob?'Scout couldn’t confirm any extra tips. Your saved details haven’t changed.':'Scout didn’t find enough to suggest. Your saved ideas haven’t changed.'}</p>:null}
+   {empty?<p className="job-summary">{job.scout?.category==='stay'?'Scout couldn’t verify any hotel suggestions from the available sources. Try this search again.':tipsJob?'Scout couldn’t confirm any extra tips this time.':job.summary&&!job.summary.includes('Try a different area or a broader request.')?job.summary:'Scout couldn’t verify any new suggestions from the available sources.'}</p>:job.summary&&job.kind!=='extract'?<p className="job-summary">{job.summary}</p>:null}
+   {empty&&!job.planning?<button className="secondary scout-button" disabled={!state.aiReady} onClick={()=>void act('retryJob',{id:job.id}).catch(()=>{})}><RotateCcw size={18}/>Try again</button>:null}
    <div className={job.dining?'restaurant-results':'suggestions'}>{active.map(c=>job.dining?<RestaurantCard key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onInspect={onInspect}/>:<Suggestion key={c.id} candidate={c} state={state} act={act} onOpen={onOpen} onDay={onDay} onMore={()=>onRefine(`Find more places like ${c.title}, ${c.location}. ${c.reason}`,'research')}/>)}</div>
    {job.kind==='day'&&!job.planning?<ApplyDay job={job} state={state} act={act}/>:null}
    {passed.length?<details className="dismissed"><summary>Passed · {passed.length}</summary>{passed.map(c=>{const idea=passedCandidateIdea(c,state.ideas);return <div key={c.id}><span>{c.title}</span>{idea?<button className="text-button" onClick={()=>onOpen(idea.id)}>View passed idea</button>:<button className="text-button" onClick={()=>void act('candidateStatus',{id:c.id,status:'pending'}).catch(()=>{})}><RotateCcw size={16}/>Bring back</button>}</div>;})}</details>:null}
-   {showRefine?<button className="text-button job-refine" onClick={()=>onRefine()}><Sparkles size={18}/>{job.kind==='extract'?'Check the sources again':'Ask Scout to adjust this'}</button>:null}
+   {showRefine?<button className="text-button job-refine" onClick={()=>onRefine()}><Sparkles size={18}/>{empty?'Adjust search':job.kind==='extract'?'Check the sources again':'Ask Scout to adjust this'}</button>:null}
   </>:null}
  </section>;
 }
