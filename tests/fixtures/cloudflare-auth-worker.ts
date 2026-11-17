@@ -22,6 +22,7 @@ import {searchContext} from '../../src/lib/photo-search';
 import {POST as flights} from '../../src/app/api/flights/route';
 import {POST as uploadMedia} from '../../src/app/api/media/route';
 import {previewCandidate} from '../../src/lib/media';
+import {POST as contact} from '../../src/app/api/contact/route';
 export default {
   async fetch(request:Request,env:Record<string,unknown>){
     const pathname=new URL(request.url).pathname;
@@ -68,6 +69,7 @@ export default {
       for(const key of ['WANDERLUST_PUBLIC_SIGNUP','WANDERLUST_EMAIL_ENABLED','TEST_AVATAR_RESPONSE_LOST','TEST_UPLOAD_PAUSE','TEST_PUSH_PAUSE'])if(values[key])env[key]=process.env[key]=values[key];
       return new Response('fixture updated');
     }
+    if(pathname==='/api/contact')return contact(request);
     if(pathname==='/api/email-auth')return confirm(request);
     if(pathname==='/api/enroll')return enroll(request);
     if(pathname==='/api/activity')return activity(request);

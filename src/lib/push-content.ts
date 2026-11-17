@@ -8,7 +8,7 @@ export function eligiblePush(a:PushActivity,p:Preferences){
   return true;
 }
 export function pushPayload(events:Activity[],tripId:string,tag:string,owner:string){
-  const target=events.length===1?activityLink(events[0]):events.length?`/?trip=${encodeURIComponent(tripId)}&updates=1`:'/?updates=1';
+  const target=events.length===1?activityLink(events[0]):events.length?`/app?trip=${encodeURIComponent(tripId)}&updates=1`:'/app?updates=1';
   // Lock-screen content deliberately excludes names, places and private details.
   const messages:Record<string,string>={
     idea:'A new idea for the trip. See what you think.',comment:'There’s a new comment on an idea.',

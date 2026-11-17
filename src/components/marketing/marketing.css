@@ -1,0 +1,359 @@
+@font-face{font-family:"Homepage Jakarta";src:url("/fonts/jakarta-regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Homepage Jakarta";src:url("/fonts/jakarta-medium.ttf") format("truetype");font-weight:500;font-display:swap}
+@font-face{font-family:"Homepage Jakarta";src:url("/fonts/jakarta-semibold.ttf") format("truetype");font-weight:600;font-display:swap}
+@font-face{font-family:"Homepage Jakarta";src:url("/fonts/jakarta-bold.ttf") format("truetype");font-weight:700;font-display:swap}
+@font-face{font-family:"Homepage Jakarta";src:url("/fonts/jakarta-extrabold.ttf") format("truetype");font-weight:800;font-display:swap}
+.marketing details{margin-top:0}.marketing summary{padding:0;color:inherit}.marketing details[open]>summary{margin-bottom:0;color:inherit}.marketing label{margin-top:0}.marketing input,.marketing textarea{margin-top:0}
+.marketing{min-height:100dvh;isolation:isolate}.marketing h1,.marketing h2,.marketing h3{letter-spacing:normal;line-height:normal;font-size:revert}.marketing p+p{margin-top:0}.marketing svg{vertical-align:baseline}.marketing button{border:0}.marketing .hp-pitem{text-align:left;width:100%}.marketing .hp-empty{width:100%;font:inherit}.marketing .hp-zone:focus-visible{outline:3px solid var(--sun);outline-offset:4px}
+
+/* Layout: a white page carrying big saturated blocks. Oversized headlines in the brand typeface with one phrase picked out in colour, photographs handled as tilted postcards, a destination ticker, then four colour slabs that stack over one another as you scroll, each holding one part of the app as white cards. Light on purpose, as a single look. */
+.marketing.homepage{
+  color-scheme:light;
+  --night:#0b1030; --paper:#ffffff; --ink:#17203e; --mist:#17203e; --line:#17203e26;
+  --sun:#ffd84d; --violet:#5a2fd6; --blue:#2f4bff; --teal:#08796d; --pink:#d81b62;
+  --violet-soft:#f1eaff; --blue-soft:#eaedff; --teal-soft:#e2f4f1; --pink-soft:#fde8f0; --soft:#f3f5fb; --muted:#5d667c;
+  --display:"Homepage Jakarta",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --accent:"Homepage Jakarta",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --text:"Homepage Jakarta",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+.marketing.homepage *{box-sizing:border-box}
+.marketing.homepage{scroll-behavior:smooth;overflow-x:clip}
+.marketing.homepage{background:var(--paper);color:var(--ink);font:18px/1.5 var(--text);overflow-x:clip}
+.marketing.homepage h1,.marketing.homepage h2,.marketing.homepage h3,.marketing.homepage h4,.marketing.homepage p,.marketing.homepage figure,.marketing.homepage blockquote{margin:0}
+.marketing.homepage a{color:inherit;text-decoration:none}
+.marketing.homepage button{font:inherit;color:inherit;cursor:pointer}
+.marketing.homepage button:focus-visible,.marketing.homepage a:focus-visible,.marketing.homepage [tabindex]:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:10px}
+.marketing.homepage .hp-slab :focus-visible,.marketing.homepage .hp-close :focus-visible{outline-color:var(--sun)}
+.marketing.homepage img{display:block}
+.marketing.homepage .hp-icon{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.marketing.homepage .hp-icon.hp-solid{fill:currentColor}
+.marketing.homepage .hp-wrap{max-width:1360px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.marketing.homepage .hp-dsp{font-family:var(--display);font-weight:800;letter-spacing:-.05em;line-height:1;text-wrap:balance}
+.marketing.homepage .hp-dsp em{font-style:normal;color:var(--hl,var(--blue))}
+.marketing.homepage .hp-slab,.marketing.homepage .hp-close{--hl:var(--sun);color:#fff}
+.marketing.homepage .hp-btn{white-space:nowrap;display:inline-flex;align-items:center;gap:10px;background:var(--blue);color:#fff;border:0;border-radius:999px;padding:18px 28px;font-weight:800;font-size:18px;transition:transform .2s}
+.marketing.homepage .hp-btn:hover{transform:translateY(-2px) rotate(-1deg)}
+.marketing.homepage .hp-btn.hp-small{padding:11px 18px;font-size:16px}
+.marketing.homepage .hp-close .hp-btn{background:var(--sun);color:var(--ink)}
+.marketing.homepage .hp-ghost{font-weight:600;padding:10px 4px;border-bottom:2px solid var(--line)}
+
+/* Nav */
+.marketing.homepage .hp-topbar{position:sticky;top:0;z-index:60;background:var(--paper);padding-block:10px 8px}
+.marketing.homepage [id]{scroll-margin-top:96px}
+.marketing.homepage .hp-nav{background:var(--soft);color:var(--ink);border-radius:20px;padding:10px 12px 10px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.marketing.homepage .hp-nav img{height:32px;width:auto}
+.marketing.homepage .hp-nav div{display:flex;align-items:center;gap:6px}
+.marketing.homepage .hp-nav .hp-lnk{padding:9px 12px;font-weight:600;border-radius:10px;background:none;border:0}
+.marketing.homepage .hp-nav .hp-lnk:hover{background:#e6e9f4}
+.marketing.homepage .hp-nav .hp-btn{background:var(--violet);color:#fff}
+
+/* Hero */
+.marketing.homepage .hp-hero{padding-block:clamp(32px,4.4vw,60px) clamp(20px,3vw,36px);display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr);gap:clamp(20px,3vw,40px) clamp(20px,4vw,56px);align-items:center}
+.marketing.homepage .hp-hero-left{display:flex;flex-direction:column;gap:clamp(20px,2.6vw,34px);min-width:0}
+.marketing.homepage .hp-hero h1{font-size:clamp(46px,7.6vw,108px);position:relative;z-index:0}
+.marketing.homepage .hp-hero-copy{display:flex;flex-direction:column;gap:22px;align-items:flex-start}
+.marketing.homepage .hp-hero-copy p{font-size:clamp(20px,1.9vw,25px);line-height:1.45;max-width:32ch;color:var(--mist)}
+.marketing.homepage .hp-hero-copy p.hp-vs{font-weight:700}
+.marketing.homepage .hp-hero-cta{display:flex;justify-content:flex-start;margin-top:8px;font-size:clamp(19px,1.7vw,23px);width:100%;max-width:34ch}
+.marketing.homepage .hp-hero-cta .hp-btn{justify-content:center;min-width:min(100%,280px);padding:19px 40px}
+.marketing.homepage .hp-fan{position:relative;aspect-ratio:1/1.02;min-width:0;width:113%;margin-left:-15%;margin-right:2%;z-index:1}
+.marketing.homepage .hp-card{position:absolute;width:52%;background:var(--paper);padding:8px 8px 0;border-radius:18px;box-shadow:0 26px 60px #17203e40,0 0 0 1px #17203e12;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.marketing.homepage .hp-card img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:12px}
+.marketing.homepage .hp-card figcaption{color:var(--ink);font-weight:700;font-size:clamp(15px,1.3vw,18px);padding:8px 6px 10px;line-height:1.1}
+.marketing.homepage .hp-c1{left:0;top:9%;transform:rotate(-8deg)}
+.marketing.homepage .hp-c2{left:27%;top:0;transform:rotate(3deg);z-index:1}
+.marketing.homepage .hp-c3{right:0;top:27%;transform:rotate(9deg);z-index:2}
+.marketing.homepage .hp-fan:hover .hp-c1{transform:rotate(-11deg) translate(-3%,-1%)}
+.marketing.homepage .hp-fan:hover .hp-c3{transform:rotate(12deg) translate(3%,1%)}
+.marketing.homepage .hp-pin{position:absolute;z-index:3;background:var(--paper);color:var(--ink);border-radius:16px;padding:12px 14px;box-shadow:0 18px 40px #17203e3d,0 0 0 1px #17203e12;font-size:15.5px;font-weight:600;display:flex;flex-direction:column;gap:5px;max-width:62%}
+.marketing.homepage .hp-pin b{font-weight:800;font-size:clamp(15.5px,1.4vw,18px);letter-spacing:-.02em;line-height:1.15}
+.marketing.homepage .hp-pin small{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:800}
+.marketing.homepage .hp-pin.hp-p1{left:0;bottom:6%;transform:rotate(-3deg)} .marketing.homepage .hp-pin.hp-p1 small,.marketing.homepage .hp-pin.hp-p1 span{color:var(--violet)}
+.marketing.homepage .hp-pin.hp-p2{right:0;top:5%;transform:rotate(4deg)} .marketing.homepage .hp-pin.hp-p2 small{color:var(--pink)}
+
+/* The hero holds still while the rest of the page slides up over it */
+.marketing.homepage .hp-ticker,.marketing.homepage .hp-stack{position:relative;z-index:1}
+@media (min-width:900px) and (min-height:880px){
+  .marketing.homepage .hp-heroband{position:sticky;top:var(--bar,80px);z-index:0}
+}
+
+/* Ticker */
+.marketing.homepage .hp-ticker{overflow:hidden;padding-block:14px}
+.marketing.homepage .hp-ticker div{background:var(--sun);color:var(--ink);transform:rotate(-1.4deg);margin-inline:-3%;padding:12px 0;white-space:nowrap;overflow:hidden}
+.marketing.homepage .hp-ticker p{display:inline-block;font-family:var(--display);font-weight:800;font-size:clamp(20px,2.4vw,32px);letter-spacing:-.02em;animation:slide 46s linear infinite}
+.marketing.homepage .hp-ticker i{font-style:normal;font-weight:500;opacity:.6;padding:0 .6em}
+@keyframes slide{to{transform:translateX(-50%)}}
+
+/* Slabs */
+.marketing.homepage .hp-stack{display:flex;flex-direction:column;gap:18px;padding-block:clamp(40px,6vw,80px)}
+.marketing.homepage .hp-slab{background:var(--tone);border-radius:clamp(26px,3.4vw,48px);padding:clamp(22px,3.4vw,44px);display:flex;flex-direction:column;gap:clamp(20px,2.6vw,34px);position:relative;overflow:hidden}
+.marketing.homepage .hp-slab+.hp-slab{box-shadow:0 -16px 24px -24px #17203e59}
+.marketing.homepage .hp-slab-head{display:flex;flex-direction:column;gap:14px;max-width:min(100%,960px)}
+.marketing.homepage .hp-slab h2{font-size:clamp(36px,5.4vw,80px)}
+.marketing.homepage .hp-slab-head p{font-size:clamp(19px,1.8vw,24px);max-width:44ch}
+.marketing.homepage .hp-stamp{position:absolute;top:clamp(18px,3vw,44px);right:clamp(18px,3vw,48px);width:clamp(96px,10vw,140px);aspect-ratio:1;border-radius:50%;border:3px dashed #ffffff8c;display:grid;place-items:center;transform:rotate(12deg);font-family:var(--display);font-weight:800;letter-spacing:.14em;font-size:clamp(13px,1.2vw,17px);text-transform:uppercase;color:#ffffffd9}
+.marketing.homepage .hp-stamp span{display:flex;flex-direction:column;align-items:center;gap:6px}
+.marketing.homepage .hp-stamp .hp-icon{width:1.9em;height:1.9em}
+.marketing.homepage .hp-ui{background:var(--paper);color:var(--ink);border-radius:22px;min-width:0}
+
+/* Scout slab */
+.marketing.homepage .hp-scout-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
+.marketing.homepage .hp-knows{padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;border-radius:16px}
+.marketing.homepage .hp-knows b{display:flex;align-items:center;gap:8px;color:var(--violet);font-weight:800;font-size:16px}
+.marketing.homepage .hp-knows span{display:flex;align-items:center;gap:5px}
+.marketing.homepage .hp-knows img{width:50px;height:36px;border-radius:9px;object-fit:cover}
+.marketing.homepage .hp-av{width:34px;height:34px;border-radius:11px;display:inline-grid;place-items:center;font-weight:800;font-size:14px;font-style:normal;flex:none;margin-right:3px}
+.marketing.homepage .hp-av.hp-y{background:var(--pink-soft);color:var(--pink)} .marketing.homepage .hp-av.hp-s{background:var(--blue-soft);color:var(--blue)}
+.marketing.homepage .hp-say{background:var(--sun);color:var(--ink);border-radius:20px 20px 4px 20px;padding:14px 20px;font-weight:600;font-size:clamp(17px,1.5vw,20px)}
+.marketing.homepage .hp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1.4vw,18px)}
+.marketing.homepage .hp-found{overflow:hidden;display:flex;flex-direction:column}
+.marketing.homepage .hp-found img{width:100%;aspect-ratio:16/10;object-fit:cover}
+.marketing.homepage .hp-found div{padding:16px 18px 20px;display:flex;flex-direction:column;gap:6px}
+.marketing.homepage .hp-found h3,.marketing.homepage .hp-pick h3{font-family:var(--text);font-weight:800;font-size:clamp(19px,1.7vw,23px);letter-spacing:-.03em;line-height:1.15}
+.marketing.homepage .hp-found p{color:var(--violet);font-weight:600;font-size:16px}
+
+/* Ideas slab */
+.marketing.homepage .hp-ideas-body{display:flex;flex-direction:column;justify-content:center;gap:clamp(14px,1.8vw,22px)}
+.marketing.homepage .hp-invite-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px}
+.marketing.homepage .hp-crew{padding:12px 22px 12px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:10px 30px;border-radius:16px;font-weight:600;font-size:16px}
+.marketing.homepage .hp-crew b{display:flex;align-items:center;gap:8px;color:var(--blue);font-weight:800}
+.marketing.homepage .hp-crew span{display:flex;align-items:center;gap:7px}
+.marketing.homepage .hp-crew .hp-pending{opacity:.5}
+.marketing.homepage .hp-av.hp-j{background:#fdf0e1;color:#a04d00}
+.marketing.homepage .hp-av{font-size:0;color:transparent;overflow:hidden;background-size:cover;background-position:center;background-repeat:no-repeat}
+.marketing.homepage .hp-av.hp-y{background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Cpath d=%22M10 31V20C10 12 14 7.500 20 7.500S30 12 30 20v11z%22 fill=%22%233b2318%22/%3E%3Cpath d=%22M5 41c0-6.500 6.500-10 15-10s15 3.500 15 10z%22 fill=%22%23e0457b%22/%3E%3Cpath d=%22M16.800 25h6.400v6.200a3.200 3.200 0 0 1-6.400 0z%22 fill=%22%23f3c9a5%22/%3E%3Cpath d=%22M16.800 27.600c2 1.300 4.400 1.300 6.400 0v-2.600h-6.400z%22 fill=%22%23000%22 opacity=%22.12%22/%3E%3Cellipse cx=%2220%22 cy=%2219%22 rx=%227.300%22 ry=%228.200%22 fill=%22%23f3c9a5%22/%3E%3Cpath d=%22M12.500 18.500c.3-5.800 3.400-9 7.500-9s7.200 3.200 7.500 9c-3.200-.7-5.800-2.500-7.500-4.900-1.700 2.400-4.300 4.200-7.500 4.900z%22 fill=%22%233b2318%22/%3E%3Ccircle cx=%2217%22 cy=%2220%22 r=%221%22 fill=%22%232a1a14%22/%3E%3Ccircle cx=%2223%22 cy=%2220%22 r=%221%22 fill=%22%232a1a14%22/%3E%3Cpath d=%22M17.300 23.400q2.700 2.300 5.400 0%22 fill=%22none%22 stroke=%22%232a1a14%22 stroke-width=%221.100%22 stroke-linecap=%22round%22/%3E%3C/svg%3E")}
+.marketing.homepage .hp-av.hp-s{background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Cpath d=%22M5 41c0-6.500 6.500-10 15-10s15 3.500 15 10z%22 fill=%22%232f5bea%22/%3E%3Cpath d=%22M16.800 25h6.400v6.200a3.200 3.200 0 0 1-6.400 0z%22 fill=%22%23b9784f%22/%3E%3Cpath d=%22M16.800 27.600c2 1.300 4.400 1.300 6.400 0v-2.600h-6.400z%22 fill=%22%23000%22 opacity=%22.12%22/%3E%3Cellipse cx=%2220%22 cy=%2219%22 rx=%227.300%22 ry=%228.200%22 fill=%22%23b9784f%22/%3E%3Cpath d=%22M12.300 18.600c-1-6.600 2.600-10.800 7.700-10.800s8.700 4.200 7.700 10.800c-.9-2.500-2-3.900-3.300-4.500-2.800.9-6 .9-8.800 0-1.300.6-2.400 2-3.300 4.500z%22 fill=%22%231d1512%22/%3E%3Ccircle cx=%2217%22 cy=%2220%22 r=%221%22 fill=%22%232a1a14%22/%3E%3Ccircle cx=%2223%22 cy=%2220%22 r=%221%22 fill=%22%232a1a14%22/%3E%3Cpath d=%22M17.300 23.400q2.700 2.300 5.400 0%22 fill=%22none%22 stroke=%22%232a1a14%22 stroke-width=%221.100%22 stroke-linecap=%22round%22/%3E%3C/svg%3E")}
+.marketing.homepage .hp-av.hp-j{background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Ccircle cx=%2220%22 cy=%226.800%22 r=%224%22 fill=%22%23b5532a%22/%3E%3Cpath d=%22M5 41c0-6.500 6.500-10 15-10s15 3.500 15 10z%22 fill=%22%231f8f86%22/%3E%3Cpath d=%22M16.800 25h6.400v6.200a3.200 3.200 0 0 1-6.400 0z%22 fill=%22%23f1d2b6%22/%3E%3Cpath d=%22M16.800 27.600c2 1.300 4.400 1.300 6.400 0v-2.600h-6.400z%22 fill=%22%23000%22 opacity=%22.12%22/%3E%3Cellipse cx=%2220%22 cy=%2219%22 rx=%227.300%22 ry=%228.200%22 fill=%22%23f1d2b6%22/%3E%3Cpath d=%22M12.400 19c-.6-6.400 2.800-10.200 7.600-10.200s8.200 3.800 7.600 10.200c-1.600-2.800-4.300-4.700-7.600-5-3.300.3-6 2.200-7.600 5z%22 fill=%22%23b5532a%22/%3E%3Ccircle cx=%2217%22 cy=%2220%22 r=%221%22 fill=%22%232a1a14%22/%3E%3Ccircle cx=%2223%22 cy=%2220%22 r=%221%22 fill=%22%232a1a14%22/%3E%3Cpath d=%22M17.300 23.400q2.700 2.300 5.400 0%22 fill=%22none%22 stroke=%22%232a1a14%22 stroke-width=%221.100%22 stroke-linecap=%22round%22/%3E%3Cg fill=%22none%22 stroke=%22%232a1a14%22 stroke-width=%22.9%22%3E%3Ccircle cx=%2216.900%22 cy=%2220%22 r=%222.500%22/%3E%3Ccircle cx=%2223.100%22 cy=%2220%22 r=%222.500%22/%3E%3Cpath d=%22M19.400 20h1.200%22/%3E%3C/g%3E%3C/svg%3E")}
+.marketing.homepage .hp-invite{padding:6px 6px 6px 20px;display:flex;align-items:center;gap:16px;border-radius:999px;font-size:16px}
+.marketing.homepage .hp-invite .hp-field{color:var(--muted);min-width:min(230px,42vw)}
+.marketing.homepage .hp-invite .hp-go{background:var(--sun);color:var(--ink);font-weight:800;border-radius:999px;padding:9px 20px}
+.marketing.homepage .hp-four{align-items:stretch;align-content:center;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,1.6vw,22px);padding-block:8px 14px}
+.marketing.homepage .hp-pick{padding:10px 10px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 22px 46px #0a104066;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.marketing.homepage .hp-pick:nth-child(1){transform:rotate(-2.2deg)} .marketing.homepage .hp-pick:nth-child(2){transform:rotate(1.4deg) translateY(10px)} .marketing.homepage .hp-pick:nth-child(3){transform:rotate(-1deg)} .marketing.homepage .hp-pick:nth-child(4){transform:rotate(2.4deg) translateY(8px)}
+.marketing.homepage .hp-pick:hover{transform:rotate(0) translateY(-6px)}
+.marketing.homepage .hp-pick img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px}
+.marketing.homepage .hp-pick h3{padding:0 4px;font-size:clamp(17px,1.5vw,20px)}
+.marketing.homepage .hp-rx{display:flex;flex-direction:column;gap:7px;padding:0 4px;font-weight:600;font-size:15.5px}
+.marketing.homepage .hp-rx span{display:flex;align-items:center;gap:6px}
+.marketing.homepage .hp-rx .hp-pending{opacity:.5}
+.marketing.homepage .hp-pick{position:relative}
+.marketing.homepage .hp-pick h3{flex:1}
+.marketing.homepage .hp-heart{position:absolute;top:20px;right:20px;width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--pink);display:grid;place-items:center;font-size:21px;box-shadow:0 6px 16px #17203e40}
+.marketing.homepage .hp-love{color:var(--pink)} .marketing.homepage .hp-keen{color:#128a4b} .marketing.homepage .hp-pass{color:var(--muted)}
+.marketing.homepage .hp-both{display:flex;align-items:center;gap:7px;color:var(--pink);font-weight:800;font-size:15px;padding:0 4px}
+
+/* Plan slab */
+.marketing.homepage .hp-planner{display:grid;grid-template-columns:minmax(0,.74fr) minmax(0,2.26fr);gap:clamp(10px,1.4vw,18px);align-items:stretch}
+.marketing.homepage .hp-tray{padding:14px;display:flex;flex-direction:column;gap:10px}
+.marketing.homepage .hp-tray h3{font-family:var(--text);font-weight:800;font-size:18px}
+.marketing.homepage .hp-tray-items{display:flex;flex-direction:column;gap:8px;min-height:62px}
+.marketing.homepage .hp-pdays{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1.2vw,16px)}
+.marketing.homepage .hp-pday{background:var(--paper);color:var(--ink);border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.marketing.homepage .hp-day{background:var(--teal-soft);border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:12px;font-weight:800;font-size:16.5px}
+.marketing.homepage .hp-day b{width:38px;height:38px;flex:none;border-radius:11px;background:#c9ebe5;color:var(--teal);display:grid;place-items:center;font-weight:600;font-size:17px}
+.marketing.homepage .hp-pstops{display:flex;flex-direction:column;gap:8px;flex:1}
+.marketing.homepage .hp-stop.hp-booked{background:var(--ink);color:var(--paper);border-radius:14px;padding:11px 12px;display:flex;align-items:center;gap:10px;font-weight:600;font-size:15.5px}
+.marketing.homepage .hp-stop.hp-booked span{flex:1;min-width:0}
+.marketing.homepage .hp-stop.hp-booked small{color:var(--sun);font-weight:800;font-size:13.5px}
+.marketing.homepage .hp-pitem{background:var(--soft);border-radius:14px;padding:8px 12px 8px 8px;display:flex;align-items:center;gap:10px;font-size:15.5px;font-weight:600;cursor:grab;min-width:0;user-select:none;-webkit-user-select:none;transition:transform .15s,box-shadow .15s}
+.marketing.homepage .hp-pitem img{width:46px;height:46px;border-radius:10px;object-fit:cover;flex:none;pointer-events:none}
+.marketing.homepage .hp-pitem span{flex:1;min-width:0}
+.marketing.homepage .hp-pitem:hover{transform:translateY(-2px) rotate(-1deg)}
+.marketing.homepage .hp-pitem.hp-sel{transform:rotate(-2deg);box-shadow:0 12px 26px #17203e40;outline:3px solid var(--sun);background:var(--paper)}
+.marketing.homepage .hp-empty{flex:1;border-radius:14px;border:2px dashed #c5cbdd;color:var(--muted);font-size:15px;display:grid;place-items:center;padding:12px;text-align:center;min-height:58px}
+.marketing.homepage .hp-empty.hp-slim{min-height:44px;flex:none;padding:8px;font-size:14.5px}
+.marketing.homepage .hp-zone.hp-over{outline:3px solid var(--sun);outline-offset:2px}
+
+/* Share slab */
+.marketing.homepage .hp-trip{padding:clamp(10px,1.4vw,16px);display:flex;flex-direction:column;gap:10px}
+.marketing.homepage .hp-linkbar{display:flex;align-items:center;gap:10px;background:var(--soft);border-radius:999px;padding:11px 18px;font-weight:600;font-size:17px;color:var(--blue);min-width:0}
+.marketing.homepage .hp-linkbar span{min-width:0;overflow-wrap:anywhere}
+.marketing.homepage .hp-trip-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(10px,1.4vw,16px);align-items:stretch}
+.marketing.homepage .hp-cover{position:relative;border-radius:16px;overflow:hidden;min-height:260px}
+.marketing.homepage .hp-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.marketing.homepage .hp-cover h3{position:absolute;left:0;right:0;bottom:0;padding:60px 20px 18px;color:#fff;background:linear-gradient(#0b103000,#0b1030d9);font-family:var(--display);font-weight:800;font-size:clamp(24px,2.8vw,40px);letter-spacing:-.04em;line-height:1}
+.marketing.homepage .hp-tdays{display:flex;flex-direction:column;gap:8px}
+.marketing.homepage .hp-tday{background:var(--soft);border-radius:16px;padding:10px;display:flex;align-items:center;gap:12px;min-width:0}
+.marketing.homepage .hp-chip{flex:none;width:50px;border-radius:12px;background:var(--pink-soft);color:var(--pink);text-align:center;padding:5px 0 6px;line-height:1.05}
+.marketing.homepage .hp-chip i{display:block;font-style:normal;font-size:11px;font-weight:800;letter-spacing:.06em}
+.marketing.homepage .hp-chip b{font-size:21px;font-weight:800}
+.marketing.homepage .hp-tday strong{flex:1;min-width:0;font-weight:800;font-size:17px}
+.marketing.homepage .hp-tday span{display:flex}
+.marketing.homepage .hp-tday span img{width:46px;height:46px;border-radius:10px;object-fit:cover;border:2px solid var(--soft);margin-left:-10px}
+
+.marketing.homepage .hp-after{position:relative;z-index:2;background:var(--paper);border-radius:clamp(26px,3.4vw,48px) clamp(26px,3.4vw,48px) 0 0}
+.marketing.homepage .hp-closing{padding-bottom:clamp(40px,5vw,72px)}
+
+/* Voices */
+
+/* Close */
+.marketing.homepage .hp-close{position:relative;border-radius:clamp(26px,3.4vw,48px);overflow:hidden;isolation:isolate;min-height:clamp(440px,52vw,720px);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:20px;padding:clamp(24px,5vw,72px)}
+.marketing.homepage .hp-close img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.marketing.homepage .hp-close::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(200deg,#0b103000 25%,#0b1030b3 78%,#0b1030e6)}
+.marketing.homepage .hp-close h2{font-size:clamp(44px,7.4vw,120px);max-width:10ch}
+.marketing.homepage .hp-close p{font-size:clamp(19px,1.8vw,24px);max-width:34ch}
+
+/* Questions */
+.marketing.homepage .hp-asks{padding-block:clamp(28px,3.4vw,48px) clamp(40px,5vw,72px);display:flex;flex-direction:column;gap:clamp(18px,2.2vw,28px)}
+.marketing.homepage .hp-asks h2{font-size:clamp(30px,3.8vw,54px)}
+.marketing.homepage .hp-ask-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,1.6vw,20px)}
+.marketing.homepage .hp-qa{border:2px solid var(--line);border-radius:22px;padding:clamp(16px,1.8vw,24px);display:flex;flex-direction:column;gap:8px;min-width:0}
+.marketing.homepage .hp-qa h3{font-family:var(--display);font-weight:800;font-size:clamp(19px,1.7vw,22px);letter-spacing:-.025em;line-height:1.15}
+.marketing.homepage .hp-qa p{font-size:16.5px;line-height:1.45;color:var(--mist)}
+
+/* Footer */
+.marketing.homepage .hp-foot{padding:clamp(30px,4vw,52px) 0 30px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.marketing.homepage .hp-foot-links{display:flex;flex-wrap:wrap;justify-content:center;gap:10px clamp(18px,3vw,36px)}
+.marketing.homepage .hp-foot-links a{color:var(--ink);font-size:17px;font-weight:600;padding:4px 2px}
+.marketing.homepage .hp-foot-links a:hover{color:var(--blue)}
+.marketing.homepage .hp-foot-base{text-align:center;align-items:center;display:flex;flex-direction:column;gap:12px;font-size:14.5px;color:var(--muted)}
+.marketing.homepage .hp-foot-base .hp-row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 28px}
+.marketing.homepage .hp-credits summary{cursor:pointer;font-weight:600;color:var(--ink);width:max-content;max-width:100%}
+.marketing.homepage .hp-credits ul{margin:10px 0 0;padding-left:1.1em;display:flex;flex-direction:column;gap:4px}
+.marketing.homepage .hp-credits a{text-decoration:underline;text-underline-offset:2px}
+
+/* Share: the link, one wide photo, then the days as full-width rows that open */
+.marketing.homepage .hp-trip .hp-cover{min-height:0;height:clamp(130px,11.4vw,150px)}
+.marketing.homepage .hp-tripdays{display:flex;flex-direction:column;gap:6px}
+.marketing.homepage .hp-tripday{background:var(--soft);border-radius:16px}
+.marketing.homepage .hp-tripday summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:14px;padding:6px 14px 6px 6px;border-radius:16px}
+.marketing.homepage .hp-tripday summary::-webkit-details-marker{display:none}
+.marketing.homepage .hp-tripday .hp-date{flex:none;width:84px;text-align:center;background:var(--pink-soft);color:var(--pink);font-weight:800;font-size:16px;line-height:1;padding:10px 0;border-radius:11px}
+.marketing.homepage .hp-tripday strong{flex:1;min-width:0;font-weight:800;font-size:17.5px}
+.marketing.homepage .hp-tripday summary .hp-icon{color:var(--muted);transition:transform .34s cubic-bezier(.3,.7,.2,1)}
+.marketing.homepage .hp-tripday.hp-on summary .hp-icon{transform:rotate(180deg)}
+.marketing.homepage .hp-tstops{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:0 6px 6px}
+.marketing.homepage .hp-tstop{background:var(--paper);border-radius:12px;padding:5px 12px 5px 5px;display:flex;align-items:center;gap:12px;font-weight:600;font-size:16px;min-width:0}
+.marketing.homepage .hp-tstop img{width:38px;height:38px;border-radius:10px;object-fit:cover;flex:none}
+@media (max-width:640px){.marketing.homepage .hp-tstops{grid-template-columns:minmax(0,1fr)}}
+
+/* Plan: six ideas down the left; three days on the right, each a header with two stacked slots */
+.marketing.homepage .hp-planner{grid-template-columns:minmax(0,.85fr) minmax(0,2.15fr)}
+.marketing.homepage .hp-tray-items .hp-pitem{padding:6px 12px 6px 6px}
+.marketing.homepage .hp-tray-items .hp-pitem img{width:40px;height:40px}
+.marketing.homepage .hp-pdays{display:flex;flex-direction:column;gap:10px}
+.marketing.homepage .hp-pday{flex:1;padding:8px;gap:8px;border-radius:20px}
+.marketing.homepage .hp-day{padding:6px 8px 6px 6px;font-size:16.5px;gap:10px}
+.marketing.homepage .hp-day b{width:32px;height:32px;border-radius:9px;font-size:15.5px}
+.marketing.homepage .hp-day span{flex:1;min-width:0}
+.marketing.homepage .hp-day .hp-lockchip{flex:none;display:flex;align-items:center;gap:7px;background:var(--ink);color:#fff;border-radius:9px;padding:6px 10px;font-size:14px;font-weight:600}
+.marketing.homepage .hp-day .hp-lockchip i{font-style:normal;color:var(--sun);font-weight:800}
+.marketing.homepage .hp-pstops{flex-direction:column;gap:6px}
+.marketing.homepage .hp-pstops .hp-pitem{padding:5px 12px 5px 5px}
+.marketing.homepage .hp-pstops .hp-pitem img{width:36px;height:36px;border-radius:9px}
+.marketing.homepage .hp-pstops .hp-empty{flex:none;min-height:46px;padding:6px;font-size:14.5px}
+@media (max-width:640px){.marketing.homepage .hp-day{flex-wrap:wrap}}
+
+/* The slabs stack over one another when there is room for a whole slab on screen */
+@media (min-width:1000px) and (min-height:900px){
+  .marketing.homepage .hp-slab{position:sticky;top:calc(var(--bar,80px) + 6px + var(--i)*12px);min-height:808px}
+  .marketing.homepage .hp-slab>:last-child{flex:1}
+  .marketing.homepage .hp-slab .hp-three .hp-found img{flex:1 1 150px;height:150px;aspect-ratio:auto;min-height:150px}
+  .marketing.homepage .hp-trip .hp-trip-top{flex:1}
+  /* keep the whole stack pinned while the next section slides up over it */
+  .marketing.homepage .hp-stack{padding-bottom:0}
+  .marketing.homepage .hp-stack::after{content:"";flex:none;height:100vh}
+  .marketing.homepage .hp-after{margin-top:calc(-100vh - 18px);box-shadow:0 -30px 40px -24px #17203e33}
+}
+@media (max-width:1000px){
+  .marketing.homepage .hp-ask-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .marketing.homepage .hp-four{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:900px){
+  .marketing.homepage .hp-hero{grid-template-columns:minmax(0,1fr)}
+  .marketing.homepage .hp-fan{max-width:520px;margin:0 auto;width:100%}
+  .marketing.homepage .hp-planner,.marketing.homepage .hp-pdays,.marketing.homepage .hp-trip-top{grid-template-columns:minmax(0,1fr)}
+  .marketing.homepage .hp-stamp{display:none}
+}
+@media (max-width:640px){
+  .marketing.homepage .hp-three,.marketing.homepage .hp-ask-grid{grid-template-columns:minmax(0,1fr)}
+  .marketing.homepage .hp-nav{padding:8px 8px 8px 12px;gap:6px}
+  .marketing.homepage .hp-nav img{height:24px}
+  .marketing.homepage .hp-nav div{gap:2px}
+  .marketing.homepage .hp-nav .hp-lnk{padding:9px 6px;white-space:nowrap;font-size:15px}
+  .marketing.homepage .hp-nav .hp-btn.hp-small{padding:10px 13px;font-size:15px}
+  .marketing.homepage .hp-pin{font-size:14px;padding:10px 12px}
+  .marketing.homepage .hp-pin.hp-p1{left:0} .marketing.homepage .hp-pin.hp-p2{right:0}
+}
+@media (max-width:520px){
+  .marketing.homepage{font-size:17px}
+  .marketing.homepage .hp-four{grid-template-columns:minmax(0,1fr)}
+  .marketing.homepage .hp-pick:nth-child(n){transform:none}
+}
+@media (prefers-reduced-motion:reduce){.marketing.homepage *{transition:none!important;animation:none!important}.marketing.homepage{scroll-behavior:auto}}
+
+
+.marketing.support{--paper:#fff;--ink:#17203e;--sun:#ffd84d;--violet:#5a2fd6;--blue:#2f4bff;--soft:#f3f5fb;--muted:#5d667c;
+--f:"Homepage Jakarta",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.marketing.support *{box-sizing:border-box}
+.marketing.support{overflow-x:clip}
+.marketing.support{margin:0;background:var(--paper);color:var(--ink);font:18px/1.55 var(--f);overflow-x:clip;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.marketing.support main{flex:1 0 auto;width:100%}
+.marketing.support h1,.marketing.support h2,.marketing.support p,.marketing.support ul{margin:0}
+.marketing.support a{color:inherit;text-decoration:none}
+.marketing.support a:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:10px}
+.marketing.support img{display:block}
+.marketing.support .hp-wrap{max-width:1360px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.marketing.support .hp-topbar{position:sticky;top:0;z-index:60;background:var(--paper);padding-block:10px 8px}
+.marketing.support .hp-nav{background:var(--soft);border-radius:20px;padding:10px 12px 10px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.marketing.support .hp-nav img{height:32px;width:auto}
+.marketing.support .hp-btn{white-space:nowrap;display:inline-flex;align-items:center;background:var(--violet);color:#fff;border-radius:999px;padding:11px 18px;font-weight:800;font-size:16px}
+.marketing.support .hp-doc{max-width:760px;margin:0 auto;padding:clamp(36px,6vw,84px) 0 clamp(48px,7vw,96px);display:flex;flex-direction:column;gap:clamp(26px,3.4vw,40px)}
+.marketing.support .hp-doc h1{font-weight:800;letter-spacing:-.05em;line-height:1;font-size:clamp(38px,6vw,76px);text-wrap:balance}
+.marketing.support .hp-doc h1 em{font-style:normal;color:var(--blue)}
+.marketing.support .hp-date{color:var(--muted);font-size:16px;margin-top:16px}
+.marketing.support .hp-short{background:#fff5d1;border-radius:28px;padding:clamp(22px,3vw,34px);font-size:clamp(20px,2.2vw,25px);line-height:1.35;letter-spacing:-.015em}
+.marketing.support .hp-short b{display:block;font-size:14px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px;font-weight:800}
+.marketing.support .hp-part{display:flex;flex-direction:column;gap:10px}
+.marketing.support .hp-part h2{font-weight:800;font-size:clamp(23px,2.4vw,28px);letter-spacing:-.03em;line-height:1.15}
+.marketing.support .hp-part ul{padding-left:1.15em;display:flex;flex-direction:column;gap:6px}
+.marketing.support .hp-part li::marker{color:var(--blue)}
+.marketing.support .hp-part a,.marketing.support .hp-short a{color:var(--blue);font-weight:700}
+.marketing.support .hp-part a:hover{text-decoration:underline}
+.marketing.support .hp-foot{padding:clamp(30px,4vw,52px) 0 30px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.marketing.support .hp-foot-links{display:flex;flex-wrap:wrap;justify-content:center;gap:10px clamp(18px,3vw,36px)}
+.marketing.support .hp-foot-links a{color:var(--ink);font-size:17px;font-weight:600;padding:4px 2px}
+.marketing.support .hp-foot-links a:hover{color:var(--blue)}
+.marketing.support .hp-foot-base{text-align:center;font-size:14.5px;color:var(--muted)}
+@media (max-width:640px){.marketing.support .hp-nav{padding:8px 8px 8px 12px}.marketing.support .hp-nav img{height:24px}.marketing.support .hp-btn{padding:10px 13px;font-size:15px}}
+
+.marketing.support .hp-contact{max-width:1120px;margin:0 auto;padding:clamp(36px,6vw,84px) 0 clamp(48px,7vw,96px);display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(28px,5vw,72px);align-items:start}
+.marketing.support .hp-contact h1{font-weight:800;letter-spacing:-.05em;line-height:1;font-size:clamp(38px,6vw,76px);text-wrap:balance}
+.marketing.support .hp-contact h1 em{font-style:normal;color:var(--blue)}
+.marketing.support .hp-lede{font-size:clamp(19px,1.8vw,22px);margin-top:20px;max-width:30ch}
+.marketing.support .hp-me{display:flex;align-items:center;gap:16px;margin-top:clamp(24px,3vw,36px)}
+.marketing.support .hp-avatar{width:88px;height:88px;border-radius:28px;background:#eaedff;color:var(--blue);display:grid;place-items:center;flex:none;overflow:hidden}
+.marketing.support .hp-avatar img{width:100%;height:100%;object-fit:cover}
+.marketing.support .hp-avatar svg{width:46px;height:46px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.marketing.support .hp-me p{font-size:17px;color:var(--muted);line-height:1.35}
+.marketing.support .hp-me b{display:block;color:var(--ink);font-size:19px;font-weight:800}
+.marketing.support .hp-card{background:var(--soft);border-radius:28px;padding:clamp(20px,3vw,34px);display:flex;flex-direction:column;gap:16px}
+.marketing.support .hp-card label{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:16px}
+.marketing.support .hp-card input,.marketing.support .hp-card textarea{font:inherit;font-size:17px;font-weight:400;color:var(--ink);background:#fff;border:2px solid transparent;border-radius:14px;padding:13px 15px;width:100%}
+.marketing.support .hp-card textarea{min-height:170px;resize:vertical}
+.marketing.support .hp-card input:focus,.marketing.support .hp-card textarea:focus{outline:none;border-color:var(--blue)}
+.marketing.support .hp-send{align-self:flex-start;border:0;cursor:pointer;background:var(--blue);color:#fff;border-radius:999px;padding:16px 30px;font:800 18px var(--f);transition:transform .2s}
+.marketing.support .hp-send:hover{transform:translateY(-2px) rotate(-1deg)}
+.marketing.support .hp-send:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+.marketing.support .hp-alt{font-size:16px;color:var(--muted)}
+.marketing.support .hp-alt a{color:var(--blue);font-weight:700}
+.marketing.support .hp-done{background:#fff5d1;border-radius:28px;padding:clamp(24px,3.4vw,40px);display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.marketing.support .hp-done[hidden],.marketing.support .hp-card[hidden]{display:none}
+.marketing.support .hp-done h2{font-weight:800;font-size:clamp(30px,3.6vw,46px);letter-spacing:-.04em;line-height:1}
+.marketing.support .hp-done h2 em{font-style:normal;color:var(--blue)}
+.marketing.support .hp-done p{font-size:19px}
+.marketing.support .hp-again{border:0;background:none;padding:0;cursor:pointer;font:700 17px var(--f);color:var(--blue)}
+.marketing.support .hp-again:hover{text-decoration:underline}
+@media (max-width:860px){.marketing.support .hp-contact{grid-template-columns:minmax(0,1fr)}.marketing.support .hp-lede{max-width:none}}
+@media (prefers-reduced-motion:reduce){.marketing.support .hp-send{transition:none}}
+
+.marketing.support{display:flex;flex-direction:column}.marketing.support>main{flex:1;width:100%}.marketing.support .hp-nav .hp-nav-actions{display:flex;align-items:center;gap:16px}.marketing.support .hp-nav .hp-signin{font-size:16px;font-weight:700}.marketing.support .hp-nav .hp-btn{background:var(--violet)}.marketing.support .hp-card .hp-honey{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.marketing.support .hp-contact-error{color:#9c1738}.marketing .hp-skip-link{position:absolute;top:8px;left:16px;z-index:100;transform:translateY(-200%);background:white;padding:12px}.marketing .hp-skip-link:focus{transform:none}.marketing .hp-plan-help{font-size:14px;margin:0 0 10px}.marketing .hp-photo-credits{display:grid;gap:24px;list-style:none;padding:0}.marketing .hp-photo-credits img{width:120px;height:80px;object-fit:cover;border-radius:10px}.marketing .hp-photo-credits li{display:flex;gap:20px;align-items:center}.marketing .hp-photo-credits a{text-decoration:underline}
+
+.marketing .hp-nav-actions{display:flex;align-items:center;gap:20px}.marketing .hp-signin{font-weight:700;font-size:16px}
+
+.marketing{padding:8px;min-height:100dvh}.marketing .hp-nav .hp-nav-actions,.marketing.support .hp-nav .hp-nav-actions{gap:6px}.marketing.support .hp-nav .hp-lnk{padding:9px 12px;font-size:16px;font-weight:600}.marketing.support .hp-card input,.marketing.support .hp-card textarea{margin-top:0}.marketing.support .hp-card label{margin-top:0}
+
+.marketing button.hp-empty{background:transparent}
+@media(max-width:520px){.marketing.homepage .hp-nav img,.marketing.support .hp-nav img{height:20px}.marketing.homepage .hp-nav .hp-lnk,.marketing.support .hp-nav .hp-lnk{font-size:14px;padding:8px 6px;white-space:nowrap}.marketing.homepage .hp-nav .hp-btn,.marketing.support .hp-nav .hp-btn{font-size:14px;padding:10px 12px}.marketing.homepage .hp-nav .hp-nav-actions,.marketing.support .hp-nav .hp-nav-actions{gap:2px}}
+@media(max-width:360px){.marketing.homepage .hp-nav img,.marketing.support .hp-nav img{height:16px}.marketing.homepage .hp-nav .hp-lnk,.marketing.support .hp-nav .hp-lnk{font-size:12px;padding:8px 4px}.marketing.homepage .hp-nav .hp-btn,.marketing.support .hp-nav .hp-btn{font-size:12px;padding:10px 8px}}
+@media(max-width:640px){.marketing.homepage .hp-lockchip{white-space:normal;flex-wrap:wrap;max-width:100%}.marketing.homepage .hp-day{min-width:0}}

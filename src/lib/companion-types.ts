@@ -22,12 +22,12 @@ export function activityText(a:Activity){
  return `${name} ${verbs[a.kind]||'updated'} ${a.title}`;
 }
 export function activityLink(a:Pick<Activity,'id'|'trip_id'|'kind'|'entity_id'>&{detail?:string}){
- if(a.kind==='travel_style')return `/?trip=${encodeURIComponent(a.trip_id)}&preferences=travel`;
+ if(a.kind==='travel_style')return `/app?trip=${encodeURIComponent(a.trip_id)}&preferences=travel`;
  const p=new URLSearchParams({trip:a.trip_id,view:a.kind.startsWith('scout')?(a.detail==='plan'?'plan':'scout'):a.kind==='day'||a.kind==='schedule'?'plan':'ideas',activity:String(a.id)});
  if(a.kind.startsWith('scout'))p.set('job',a.entity_id);
  else if(a.kind==='day')p.set('day',a.entity_id);
  else if(!['trip','scout_ready','scout_failed'].includes(a.kind)){p.set('idea',a.entity_id);if(a.kind==='comment')p.set('comments','1');}
- return `/?${p}`;
+ return `/app?${p}`;
 }
 export function groupActivity(items:Activity[],compact=false){
  const groups:Activity[][]=[];

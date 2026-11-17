@@ -38,7 +38,7 @@ test('a trip profile is visible to its members and isolated from other trips wit
  assert.deepEqual(preferences(lance.id),{...lancePrefs,guide:{...lancePrefs.guide,travelStyleAsked:true}});
  assert.equal(appState(lance,trip).trip!.revision,revision);
  const updates=companionState(tina.id).activity.filter(a=>a.kind==='travel_style');assert.equal(updates.length,1);
- assert.equal(activityText(updates[0]),'Lance updated this trip’s travel style');assert.equal(activityLink(updates[0]),`/?trip=${trip}&preferences=travel`);
+ assert.equal(activityText(updates[0]),'Lance updated this trip’s travel style');assert.equal(activityLink(updates[0]),`/app?trip=${trip}&preferences=travel`);
  assert.equal(companionState(lance.id).activity.filter(a=>a.kind==='travel_style').length,0);
  const id=String(call(tina,'createIdea',{trip_id:trip,title:'A place',category:'activity'}).ideaId);
  call(tina,'reaction',{idea_id:id,response:'pass',must_do:false});assert.deepEqual(sharedTravelStyle(lance.id,trip),s);

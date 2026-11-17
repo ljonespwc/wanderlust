@@ -104,7 +104,7 @@ test('mail failures reach sign-in and invitation controls without losing a copya
  }finally{failDelivery=false;}
 });
 test('return paths stay inside Wanderlust and invitation emails escape user content',async()=>{
- for(const value of ['https://evil.test','//evil.test','/\\evil.test','/api/auth/sign-out','/join/../api/data'])assert.equal(authReturn(value),'/');
+ for(const value of ['https://evil.test','//evil.test','/\\evil.test','/api/auth/sign-out','/join/../api/data'])assert.equal(authReturn(value),'/app');
  assert.equal(authReturn('/join#token=abc'),'/join#token=abc');
  await call('/sign-in/magic-link',{email:'return@example.test',callbackURL:'/join#token=invitation'});assert.equal(new URLSearchParams(link().hash.slice(1)).get('next'),'/join#token=invitation');
  await sendTripInvitation('friend@example.test','<script>','A & B',origin+'/join#token=abc');assert.ok(outbox.at(-1)!.html.includes('&lt;script&gt;'));assert.ok(!outbox.at(-1)!.html.includes('<script>'));

@@ -40,11 +40,30 @@ Never share or commit these files. Sign in with an email address; names are disp
 The existing live installation has its own configuration and process manager.
 Do not run migrations or a second server against its data as a test.
 
+## Public entry routes
+
+The public homepage lives at `/`. A valid signed-in session redirects an ordinary
+root visit to `/app`; `/?home=1` deliberately opens the public page. Existing root
+trip bookmarks forward to `/app` with their query state intact. `/sign-in` carries
+a validated `next` destination through email-link and code verification.
+
+`/app?new=trip` opens trip creation after sign-in and any required display name.
+New accounts also get this first-trip entry when arriving through Sign in. Optional
+trip details are collapsed; unfinished fields recover on refresh. Travel style is
+an optional next step after the first trip. Invitations stay on `/join`, and public
+read-only itineraries stay on `/trip/[token]`. Installed-app and notification
+destinations use `/app`.
+
+Privacy, Terms, Contact and photo credits are public routes. Contact uses the
+existing Cloudflare email configuration to deliver to `hello@wanderlust.day`, with
+validated reply addresses, same-origin checks, a honeypot and persistent IP/email
+limits in the existing rate-limit table. No new database migration is required.
+
 ## Accounts and selected-trip sharing
 
 New accounts start with no trips, survey answers, photos, or activity. Better Auth
 handles email magic links and six-digit codes. New people verify their email before
-an account is created, then choose a display name and enter the existing onboarding.
+an account is created, then choose a display name and start their first trip.
 Existing accounts retain their IDs, trips, memberships, photos, and preferences.
 Sessions last 30 days and renew with use. Links and codes expire in ten minutes;
 links are one-use, codes allow five guesses, and send endpoints are rate-limited.

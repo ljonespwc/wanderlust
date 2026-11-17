@@ -1,14 +1,14 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {ActionForm,Mark,field,request} from './shared';
-import {authReturn} from '@/lib/auth-return';
+import {authReturn,signInUrl} from '@/lib/auth-return';
 
 export function useEmailAuth(){
  const [config,setConfig]=useState<{enabled:boolean;signup:boolean}|null>(null),[error,setError]=useState('');
  useEffect(()=>{const controller=new AbortController();fetch('/api/email-auth',{cache:'no-store',signal:controller.signal}).then(async response=>{if(!response.ok)throw new Error('Could not connect. Refresh to try again.');setConfig(await response.json());}).catch(error=>{if(!controller.signal.aborted)setError(error.message);});return()=>controller.abort();},[]);
  return {config,error};
 }
-export function EmailSignIn({initialEmail='',locked=false,returnTo='/',onSignedIn}:{initialEmail?:string;locked?:boolean;returnTo?:string;onSignedIn:()=>void|Promise<void>}){
+export function EmailSignIn({initialEmail='',locked=false,returnTo='/app',onSignedIn}:{initialEmail?:string;locked?:boolean;returnTo?:string;onSignedIn:()=>void|Promise<void>}){
  const [email,setEmail]=useState(initialEmail),[stage,setStage]=useState<'email'|'link'|'code'>('email'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[cooldown,setCooldown]=useState(0);
  useEffect(()=>{if(!cooldown)return;const timer=setTimeout(()=>setCooldown(n=>n-1),1000);return()=>clearTimeout(timer);},[cooldown]);
  async function send(kind:'link'|'code'){
@@ -37,7 +37,7 @@ export function EmailSignIn({initialEmail='',locked=false,returnTo='/',onSignedI
 export function MagicLinkConfirm(){
  const [link,setLink]=useState<{token:string;next:string}|null>(null),[failed,setFailed]=useState(false);
  useEffect(()=>{const query=new URLSearchParams(location.hash.slice(1));setLink({token:query.get('token')||'',next:authReturn(query.get('next'))});},[]);
- return <main className="setup-shell"><Mark/><div className="setup-panel"><h1>Ready when you are.</h1>{link?.token?<><p>Continue to sign in on this device.</p><ActionForm label="Continue to Wanderlust" busyLabel="Signing in…" onSubmit={async()=>{try{await request('/api/email-auth',{token:link.token});history.replaceState({},'','/auth/confirm');location.replace(link.next);}catch(error){setFailed(true);throw error;}}}>{null}</ActionForm>{failed?<a className="text-button" href={link.next}>Request a new sign-in link</a>:null}</>:<p>{link?'Open the sign-in link from your email.':'Opening your sign-in link…'}</p>}</div></main>;
+ return <main className="setup-shell"><Mark/><div className="setup-panel"><h1>Ready when you are.</h1>{link?.token?<><p>Continue to sign in on this device.</p><ActionForm label="Continue to Wanderlust" busyLabel="Signing in…" onSubmit={async()=>{try{await request('/api/email-auth',{token:link.token});history.replaceState({},'','/auth/confirm');location.replace(link.next);}catch(error){setFailed(true);throw error;}}}>{null}</ActionForm>{failed?<a className="text-button" href={signInUrl(link.next)}>Request a new sign-in link</a>:null}</>:<p>{link?'Open the sign-in link from your email.':'Opening your sign-in link…'}</p>}</div></main>;
 }
 export function CompleteName({onSaved}:{onSaved:()=>void|Promise<void>}){
  return <main className="setup-shell"><Mark/><div className="setup-panel"><h1>What should we call you?</h1><ActionForm label="Let’s get started" onSubmit={async form=>{await request('/api/auth/update-user',{name:field(form,'name').trim()});await onSaved();}}><label>Your name<input name="name" autoComplete="given-name" required maxLength={80} pattern=".*\S.*" autoFocus/></label></ActionForm></div></main>;

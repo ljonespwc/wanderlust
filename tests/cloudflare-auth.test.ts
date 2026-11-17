@@ -78,6 +78,18 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       const request=new Request(origin+'/api/media',{method:'POST',headers:{Origin:origin,Cookie:cookie},body});
       return runtime.dispatchFetch(request.url,{method:'POST',headers:Object.fromEntries(request.headers),body:new Uint8Array(await request.arrayBuffer())});
     };
+    await t.test('contact delivers through the Worker with atomic D1 limits and honest failures',async()=>{
+      const body={name:'Visitor',email:'contact@example.test',message:'A useful question.',website:''};
+      const responses=await Promise.all(Array.from({length:6},()=>call('/api/contact',body)));
+      assert.equal(responses.filter(r=>r.status===200).length,3);
+      assert.equal(responses.filter(r=>r.status===429).length,3);
+      assert.equal(outbox.at(-1)!.to,'hello@wanderlust.day');
+      assert.equal((await call('/api/contact',{...body,email:'bad'})).status,400);
+      assert.equal((await call('/api/contact',body,'','https://wrong.test')).status,403);
+      failDelivery=true;
+      assert.equal((await call('/api/contact',{...body,email:'contact-failure@example.test'})).status,503);
+      failDelivery=false;
+    });
     await t.test('one-use magic links preserve an existing account and retire unverified credentials',async()=>{
       await cloud.batch([
         cloud.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES('owner','Original','owner@example.test',0,1,1)"),
