@@ -3,7 +3,7 @@ import {publicGet,publicUrl} from '@/lib/public-fetch';
 import type {Details,Source} from './types';
 import {blockedResearchPage} from './research-evidence';
 
-type Page = {source:Source;names:string[];text:string};
+export type StayPage = {source:Source;names:string[];text:string};
 type FetchPage = (url:string,maxBytes?:number)=>Promise<{url:string;type:string;bytes:Buffer}>;
 type StayCandidate = {title:string;category:string;url:string;reason:string;gaps:string;details:Details;sources:Source[];existingIdeaId?:string|null};
 const normalized=(s:string)=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -36,7 +36,7 @@ export function propertyKey(value:string){
  }catch{return '';}
 }
 
-function readPage(fetched:Awaited<ReturnType<FetchPage>>):Page|null{
+export function readStayPage(fetched:Awaited<ReturnType<FetchPage>>):StayPage|null{
  if(!/text\/html|application\/xhtml\+xml/i.test(fetched.type))return null;
  const $=cheerio.load(fetched.bytes.toString('utf8'));
  const names=[$('h1').first().text(),$('meta[property="og:title"]').attr('content')||'',$('title').text()].map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
@@ -61,11 +61,11 @@ export function matchesProperty(title:string,names:string[]){
 }
 
 export async function checkStaySources(sources:Source[],excluded:Source[],signal:AbortSignal,fetchPage:FetchPage=publicGet){
- const cache=new Map<string,Promise<Page|null>>();
+ const cache=new Map<string,Promise<StayPage|null>>();
  const read=(url:string)=>{
   if(!cache.has(url))cache.set(url,(async()=>{
    signal.throwIfAborted();
-   try{publicUrl(url);const page=readPage(await fetchPage(url,4_000_000));signal.throwIfAborted();return page;}
+   try{publicUrl(url);const page=readStayPage(await fetchPage(url,4_000_000));signal.throwIfAborted();return page;}
    catch(error){if(signal.aborted)throw error;return null;}
   })());
   return cache.get(url)!;
@@ -74,7 +74,7 @@ export async function checkStaySources(sources:Source[],excluded:Source[],signal
  // Resolve prior Google grounding links too, otherwise a new wrapper bypasses
  // deduplication. Direct saved property URLs need no extra request.
  const redirects=excluded.filter(s=>{try{return new URL(s.url).hostname==='vertexaisearch.cloud.google.com';}catch{return false;}}).slice(0,20);
- const pages=new Map<number,Page>();
+ const pages=new Map<number,StayPage>();
  const tasks=[...sources.slice(0,12).map((s,index)=>async()=>{const page=await read(s.url);if(page)pages.set(index,page);}),
   ...redirects.map(s=>async()=>{const page=await read(s.url);if(page)blocked.add(propertyKey(page.source.url));})];
  for(let n=0;n<tasks.length;n+=4){signal.throwIfAborted();await Promise.all(tasks.slice(n,n+4).map(task=>task()));}

@@ -2,6 +2,19 @@
 
 ## Current checkpoint — November 17, 2026
 
+Lodging searches now aim for four or five verified options from a wider pool.
+Sources are assigned to individual properties, checked one per property before
+alternatives, and cached within a 32-page request budget. If fewer than four
+qualify, one replacement pass can add alternatives; the normal three model calls
+are capped at five. More-like-this searches exclude parent properties as well as
+saved/dismissed stays. Final descriptions cannot silently shrink the verified
+shortlist or change its names/URLs. Existing identity, private-URL, duplicate,
+quote and availability safeguards remain. Mixed-category research, day planning,
+comparisons and extraction retain their existing flow. No schema/dependency
+changes. Both exact Tokyo and More-like-this live-model checks returned four
+verified options in three calls. Verify both browser paths on staging before
+promoting the exact tested commit to production.
+
 Scout lodging discovery now follows guide-based research with at most one
 grounded property-page search before formatting results. Property sources are
 prioritized within the existing 12-page fetch budget. Full property identity

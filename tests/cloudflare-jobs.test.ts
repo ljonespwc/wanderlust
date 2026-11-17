@@ -18,17 +18,18 @@ test('Scout runs independently in queue events with durable D1 leases and schedu
   }}]});
   assert.ok(!Object.values(bundle.metafile.outputs).some(output=>Object.entries(output.inputs).some(([name,input])=>input.bytesInOutput>0&&(name==='src/lib/db.ts'||name.includes('better-sqlite3')))));
   let calls=0,holdNext=false,entered=()=>{},release=()=>{},held=Promise.resolve(),failNext=0,stayMode=false;
-  const stayPrompts:string[]=[];
+  const stayPrompts:string[]=[],hotelNames=['Cedar Hotel Tokyo','Maple Hotel Tokyo','Pine Hotel Tokyo','Birch Hotel Tokyo','Elm Hotel Tokyo'];
   const runtime=new Miniflare(convertV4MiniflareOptions({modules:true,compatibilityDate:'2026-11-14',compatibilityFlags:['nodejs_compat','global_fetch_strictly_public'],script:bundle.outputFiles[0].text,d1Databases:['DB'],r2Buckets:['UPLOADS'],queueProducers:{SCOUT_QUEUE:'scout'},queueConsumers:{scout:{maxBatchSize:1,maxBatchTimeout:0,maxRetries:3,retryDelay:60}},bindings:{WANDERLUST_JOBS_ENABLED:'true',GEMINI_API_KEY:'synthetic-never-sent'},outboundService:async request=>{
-    if(new URL(request.url).hostname==='example.com')return new Response(stayMode?`<html><title>${new URL(request.url).pathname==='/cedar'?'Cedar Hotel Tokyo - Official Website':'Best hotels in Tokyo'}</title><body><main>${'Cedar Hotel Tokyo has a pool and a restaurant near the station. '.repeat(8)}</main></body></html>`:'<html><title>River walk</title><body><main>'+('A synthetic riverside walking route in Porto with an official visitor page. '.repeat(8))+'</main></body></html>',{headers:{'Content-Type':'text/html'}});
+    if(new URL(request.url).hostname==='example.com')return new Response(stayMode?`<html><title>${hotelNames[Number(new URL(request.url).pathname.slice(1))]||'Best hotels in Tokyo'} - Official Website</title><body><main>${'Cedar Hotel Tokyo has a pool and a restaurant near the station. '.repeat(8)}</main></body></html>`:'<html><title>River walk</title><body><main>'+('A synthetic riverside walking route in Porto with an official visitor page. '.repeat(8))+'</main></body></html>',{headers:{'Content-Type':'text/html'}});
     assert.equal(new URL(request.url).hostname,'generativelanguage.googleapis.com');assert.equal(request.headers.get('x-goog-api-key'),'synthetic-never-sent');calls++;
     if(holdNext){holdNext=false;entered();await held;}
     if(failNext){const status=failNext;failNext=0;return Response.json({error:{code:status,message:'Synthetic provider failure',status:'UNAVAILABLE'}},{status});}
     const body=await request.json() as {tools?:unknown;contents?:{parts?:{text?:string}[]}[];systemInstruction?:{parts?:{text?:string}[]};generationConfig?:{responseMimeType?:string;responseSchema?:{properties?:{title?:unknown}}}},format=body.generationConfig?.responseMimeType==='application/json';
     if(stayMode){
       const prompt=body.contents?.[0].parts?.[0].text||'';stayPrompts.push(prompt);
-      const verification=prompt.includes('LODGING PROPERTY VERIFICATION:'),uri=verification?'https://example.com/cedar':'https://example.com/tokyo-guide';
-      return Response.json({candidates:[{content:{role:'model',parts:[{text:format?JSON.stringify({summary:'A hotel to consider',candidates:[{title:'Cedar Hotel Tokyo',category:'stay',location:'Tokyo',reason:'A pool and restaurant near the station. Available for $200 per night.',sourceIndices:[0],details:[{key:'price',value:'200'},{key:'currency',value:'USD'},{key:'priceBasis',value:'per night'}],gaps:'',existingIdeaId:null}]}):'Cedar Hotel Tokyo is a named possibility with a pool and restaurant.'}]},...(!format?{groundingMetadata:{groundingChunks:[{web:{title:verification?'Cedar Hotel Tokyo':'Tokyo hotel guide',uri}}]}}:{})}]});
+      const assignment=prompt.includes('PROPERTY SOURCE ASSIGNMENT:');
+      const text=assignment?JSON.stringify({properties:hotelNames.map((title,i)=>({title,location:'Tokyo',sourceIndices:[i]}))}):format?JSON.stringify(Object.fromEntries(hotelNames.map((_,i)=>[`property${i}`,{reason:'A pool and restaurant near the station. Available for $200 per night.',gaps:''}]))):'Five named hotels in Tokyo with a pool and restaurant.';
+      return Response.json({candidates:[{content:{role:'model',parts:[{text}]},...(!format?{groundingMetadata:{groundingChunks:hotelNames.map((title,i)=>({web:{title,uri:`https://example.com/${i}`}}))}}:{})}]});
     }
     return Response.json({candidates:[{content:{role:'model',parts:[{text:format?JSON.stringify({summary:'Synthetic possibilities',candidates:[{title:'River walk',category:'activity',location:'Porto',reason:'Synthetic proposal',sourceIndices:[0],details:[],gaps:'',existingIdeaId:null}]}):'Synthetic research about a river walk.'}]},...(!format?{groundingMetadata:{groundingChunks:[{web:{title:'River walk',uri:'https://example.com/synthetic-walk'}}]}}:{})}]});
   }}));
@@ -79,18 +80,18 @@ test('Scout runs independently in queue events with durable D1 leases and schedu
       await db.exec(`CREATE TRIGGER reject_ready_activity BEFORE INSERT ON activity WHEN NEW.entity_id='${id}' AND NEW.kind='scout_ready' BEGIN SELECT RAISE(ABORT,'synthetic result rollback'); END`);
       try{await deliver(id);assert.equal((await job(id))!.status,'failed');assert.equal(await db.prepare('SELECT count(*) n FROM ai_candidates WHERE job_id=?').bind(id).first('n'),0);assert.equal(await db.prepare("SELECT count(*) n FROM activity WHERE entity_id=? AND kind='scout_ready'").bind(id).first('n'),0);assert.equal(await db.prepare("SELECT count(*) n FROM activity WHERE entity_id=? AND kind='scout_failed'").bind(id).first('n'),1);}finally{await db.exec('DROP TRIGGER reject_ready_activity');}
     });
-    await t.test('Tokyo hotel discovery follows guides to fetched property pages without saving ideas or quote claims',async()=>{
+    await t.test('Tokyo hotel shortlist verifies five distinct properties without saving ideas or quote claims',async()=>{
       stayMode=true;stayPrompts.length=0;const before=calls;
       try{
         const response=await post({action:'createJob',data:{trip_id:'jobs-trip',kind:'research',brief:'Find stays in Popular neighborhood of Tokyo. Nice hotel with lots of amenities. Great walking to very popular areas and to transit.',scout:{category:'stay',area:'Popular neighborhood of Tokyo'}}});
         const id=(await response.json() as {jobId:string}).jobId;await until(id,'ready');
         const results=(await db.prepare('SELECT title,url,reason,details FROM ai_candidates WHERE job_id=?').bind(id).all()).results;
         assert.equal(calls,before+3);assert.equal(stayPrompts.length,3);
-        assert.match(stayPrompts[1],/LODGING PROPERTY VERIFICATION/);assert.match(stayPrompts[1],/Popular neighborhood of Tokyo/);
-        assert.equal(results.length,1);assert.equal(results[0].title,'Cedar Hotel Tokyo');assert.equal(results[0].url,'https://example.com/cedar');
+        assert.match(stayPrompts[1],/PROPERTY SOURCE ASSIGNMENT/);assert.match(stayPrompts[1],/Popular neighborhood of Tokyo/);
+        assert.equal(results.length,5);assert.equal(new Set(results.map(r=>r.title)).size,5);assert.equal(results[0].title,'Cedar Hotel Tokyo');assert.equal(results[0].url,'https://example.com/0');
         assert.equal(results[0].reason,'A pool and restaurant near the station.');assert.deepEqual(JSON.parse(String(results[0].details)),{});
         assert.equal(await db.prepare('SELECT count(*) n FROM ideas').first('n'),0);
-        const usage=JSON.parse(String(await db.prepare('SELECT usage FROM ai_jobs WHERE id=?').bind(id).first('usage')));assert.ok(usage.stayVerification);
+        const usage=JSON.parse(String(await db.prepare('SELECT usage FROM ai_jobs WHERE id=?').bind(id).first('usage')));assert.ok(usage.assignment);
       }finally{stayMode=false;}
     });
     await t.test('provider failures are bounded and revoked memberships prevent new research',async()=>{
