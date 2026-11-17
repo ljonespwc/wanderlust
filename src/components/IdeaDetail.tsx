@@ -2,7 +2,7 @@
 import {dayLabel} from '@/lib/day-order';
 import { useEffect,useRef,useState } from 'react';
 import { ExternalLink,MapPin,Pencil,Sparkles,Star,CalendarDays,Utensils } from 'lucide-react';
-import { ActionForm,field,type Act } from './shared';
+import { ActionForm,Avatar,field,type Act } from './shared';
 import {IdeaPhoto} from './IdeaPhoto';
 import {TrainVisual,TrainForm} from './Trains';
 import {FlightVisual,FlightForm} from './Flights';
@@ -85,7 +85,10 @@ export function IdeaDetail({idea,state,act,refresh,onClose,onJob,onDining,onDay,
  </div></section>
  {!transport&&!restaurant?<button className="text-button detail-nearby" disabled={passed} onClick={onDining}><Utensils size={18}/>Find food nearby</button>:null}
  {state.jobs.some(j=>j.dining?.idea_id===idea.id)?<section className="context-history"><h3>Places to eat nearby</h3>{state.jobs.filter(j=>j.dining?.idea_id===idea.id).map(j=><button className="text-button" key={j.id} onClick={()=>onJob(j.id)}>{j.dining!.area} · {j.status}</button>)}</section>:null}
- <section className="comments"><h3>Anything to add?</h3><MotionList className="comment-list">{state.comments.filter(c=>c.idea_id===idea.id).map(c=><div className="comment" data-motion-key={c.id} key={c.id}><strong>{state.people.find(p=>p.id===c.user_id)?.name}</strong><p>{c.body}</p><time>{new Date(c.created_at).toLocaleDateString()}</time></div>)}</MotionList><ActionForm draftKey={`${state.user.id}:comment:${idea.id}`} resetOnSuccess label="Add comment" onSubmit={async f=>{await act('comment',{idea_id:idea.id,body:field(f,'body')});}}><label className="sr-only" htmlFor="comment-body">Your comment</label><textarea id="comment-body" name="body" placeholder="What do you think?" rows={2} required maxLength={4000}/></ActionForm></section>
+ <section className="comments"><h3>Anything to add?</h3><MotionList className="comment-list">{state.comments.filter(c=>c.idea_id===idea.id).map(c=>{
+  const person=state.people.find(p=>p.id===c.user_id)||{id:c.user_id,name:'Trip member'},created=new Date(c.created_at);
+  return <div className="comment" data-motion-key={c.id} key={c.id}><span className="comment-avatar"><Avatar person={person}/></span><div className="comment-content"><div className="comment-meta"><strong>{person.name}</strong><time dateTime={c.created_at} title={created.toLocaleString(undefined,{dateStyle:'full',timeStyle:'long'})}>{created.toLocaleDateString()} · {created.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}</time></div><p>{c.body}</p></div></div>;
+ })}</MotionList><ActionForm draftKey={`${state.user.id}:comment:${idea.id}`} resetOnSuccess label="Add comment" onSubmit={async f=>{await act('comment',{idea_id:idea.id,body:field(f,'body')});}}><label className="sr-only" htmlFor="comment-body">Your comment</label><textarea id="comment-body" name="body" placeholder="What do you think?" rows={2} required maxLength={4000}/></ActionForm></section>
  </>}</div>{scheduling&&!passed?<ScheduleIdea state={state} act={act} ideas={[idea]} ideaId={idea.id} onClose={backToIdea} onSaved={backToIdea}/>:null}</Workspace>;
 }
 
