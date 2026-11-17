@@ -1,18 +1,9 @@
 'use client';
 import {useState} from 'react';
-import {BedDouble,Plane,TrainFront,Compass,Footprints,Mountain,Utensils,Sun} from 'lucide-react';
+import {categoryStyle} from './category-style';
+export {categoryStyle} from './category-style';
 import type {Category,Idea} from '@/lib/types';
 
-export const categoryStyle={
- stay:{label:'Stay',heading:'Places to stay',Icon:BedDouble},
- flight:{label:'Flight',heading:'Flights',Icon:Plane},
- train:{label:'Train',heading:'Trains',Icon:TrainFront},
- activity:{label:'Activity',heading:'Things to do',Icon:Compass},
- tour:{label:'Tour',heading:'Tours',Icon:Footprints},
- hike:{label:'Hike',heading:'Hikes & walks',Icon:Mountain},
- food:{label:'Food',heading:'Places to eat',Icon:Utensils},
- other:{label:'Other',heading:'A little of everything',Icon:Sun}
-};
 export const boardCategories:Category[]=['stay','flight','activity','hike','tour','food','other'];
 export function CategoryLabel({category}:{category:Category}){const {Icon,label}=categoryStyle[category];return <span className={`idea-category category-${category}`}><Icon size={19} aria-hidden="true"/>{label}</span>;}
 

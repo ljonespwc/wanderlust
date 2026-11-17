@@ -776,7 +776,7 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 .idea-capture-form textarea{field-sizing:content;min-height:100px;max-height:420px}
 
 /* Train journeys use the existing booking card with room for station names. */
-.train-visual{background:#eef8f5}.train-visual .flight-meta>span:first-child{display:flex;align-items:center;gap:8px}.train-visual .flight-route{grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr)}.train-visual .flight-route strong{font-size:25px;line-height:1.25;overflow-wrap:anywhere}.train-visual .flight-route-mark{color:#387c6b}.train-visual .flight-route-mark>svg:last-child{display:block}.category-train{color:var(--teal)}
+.train-visual{background:#eef8f5}.train-visual .flight-meta>span:first-child{display:flex;align-items:center;gap:8px}.train-visual .flight-route{grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr)}.train-visual .flight-route strong{font-size:25px;line-height:1.25;overflow-wrap:anywhere}.train-visual .flight-route-mark{color:#387c6b}.train-visual .flight-route-mark>svg:last-child{display:block}.category-train{--category-color:#387c6b;--category-tint:#eef8f5;color:var(--teal)}
 @media(max-width:600px){.train-visual .flight-route strong{font-size:20px}.plan-create-actions{flex-wrap:wrap}}
 
 /* Scout photos reuse private saved media; the card never calls a photo provider. */

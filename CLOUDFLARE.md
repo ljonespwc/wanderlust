@@ -2,6 +2,17 @@
 
 ## Current checkpoint — November 16, 2026
 
+Plan, shared itineraries and owner previews now reuse the same compact category
+circles and count logic. Flights and trains have their own indicators and never
+add to the stop total; travel-only days omit the zero-stop label. Shared calendar
+badges include weekdays. Recipient summaries are calculated after sharing filters,
+so excluded items, hidden travel and hidden dates do not leak through the row.
+Hover labels and screen-reader descriptions identify each category and quantity.
+No migration, new dependency or saved-trip change. Typecheck, all 451 tests, Node
+and Cloudflare builds passed; local Chrome verified filtered preview/recipient
+parity, train-only days, keyboard expansion and desktop/narrow layouts. Verify
+the exact commit on staging before promoting the same commit to production.
+
 Shared-planning messaging now appears in the shared itinerary footer and owner
 preview, the existing onboarding introduction, and an empty trip's Ideas board.
 The footer shows partner, parents and friends examples; Start your own trip keeps
