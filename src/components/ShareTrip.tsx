@@ -5,8 +5,8 @@ import {ActionForm,Avatar,Dialog,field,request} from './shared';
 import type {Person,Trip} from '@/lib/types';
 import styles from './ShareTrip.module.css';
 type Shared={emailReady:boolean;owner:boolean;members:(Person&{role:string})[];invitations:{id:string;email:string;expires_at:string}[]};
-export function ShareTrip({trip,onClose,onChanged,onPublic,canShare}:{trip:Trip;onClose:()=>void;onChanged:()=>Promise<void>;onPublic:()=>void;canShare:boolean}){
- const [mode,setMode]=useState<'choose'|'invite'>(canShare?'choose':'invite');
+export function ShareTrip({trip,onClose,onChanged,onPublic,canShare,initialMode='choose'}:{trip:Trip;onClose:()=>void;onChanged:()=>Promise<void>;onPublic:()=>void;canShare:boolean;initialMode?:'choose'|'invite'}){
+ const [mode,setMode]=useState<'choose'|'invite'>(canShare?initialMode:'invite');
  const emailRef=useRef<HTMLInputElement>(null),copyRef=useRef<HTMLButtonElement>(null);
  const [emailed,setEmailed]=useState(false);
  const [data,setData]=useState<Shared|null>(null),[link,setLink]=useState(''),[invitedEmail,setInvitedEmail]=useState(''),[copied,setCopied]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[removing,setRemoving]=useState<{action:'remove'|'revoke';id:string;name:string}|null>(null);

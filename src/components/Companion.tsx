@@ -1,7 +1,7 @@
 'use client';
 import {isTransportCategory} from '@/lib/types';
 import { useEffect,useState } from 'react';
-import { ArrowRight,Bell,CalendarDays,Compass,Check,ChevronRight,Heart,LayoutGrid,Map,Settings as SettingsIcon,Settings2,Sparkles,X } from 'lucide-react';
+import { ArrowRight,Bell,CalendarDays,Compass,Check,ChevronRight,Heart,LayoutGrid,Map,Settings as SettingsIcon,Settings2,Sparkles,Users,X } from 'lucide-react';
 import {MotionList,useChangePulse} from './Delight';
 import { Dialog,Image,request,type Act } from './shared';
 import { NotificationSettings } from './Notifications';
@@ -39,9 +39,9 @@ export function CompanionPanelView({panel,state,act,onClose,onPanel,onFollow,onG
 }
 function TripOverview(){
  return <div className="welcome-sections">
-  <div className="welcome-section ideas"><LayoutGrid size={27}/><h3>Ideas</h3><p>Save your own finds and Scout’s suggestions.</p></div>
-  <div className="welcome-section scout"><Sparkles size={27}/><h3>Scout</h3><p>Find places and possibilities that feel like you.</p></div>
-  <div className="welcome-section plan"><CalendarDays size={27}/><h3>Plan</h3><p>Put ideas into days. Move things around.</p></div>
+  <div className="welcome-section ideas"><LayoutGrid size={27}/><h3>Ideas</h3><p>Bring everyone’s finds together. See what each person loves.</p></div>
+  <div className="welcome-section scout"><Sparkles size={27}/><h3>Scout</h3><p>Find places that fit the trip you have in mind.</p></div>
+  <div className="welcome-section plan"><CalendarDays size={27}/><h3>Plan</h3><p>Turn favourites into days you can shape together.</p></div>
  </div>;
 }
 export function ContextGuide({kind,act}:{kind:'reactions'|'plan'|'scout';act:Act}){
@@ -64,8 +64,10 @@ export function CompanionCard({state,view,act,onPanel,onFollow,showInvitations=t
  function save(data:unknown,after?:()=>void){setBusy(true);void act('guide',data).then(after).catch(()=>{}).finally(()=>setBusy(false));}
  if(g.mode==='active')return <section className="welcome-intro no-print" aria-label="Welcome to Wanderlust">
   <button className="icon-button card-close" aria-label="Dismiss introduction" disabled={busy} onClick={()=>save({mode:'paused',travelStyleAsked:true})}><X size={20}/></button>
-  <h2>A little inspiration. An actual plan.</h2>
+  <h2>A little inspiration. A plan you make together.</h2>
+  <p className="welcome-together-intro">A getaway with your partner. A dream trip for your parents. A few days with friends.</p>
   <TripOverview/>
+  <div className="welcome-together"><Users size={32} strokeWidth={1.6} aria-hidden="true"/><div><h3>Invite your people when you’re ready.</h3><p>Everyone can add ideas and react. Your other trips stay private.</p></div></div>
   <div className="welcome-style"><span className="welcome-style-icon"><Compass size={29}/></span><div><h3>{state.travelStyle.updatedAt?'Travel style is already here.':'First, what sounds like you?'}</h3><p>{state.travelStyle.updatedAt?'Take a look and change anything that doesn’t fit.':'Your choices help Scout find the places you’ll actually want to go.'}</p></div><button className="primary" disabled={busy} onClick={()=>save({mode:'done',travelStyleAsked:true},()=>onPanel('travel'))}>{state.travelStyle.updatedAt?'Review your travel style':'Find your travel style'}<ArrowRight size={20}/></button></div>
  </section>;
  if(showInvitations&&state.trip&&!state.travelStyle.updatedAt&&!g.travelStyleAsked)return <section className="companion-card travel-style-invite no-print"><span className="companion-symbol"><Compass size={28}/></span><div className="companion-card-copy"><h2>What sounds like you?</h2><p>Your choices help Scout find places you’ll love.</p><div className="guide-actions"><button className="text-button" disabled={busy} onClick={()=>save({travelStyleAsked:true},()=>onPanel('travel'))}>Find your travel style<ArrowRight size={18}/></button><button className="text-button" disabled={busy} onClick={()=>save({travelStyleAsked:true})}>Not now</button></div></div><button className="icon-button card-close" disabled={busy} aria-label="Dismiss travel style invitation" onClick={()=>save({travelStyleAsked:true})}><X size={20}/></button></section>;

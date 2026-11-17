@@ -794,3 +794,16 @@ body{font-size:18px}.masthead{padding:22px 22px 15px}.wordmark img{width:210px}.
 .sign-in-context{max-width:30rem;color:var(--muted);line-height:1.6;margin:0 0 1.5rem}.trip-optional{margin-top:12px}.trip-optional summary{cursor:pointer;font-weight:700;margin-bottom:16px}.trip-optional summary span{font-weight:400}.trip-optional[open]{display:grid;gap:16px}
 
 .app-footer a{font-size:14px;color:var(--muted)}
+
+/* Shared planning: onboarding and the first empty Ideas board. */
+.welcome-intro>h2{font-size:clamp(28px,2.5vw,36px);margin-bottom:14px}
+.welcome-together-intro{font-size:19px;color:var(--muted);line-height:1.55;margin-bottom:26px}
+.welcome-together{display:flex;align-items:center;gap:22px;padding:24px;border-radius:18px;background:#f2edff;margin-top:22px}
+.welcome-together>svg{color:#7545df;flex-shrink:0}.welcome-together h3{font-size:22px;letter-spacing:-.5px}.welcome-together p{font-size:17px;color:var(--muted);margin-top:7px;line-height:1.5}
+.welcome-together+.welcome-style{margin-top:22px}
+.planning-invite{display:flex;align-items:center;gap:24px;background:#f4efff;border-radius:18px;padding:26px 28px;margin:0 auto 35px;max-width:1200px;text-align:left}
+.planning-invite-icon{color:#7545df;flex-shrink:0}.planning-invite>div{flex:1;min-width:0}.planning-invite h3{font-size:23px;letter-spacing:-.5px}.planning-invite p{font-size:16px;line-height:1.5;color:var(--muted);margin-top:8px}
+.planning-invite .secondary{background:transparent;border:1.5px solid #7545df;color:#6734c9;box-shadow:none;flex-shrink:0;font-size:16px;padding:13px 16px;white-space:nowrap}
+.planning-invite .secondary:hover{background:#eae0ff}
+@media(max-width:1000px){.planning-invite{flex-wrap:wrap;gap:16px}.planning-invite>div{flex-basis:calc(100% - 60px)}.planning-invite .secondary{margin-left:54px}}
+@media(max-width:600px){.welcome-intro>h2{font-size:26px}.welcome-together-intro{font-size:17px;margin-bottom:20px}.welcome-together{padding:20px;align-items:flex-start;gap:14px}.welcome-together h3{font-size:20px}.welcome-together p{font-size:16px}.planning-invite{padding:22px 20px;gap:15px;margin-bottom:25px}.planning-invite-icon{width:30px;height:30px}.planning-invite h3{font-size:21px}.planning-invite>div{flex-basis:calc(100% - 45px)}.planning-invite .secondary{margin:3px 0 0;width:100%;white-space:normal}.board-empty h2{font-size:29px}}

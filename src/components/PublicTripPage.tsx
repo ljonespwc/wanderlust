@@ -1,4 +1,4 @@
-import {BedDouble,Plane,TrainFront,Compass,Footprints,Mountain,Utensils,Sun,MapPin,ArrowRight,ChevronDown} from 'lucide-react';
+import {BedDouble,Plane,TrainFront,Compass,Footprints,Mountain,Utensils,Sun,MapPin,ArrowRight,ChevronDown,HeartHandshake,Gift,Users} from 'lucide-react';
 import {pagePhotos,type PublicTripPage as Page,type PageIdea} from '@/lib/trip-page-view';
 import {TripPagePhoto} from './TripPagePhoto';
 import styles from './TripPage.module.css';
@@ -53,9 +53,21 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
    {day.ideas.length?<div className={styles.stops}>{day.ideas.map(stop)}</div>:null}
   </Container>;})}</div>
   {!days.length&&!page.stays.length&&!flights.length?<p className={styles.empty}>A little room for plans.</p>:null}
-  <footer className={styles.footer}><div className={styles.footerBrand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></div><div className={styles.footerCopy}><h2>Something to look forward to!</h2><p>Find your kind of places. Turn them into a trip.</p>
-   {signupEnabled?<a href="/app?new=trip" className={styles.signup} target={preview?'_blank':undefined} rel={preview?'noopener noreferrer':undefined}>Plan your own trip<ArrowRight size={18} aria-hidden="true"/></a>:<button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Plan your own trip<ArrowRight size={18} aria-hidden="true"/></button>}
-  </div></footer>
+  <footer className={styles.footer}>
+   <div className={styles.footerBrand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></div>
+   <h2>Something to look forward to.<span>Together.</span></h2>
+   <p className={styles.footerIntro}>Bring your people and your ideas into one plan.</p>
+   <ul className={styles.planningExamples}>
+    <li><HeartHandshake size={36} strokeWidth={1.6} aria-hidden="true"/><h3>With your partner</h3><p>A getaway that feels like both of you.</p></li>
+    <li><Gift size={36} strokeWidth={1.6} aria-hidden="true"/><h3>For your parents</h3><p>Build a trip around what they love.</p></li>
+    <li><Users size={36} strokeWidth={1.6} aria-hidden="true"/><h3>With friends</h3><p>Give the group chat a plan.</p></li>
+   </ul>
+   <p className={styles.footerPossibilities}>A family reunion. A birthday weekend away. Your people, your kind of trip.</p>
+   <div className={styles.footerAction}>
+    {signupEnabled?<a href="/app?new=trip" className={styles.signup} target={preview?'_blank':undefined} rel={preview?'noopener noreferrer':undefined}>Start your own trip<ArrowRight size={20} aria-hidden="true"/></a>:<button type="button" className={styles.signup} disabled title="Public signup is coming soon.">Start your own trip<ArrowRight size={20} aria-hidden="true"/></button>}
+    <p>Invite people when you’re ready.</p>
+   </div>
+  </footer>
   {credits.length?<details className={styles.credits}><summary>Photo credits</summary><ul>{credits.map(p=><li key={p.id}>{p.credit||'Photo'}{p.source?<a href={p.source} target="_blank" rel="noreferrer noopener">{new URL(p.source).hostname.replace(/^www\./,'')}</a>:null}{p.license?<a href={p.license} target="_blank" rel="noreferrer noopener">License</a>:null}</li>)}</ul></details>:null}
  </div></Root>;
 }

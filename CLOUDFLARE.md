@@ -2,6 +2,18 @@
 
 ## Current checkpoint — November 16, 2026
 
+Shared-planning messaging now appears in the shared itinerary footer and owner
+preview, the existing onboarding introduction, and an empty trip's Ideas board.
+The footer shows partner, parents and friends examples; Start your own trip keeps
+its `/app?new=trip` destination. The optional empty-trip invitation opens the
+existing invite dialog directly, only for a solo owner without pending invitations,
+and stays hidden during active onboarding. Scout remains the primary action.
+No schema, dependency, sharing permission or saved-trip change is required.
+Typecheck, all 445 tests, Node and Cloudflare builds passed. Local desktop/390px
+checks verified the footer CTA, preview parity, travel-style entry, Scout entry,
+and invitation/reminder behavior with intercepted local email. The owner reviewed
+and approved all three screens. Verify the exact commit on staging before promotion.
+
 The Plan Ideas sidebar is now 420px on large desktop screens. The existing
 310px sidebar at 1200px and below, stacked layout below 1050px, typography,
 photos, gap and all Plan behavior remain unchanged. This is a one-line CSS
