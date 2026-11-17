@@ -1,15 +1,18 @@
 import {BedDouble,Plane,MapPin,ArrowRight,ChevronDown,HeartHandshake,Gift,Users} from 'lucide-react';
-import {pagePhotos,type PublicTripPage as Page,type PageIdea} from '@/lib/trip-page-view';
+import {pagePhotos,featuredDayStop,type PublicTripPage as Page,type PageIdea} from '@/lib/trip-page-view';
 import {TripPagePhoto} from './TripPagePhoto';
 import {categoryStyle} from './category-style';
 import {DayCategorySummary} from './DayCategorySummary';
 import {daySummary} from '@/lib/day-summary';
 import styles from './TripPage.module.css';
 
-function date(value:string,part:'month'|'day'|'weekday'|'full'='full'){
- return new Intl.DateTimeFormat('en-CA',{...(part==='weekday'?{weekday:'short' as const}:part==='month'?{month:'short' as const}:part==='day'?{day:'numeric' as const}:{month:'short' as const,day:'numeric' as const}),timeZone:'UTC'}).format(new Date(value+'T12:00:00Z'));
+function date(value:string){
+ return new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(value+'T12:00:00Z'));
 }
 function flightTime(value:string){return value?`${date(value.slice(0,10))} · ${value.slice(11,16)}`:'';}
+function dayDate(value:string,weekday=false){
+ return new Intl.DateTimeFormat('en-US',{...(weekday?{weekday:'long' as const}:{month:'long' as const,day:'numeric' as const}),timeZone:'UTC'}).format(new Date(value+'T12:00:00Z'));
+}
 
 export function PublicTripPage({page,mediaBase='/api/media',preview=false,signupEnabled=false}:{page:Page;mediaBase?:string;preview?:boolean;signupEnabled?:boolean}){
  const Root=preview?'div':'main';
@@ -47,10 +50,23 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
    {idea.caption?<p className={styles.caption}>{idea.caption}</p>:null}
   </article>)}</div></details>:null}
   {page.stays.length?<details className={styles.stays}><summary><BedDouble size={20}/><span>Places to stay</span><ChevronDown size={18}/></summary><div>{page.stays.map(stop)}</div></details>:null}
-  <div className={styles.days}>{days.map(day=>{const Container=day.ideas.length?'details':'section',Heading=day.ideas.length?'summary':'header';return <Container key={day.number} className={styles.day}>
+  <div className={styles.days}>{days.map(day=>{
+   const {featured,moreStops}=featuredDayStop(day.ideas);
+   const travelLabel=(['flight','train'] as const).flatMap(category=>{const count=day.summary.counts[category];return count?[`${count} ${category}${count===1?'':'s'}`]:[];}).join(' · ');
+   const title=day.title||featured?.title|| (day.summary.travel?'Travel day':'');
+   const Container=day.ideas.length?'details':'section',Heading=day.ideas.length?'summary':'header';
+   return <Container key={day.number} className={styles.day}>
    <Heading className={styles.dayHeading}>
-    {day.date?<time className={styles.calendar} dateTime={day.date}><span>{date(day.date,'weekday')} · {date(day.date,'month')}</span><strong>{date(day.date,'day')}</strong></time>:null}
-    <div className={styles.dayTitle}><div className={styles.dayCopy}>{day.title?<h2>{day.title}</h2>:null}<DayCategorySummary summary={day.summary}/></div>{day.summary.stops?<span className={styles.stopCount}>{day.summary.stops} {day.summary.stops===1?'stop':'stops'}</span>:null}</div>
+    {day.date?<time className={styles.dayDate} dateTime={day.date}><span>{dayDate(day.date,true)}</span><strong>{dayDate(day.date)}</strong></time>:null}
+    {featured?.photo?<TripPagePhoto className={styles.featuredPhoto} src={image(featured.photo.id)} alt=""/>:null}
+    <div className={styles.dayCopy}>
+     {title?<h2 title={title}>{title}</h2>:null}
+     {day.title&&featured&&day.title!==featured.title?<p className={styles.featuredName} title={featured.title}>{featured.title}</p>:null}
+     {moreStops?<p className={styles.moreStops}>+{moreStops} more {moreStops===1?'stop':'stops'}</p>:null}
+     {!featured&&travelLabel?<p className={styles.travelLabel}>{travelLabel}</p>:null}
+     {!featured&&!travelLabel?<p className={styles.noPlans}>No plans shared</p>:null}
+     <DayCategorySummary summary={day.summary}/>
+    </div>
     {day.ideas.length?<ChevronDown size={19} className={styles.chevron}/>:null}
    </Heading>
    {day.ideas.length?<div className={styles.stops}>{day.ideas.map(stop)}</div>:null}

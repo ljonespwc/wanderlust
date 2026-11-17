@@ -2,6 +2,19 @@
 
 ## Current checkpoint — November 16, 2026
 
+The Share trip action now sits beside the trip title as a violet button, with
+clean wrapping for longer titles. Shared itinerary and owner preview use compact
+photo cards: a readable weekday/date, one featured stop with its existing photo,
++N more stops, and category circles. Manual day names remain. Empty days have no
+expansion arrow; unavailable thumbnails disappear without a broken-image frame.
+Summary photos, names, icons and counts are derived only from the filtered share
+data. Flights and trains remain outside stop counts. The photo setting now reads
+Show photos because it controls collapsed thumbnails as well as expanded details.
+No migration, dependency, provider lookup or saved-trip change is required.
+Typecheck, all 456 tests and both Node/Cloudflare builds passed, with desktop and
+320/390px browser checks covering empty/busy days, missing photos and saved sharing
+choices. Verify the exact staging commit before production promotion.
+
 Plan, shared itineraries and owner previews now reuse the same compact category
 circles and count logic. Flights and trains have their own indicators and never
 add to the stop total; travel-only days omit the zero-stop label. Shared calendar
