@@ -16,7 +16,7 @@ const nameKey=(value:string)=>value.normalize('NFKD').replace(/\p{M}/gu,'').toLo
 export async function researchStays({client,model,prompt,system,excluded,signal,fetchPage=publicGet}:{client:GoogleGenAI;model:string;prompt:string;system:string;excluded:Source[];signal:AbortSignal;fetchPage?:typeof publicGet}){
  const sources:Source[]=[],verified:VerifiedProperty[]=[],cache=new Map<string,Promise<StayPage|null>>();
  const blocked=new Set(excluded.map(s=>propertyKey(s.url)).filter(Boolean)),names=new Set(excluded.map(s=>nameKey(s.title)));
- const usage:Record<string,unknown>={},attempted=new Set<string>();let fetches=0;
+ const usage:Record<string,unknown>={},attempted=new Map<string,Property>();let fetches=0;
  const read=(url:string):Promise<StayPage|null>=>{
   if(cache.has(url))return cache.get(url)!;
   if(fetches>=32)return Promise.resolve(null);
@@ -31,32 +31,39 @@ export async function researchStays({client,model,prompt,system,excluded,signal,
  const redirects=excluded.filter(s=>{try{return new URL(s.url).hostname==='vertexaisearch.cloud.google.com';}catch{return false;}}).slice(0,20);
  for(let i=0;i<redirects.length;i+=4)await Promise.all(redirects.slice(i,i+4).map(async s=>{const page=await read(s.url);if(page)blocked.add(propertyKey(page.source.url));}));
  const addSources=(response:Awaited<ReturnType<GoogleGenAI['models']['generateContent']>>)=>{
-  const indices:number[]=[];
-  for(const candidate of response.candidates||[])for(const chunk of candidate.groundingMetadata?.groundingChunks||[]){
-   if(!chunk.web?.uri)continue;
-   try{publicUrl(chunk.web.uri);}catch{continue;}
-   let index=sources.findIndex(s=>s.url===chunk.web!.uri);
-   if(index<0){index=sources.length;sources.push({title:chunk.web.title||'Property source',url:chunk.web.uri});}
-   if(!indices.includes(index))indices.push(index);
+  const indices:number[]=[],passages:{text:string;sourceIndices:number[]}[]=[];
+  for(const candidate of response.candidates||[]){
+   const chunks=candidate.groundingMetadata?.groundingChunks||[];
+   for(const chunk of chunks){
+    if(!chunk.web?.uri)continue;
+    try{publicUrl(chunk.web.uri);}catch{continue;}
+    let index=sources.findIndex(s=>s.url===chunk.web!.uri);
+    if(index<0){index=sources.length;sources.push({title:chunk.web.title||'Property source',url:chunk.web.uri});}
+    if(!indices.includes(index))indices.push(index);
+   }
+   for(const support of candidate.groundingMetadata?.groundingSupports||[]){
+    const cited=(support.groundingChunkIndices||[]).map(i=>sources.findIndex(s=>s.url===chunks[i]?.web?.uri)).filter(i=>indices.includes(i));
+    if(support.segment?.text&&cited.length)passages.push({text:support.segment.text,sourceIndices:[...new Set(cited)]});
+   }
   }
-  return indices;
+  return {indices,passages};
  };
  const shortlistSystem=system.replace('Use at most five candidates;','For lodging discovery research up to eight distinct properties internally to produce four or five verified recommendations;');
- const goal=`LODGING SHORTLIST: Aim for 4–5 distinct, good options for this request, not a single recommendation. Research a pool of eight suitable properties, best matches first. Keep the latest requested location, confirmed preferences, and meaningful tradeoffs. Selected and parent ideas are inspiration, not results to repeat. Exclude these properties: ${JSON.stringify(excluded)}. Search for individual official hotel pages, tourism listings, or reputable property-specific booking/review pages. Include a primary and an alternative source for each property where possible, rather than many pages about one hotel. Guides may help discover names but are not property identity evidence. Keep branches and rental units distinct. Do not claim current prices, availability or cancellation terms. Do not pad the pool with poor matches or invent sources.`;
+ const goal=`INTERNAL HOTEL RESEARCH POOL: Find eight distinct suitable properties, best matches first. This is source gathering, NOT the final recommendation. Do not stop at four: inaccessible pages will remove some options during verification. For each property give its full name, location, concise supported amenities/fit, and citations to individual property pages. Keep the latest requested location, confirmed preferences, and meaningful tradeoffs. Selected and parent ideas are inspiration, not results to repeat. Exclude these properties: ${JSON.stringify(excluded)}. Search for individual official hotel pages, tourism listings, or reputable property-specific booking/review pages. Include a primary and an alternative source for each property where possible, rather than many pages about one hotel. Guides may help discover names but are not property identity evidence. Keep branches and rental units distinct. Do not claim current prices, availability or cancellation terms. Return fewer only if there are genuinely fewer suitable properties; do not pad with poor matches or invent sources.`;
  // Three model calls normally: discovery, source assignment, final descriptions.
  // At most one replacement pass adds two calls if fewer than four are verified.
  for(let pass=0;pass<2;pass++){
   if(pass&&verified.length>=4)break;
-  const followup=pass?`\nREPLACEMENT SEARCH: Only ${verified.length} properties have usable fetched evidence. Keep these: ${JSON.stringify(verified.map(v=>v.title))}. Find other good matches, or alternative property pages for these unverified names: ${JSON.stringify([...attempted].filter(n=>!names.has(n)))}. Do not reuse the URLs already attempted: ${JSON.stringify([...cache.keys()])}. Search tourism/property directories when official sites cannot be read. Return up to eight new options to complete the shortlist.`:'';
+  const followup=pass?`\nREPLACEMENT SEARCH: Only ${verified.length} properties have usable fetched evidence. Those are already retained; DO NOT research or return them again: ${JSON.stringify(verified.map(v=>v.title))}. Research a fresh pool of up to eight OTHER suitable properties to complete the shortlist. Previously unverified names may be included only with alternative property pages: ${JSON.stringify([...attempted.values()].filter(p=>!names.has(nameKey(p.title))).map(p=>p.title))}. Do not reuse the URLs already attempted: ${JSON.stringify([...cache.keys()])}. Search tourism/property directories when official sites cannot be read. All original exclusions still apply. Output only the new research, not the combined shortlist.`:'';
   try{
-   const discovery=await client.models.generateContent({model,contents:`${prompt}\n${goal}${followup}`,config:{systemInstruction:shortlistSystem,tools:[{googleSearch:{}}],thinkingConfig:{thinkingLevel:ThinkingLevel.LOW},maxOutputTokens:6000,abortSignal:signal}});
+   const discovery=await client.models.generateContent({model,contents:`${prompt}\n${goal}${followup}`,config:{systemInstruction:shortlistSystem,tools:[{googleSearch:{}}],thinkingConfig:{thinkingLevel:ThinkingLevel.MEDIUM},maxOutputTokens:6000,abortSignal:signal}});
    usage[pass?'replacementResearch':'research']=discovery.usageMetadata||{};
-   const indices=addSources(discovery);
+   const {indices,passages}=addSources(discovery);
    if(!indices.length||!discovery.text)continue;
-   const assignment=await client.models.generateContent({model,contents:`${prompt}\n${goal}\nPROPERTY SOURCE ASSIGNMENT: Extract up to eight distinct properties from this research, in preference order. For each, use its complete property name and location. Assign at most three of the supplied source indices: the best individual property page first, then alternatives on other sites. Never assign an unrelated property, city guide, hotel list, generic chain homepage, or a guessed URL. Do not omit other suitable properties merely because one has many citations. Do not repeat the already verified properties: ${JSON.stringify(verified.map(v=>v.title))}.\nRESEARCH:\n${discovery.text}\nSOURCES:\n${JSON.stringify(indices.map(index=>({index,...sources[index]})))}`,config:{systemInstruction:shortlistSystem,responseMimeType:'application/json',responseSchema:poolResponse,thinkingConfig:{thinkingLevel:ThinkingLevel.LOW},maxOutputTokens:2500,abortSignal:signal}});
+   const assignment=await client.models.generateContent({model,contents:`${prompt}\n${goal}\nPROPERTY SOURCE ASSIGNMENT: Extract up to eight distinct properties from this research, in preference order. For each, use its complete property name and location. Assign at most three of the supplied source indices: the best individual property page first, then alternatives on other sites. Never assign an unrelated property, city guide, hotel list, generic chain homepage, or a guessed URL. Use CITED PASSAGES to map the research to source indices; a domain name alone does not identify a hotel. Do not omit other suitable properties merely because one has many citations. Do not repeat the already verified properties: ${JSON.stringify(verified.map(v=>v.title))}.\nRESEARCH:\n${discovery.text}\nSOURCES:\n${JSON.stringify(indices.map(index=>({index,...sources[index]})))}\nCITED PASSAGES:\n${JSON.stringify(passages)}`,config:{systemInstruction:shortlistSystem,responseMimeType:'application/json',responseSchema:poolResponse,thinkingConfig:{thinkingLevel:ThinkingLevel.LOW},maxOutputTokens:2500,abortSignal:signal}});
    usage[pass?'replacementAssignment':'assignment']=assignment.usageMetadata||{};
    const seen=new Set(names),pool=poolSchema.parse(JSON.parse(assignment.text||'')).properties.filter(p=>{
-    const key=nameKey(p.title);if(seen.has(key))return false;seen.add(key);attempted.add(key);
+    const key=nameKey(p.title);if(seen.has(key))return false;seen.add(key);attempted.set(key,p);
     p.sourceIndices=[...new Set(p.sourceIndices)].filter(index=>indices.includes(index));return p.sourceIndices.length>0;
    });
    // Everyone gets a first source before any property consumes its alternatives.
@@ -71,6 +78,23 @@ export async function researchStays({client,model,prompt,system,excluded,signal,
    }
    for(const [index,page] of [...matched].sort(([a],[b])=>a-b)){const property=pool[index];verified.push({...property,page});names.add(nameKey(property.title));}
   }catch(error){signal.throwIfAborted();if(!pass)throw error;usage.replacementUnavailable=true;}
+ }
+ // Broad search sometimes cites only guides or unreadable hotel sites. Try at
+ // most two named-property searches before returning a genuinely smaller set.
+ // These use the same page cache, 32-page budget and full identity checks.
+ const recover=[...attempted.values()].filter(p=>!names.has(nameKey(p.title))).slice(0,2);
+ for(const [index,property] of recover.entries()){
+  if(verified.length>=4||fetches>=32)break;
+  try{
+   const response=await client.models.generateContent({model,contents:`Find individual property pages for this ONE hotel: ${property.title}, ${property.location}. Search its exact name and location. Its original pages could not be verified. Cite alternative official, official tourism, or reputable property-specific directory pages that identify this exact hotel. Prefer sources on different domains. Do not substitute another branch or hotel. Do not return hotel lists or neighborhood guides. Do not claim prices or availability. Previously attempted URLs: ${JSON.stringify([...cache.keys()])}.`,config:{systemInstruction:shortlistSystem,tools:[{googleSearch:{}}],thinkingConfig:{thinkingLevel:ThinkingLevel.MEDIUM},maxOutputTokens:1800,abortSignal:signal}});
+   usage[`propertyRecovery${index}`]=response.usageMetadata||{};
+   const {indices}=addSources(response);
+   for(const sourceIndex of indices.slice(0,8)){
+    const page=await read(sources[sourceIndex].url);
+    if(!page||!matchesProperty(property.title,page.names)||blocked.has(propertyKey(page.source.url))||excluded.some(e=>matchesProperty(e.title,page.names))||verified.some(v=>matchesProperty(v.title,page.names)))continue;
+    verified.push({...property,page});names.add(nameKey(property.title));blocked.add(propertyKey(page.source.url));break;
+   }
+  }catch{signal.throwIfAborted();usage[`propertyRecovery${index}Unavailable`]=true;}
  }
  usage.shortlist={propertiesConsidered:attempted.size,propertiesVerified:verified.length,pageFetches:fetches};
  const chosen=verified.slice(0,5);

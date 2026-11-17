@@ -69,3 +69,40 @@ test('cancellation stops lodging research rather than becoming a sparse success'
  await assert.rejects(researchStays({client,model:'synthetic',prompt:'Tokyo',system:'',excluded:[],signal:controller.signal,fetchPage:async()=>{fetches++;throw new Error('Must not fetch');}}),{name:'AbortError'});
  assert.equal(fetches,0);
 });
+
+test('hotel source assignment retains cited passages with deduplicated global source indices',async()=>{
+ const client={models:{generateContent:async(input:{contents:string;config:{responseSchema?:{required?:string[]}}})=>{
+  if(input.contents.includes('VERIFIED PROPERTIES:'))return {text:JSON.stringify(Object.fromEntries(input.config.responseSchema!.required!.map(key=>[key,{reason:'A hotel near transit.',gaps:''}])))};
+  if(input.contents.includes('PROPERTY SOURCE ASSIGNMENT:')){
+   const passages=JSON.parse(input.contents.split('CITED PASSAGES:\n')[1]);
+   assert.deepEqual(passages,[{text:'Cedar Hotel Tokyo has a garden.',sourceIndices:[0]},{text:'Maple Hotel Tokyo has a pool.',sourceIndices:[1]}]);
+   return {text:JSON.stringify({properties:names.slice(0,5).map((title,i)=>({title,location:'Tokyo',sourceIndices:[i]}))})};
+  }
+  const chunks=names.slice(0,5).map((_,i)=>({web:{title:'example.com',uri:`https://example.com/${i}`}}));
+  return {text:'Five named hotels',candidates:[
+   {groundingMetadata:{groundingChunks:[chunks[0]],groundingSupports:[{segment:{text:'Cedar Hotel Tokyo has a garden.'},groundingChunkIndices:[0]}]}},
+   {groundingMetadata:{groundingChunks:[chunks[0],{web:{uri:'http://127.0.0.1/private'}},...chunks.slice(1)],groundingSupports:[{segment:{text:'Maple Hotel Tokyo has a pool.'},groundingChunkIndices:[2,2,1,99]}]}}
+  ]};
+ }}} as unknown as GoogleGenAI;
+ const result=await researchStays({client,model:'synthetic',prompt:'Tokyo',system:'',excluded:[],signal:new AbortController().signal,fetchPage:async url=>({url,type:'text/html',bytes:Buffer.from(`<title>${names[Number(new URL(url).pathname.slice(1))]}</title><main>${'A garden and pool beside a Tokyo station. '.repeat(4)}</main>`)})});
+ assert.equal(result.candidates.length,5);assert.equal(result.sources.length,5);
+});
+
+test('a targeted property search recovers a blocked fourth option without weakening identity checks',async()=>{
+ let calls=0,discovery=0;
+ const client={models:{generateContent:async(input:{contents:string;config:{responseSchema?:{required?:string[]}}})=>{
+  calls++;
+  if(input.contents.includes('VERIFIED PROPERTIES:'))return {text:JSON.stringify(Object.fromEntries(input.config.responseSchema!.required!.map(key=>[key,{reason:'A hotel near transit.',gaps:''}])))};
+  if(input.contents.startsWith('Find individual property pages'))return {candidates:[{groundingMetadata:{groundingChunks:[{web:{uri:'https://tourism.example.com/cedar',title:'Cedar Hotel Tokyo'}}]}}]};
+  if(input.contents.includes('PROPERTY SOURCE ASSIGNMENT:'))return {text:JSON.stringify({properties:names.slice(0,4).map((title,i)=>({title,location:'Tokyo',sourceIndices:[i]}))})};
+  discovery++;
+  return {text:'Four hotels',candidates:[{groundingMetadata:{groundingChunks:discovery===1?names.slice(0,4).map((title,i)=>({web:{title,uri:`https://example.com/${i}`}})):[]}}]};
+ }}} as unknown as GoogleGenAI;
+ const result=await researchStays({client,model:'synthetic',prompt:'Tokyo',system:'',excluded:[],signal:new AbortController().signal,fetchPage:async url=>{
+  if(url==='https://example.com/0')throw new Error('HTTP403');
+  const title=url.includes('tourism.example.com')?names[0]:names[Number(new URL(url).pathname.slice(1))];
+  return {url,type:'text/html',bytes:Buffer.from(`<title>${title}</title><main>${'A hotel near a Tokyo station. '.repeat(5)}</main>`)};
+ }});
+ assert.equal(calls,5);assert.equal(result.candidates.length,4);
+ assert.equal(result.candidates[3].url,'https://tourism.example.com/cedar');assert.ok('propertyRecovery0' in result.usage);
+});
