@@ -21,8 +21,12 @@ export function dayName(day:Pick<Day,'title'|'date'>):string{
 export function dayDisplayName(day:Pick<Day,'title'|'date'|'auto_title'>):string{
   return dayName(day)||day.auto_title||'';
 }
+export function dayDateLabel(day:Pick<Day,'date'>&{position?:number},position=day.position):string{
+ return day.date?new Intl.DateTimeFormat('en-CA',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(day.date)):(position?`Day ${position}`:'Undated day');
+}
 export function dayLabel(day:Pick<Day,'title'|'date'|'auto_title'>&{position?:number},position=day.position):string{
-  return dayDisplayName(day)||(position?`Day ${position}`:'Untitled day');
+ const name=dayDisplayName(day),date=dayDateLabel(day,position);
+ return name?`${date} · ${name}`:date;
 }
 export function duplicateDayDates(days:Pick<Day,'id'|'date'>[]):Set<string>{
  const counts=new Map<string,number>();

@@ -1,6 +1,7 @@
+import {featuredDayStop as selectFeatured} from '../src/lib/day-summary';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {featuredDayStop,projectTripPage,emptyTripPageOptions,type PageIdea,type TripPageSource} from '../src/lib/trip-page-view';
+import {projectTripPage,emptyTripPageOptions,type PageIdea,type TripPageSource} from '../src/lib/trip-page-view';
 import type {Category} from '../src/lib/types';
 
 const idea=(id:string,category:Category,photo=true):PageIdea=>({id,title:id,category,location:'',facts:[],dates:'',photo:photo?{id:`photo-${id}`,credit:'',source:'',license:''}:null});
@@ -42,3 +43,5 @@ test('hidden ideas and photos cannot leak into the featured image, label or more
  assert.equal(featuredDayStop(day.ideas).moreStops,1);
  assert.equal(projectTripPage(source,{...options,excludedDays:['day']}).days.length,0);
 });
+
+function featuredDayStop(ideas:readonly PageIdea[]){return selectFeatured(ideas,idea=>Boolean(idea.photo));}

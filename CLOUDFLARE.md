@@ -2,6 +2,19 @@
 
 ## Current checkpoint — November 16, 2026
 
+Plan now uses the approved date-led photo rows: one existing featured stop,
+compact category/travel icons, +N more stops, and separate edit/expand controls.
+Manual day titles remain; empty days stay blank and undated days use Day N.
+The sidebar, scheduling forms and idea-detail references use matching calendar
+dates. Whole-card dragging, fixed-booking date cascades, optimistic saves and
+complete Undo retain their existing mutation paths. Plan days slide open and
+closed, and shared itineraries/owner previews use the same 340ms motion timing.
+Shared featured photos and names are still selected only after privacy filtering.
+No migration, dependency, paid lookup or saved-trip change is required.
+Local typecheck, 458 tests, Node build and browser checks passed, including
+responsive rows, day/stop dragging, exact Undo and animation reversals.
+Verify the combined commit and Cloudflare build on staging before production.
+
 The Share trip action now sits beside the trip title as a violet button, with
 clean wrapping for longer titles. Shared itinerary and owner preview use compact
 photo cards: a readable weekday/date, one featured stop with its existing photo,

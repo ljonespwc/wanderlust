@@ -1,5 +1,5 @@
 'use client';
-import {calendarDayTitle,dayLabel,dayName} from '@/lib/day-order';
+import {dayLabel,dayName} from '@/lib/day-order';
 import {suggestionSubjectEdited} from '@/lib/suggestion-subject';
 import {SuggestionSubject} from './SuggestionSubject';
 import { useCallback,useEffect,useMemo,useRef,useState } from 'react';
@@ -95,7 +95,7 @@ export function DayDraftEditor({job,state,act,onSaved,onStarted}:{job:Job;state:
   {job.summary?<p className="draft-summary">{job.summary}</p>:null}
   <fieldset className="draft-fields" disabled={busy}>
    <div className="form-row"><label>Day name <span>(optional)</span><input placeholder="A day exploring downtown" value={draft.title} onChange={e=>setDraft({...draft,title:e.target.value})} maxLength={120}/></label><label>Date <span>(optional)</span><input type="date" value={draft.date||''} readOnly={fixed.length>0} onChange={e=>setDraft({...draft,date:e.target.value||null})}/></label></div>
-   {job.planning!.day_id?<div className="draft-comparison"><p>{added.length} added · {removed.length} left in Ideas</p><details open={reviewed||undefined}><summary>Compare with the current day</summary>{currentDay?<p>{dayLabel(currentDay)} · {currentDay.date?calendarDayTitle(currentDay.date):'Date flexible'}</p>:null}{current.length?<ol>{current.map(s=><li key={s.id}>{s.timing?s.timing+' · ':''}{state.ideas.find(i=>i.id===s.idea_id)?.title}{fixed.includes(s)?' · Booked':''}</li>)}</ol>:<p>No stops yet.</p>}{removed.length?<p>Back in Ideas: {removed.map(s=>state.ideas.find(i=>i.id===s.idea_id)?.title).join(', ')}.</p>:null}</details></div>:null}
+   {job.planning!.day_id?<div className="draft-comparison"><p>{added.length} added · {removed.length} left in Ideas</p><details open={reviewed||undefined}><summary>Compare with the current day</summary>{currentDay?<p>{dayLabel(currentDay)}</p>:null}{current.length?<ol>{current.map(s=><li key={s.id}>{s.timing?s.timing+' · ':''}{state.ideas.find(i=>i.id===s.idea_id)?.title}{fixed.includes(s)?' · Booked':''}</li>)}</ol>:<p>No stops yet.</p>}{removed.length?<p>Back in Ideas: {removed.map(s=>state.ideas.find(i=>i.id===s.idea_id)?.title).join(', ')}.</p>:null}</details></div>:null}
    <MotionList className="draft-stops">{draft.stops.map((stop,index)=>{
     const idea=ideaFor(stop,state),booked=Boolean(idea?.booked),candidate=state.candidates.find(c=>c.id===stop.candidate_id);
     return <article className={`draft-stop${booked?' fixed-stop':''}`} key={stopKey(stop)} data-motion-key={stopKey(stop)}>

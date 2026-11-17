@@ -363,7 +363,7 @@ test('trip setup creates inclusive calendar days once, with one activity update 
  assert.equal((result.dayIds as string[]).length,12);assert.equal(state.days.length,12);
  assert.deepEqual(state.days.map(d=>d.date),tripDayDates('2027-01-04','2027-01-15'));
  assert.deepEqual(state.days.map(d=>d.position),Array.from({length:12},(_,i)=>i+1));
- assert.ok(state.days.every(d=>d.title===''));assert.equal(dayLabel(state.days[0]),'Day 1');assert.equal(dayLabel(state.days.at(-1)!),'Day 12');
+ assert.ok(state.days.every(d=>d.title===''));assert.equal(dayLabel(state.days[0]),'Jan 4');assert.equal(dayLabel(state.days.at(-1)!),'Jan 15');
  assert.equal(state.trip!.revision,revision+1);assert.deepEqual(state.dayItems,[]);
  const updates=db().prepare("SELECT * FROM activity WHERE trip_id=? AND kind='day'").all(t) as {title:string;detail:string}[];
  assert.equal(updates.length,1);assert.equal(updates[0].title,'12 days');assert.equal(updates[0].detail,'set up');
@@ -426,10 +426,10 @@ test('duplicate date warnings inspect calendar dates only, including nonadjacent
 });
 test('legacy labels and blank names have useful display labels without changing custom names',()=>{
  const old={title:'Friday, Jan 8',date:'2027-01-08',position:4};
- assert.equal(dayName(old),'');assert.equal(dayLabel(old),'Day 4');assert.equal(old.title,'Friday, Jan 8');
+ assert.equal(dayName(old),'');assert.equal(dayLabel(old),'Jan 8');assert.equal(old.title,'Friday, Jan 8');
  assert.equal(dayName({...old,date:'2027-01-09'}),'Friday, Jan 8');
  assert.equal(dayName({...old,title:'Arrival day 🎉'}),'Arrival day 🎉');
- assert.equal(dayLabel({...old,title:'',position:2}),'Day 2');
+ assert.equal(dayLabel({...old,title:'',position:2}),'Jan 8');
  assert.equal(missingDaysLabel(['2027-01-07','2027-01-13']),'Jan 7 and Jan 13 to add');
  assert.equal(missingDaysLabel(['2027-01-07']),'Jan 7 to add');assert.equal(missingDaysLabel([]),'');
  assert.equal(missingDaysLabel(['2027-01-07','2027-01-08','2027-01-09']),'3 days to add');
@@ -441,7 +441,7 @@ test('unnamed days survive scheduling, reorder, date edits and undo with their c
  const before=appState(lance,t),order=before.days.map(d=>d.id);
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:[b,id,a]});
  const moved=appState(lance,t),day=moved.days.find(d=>d.id===id)!;
- assert.equal(day.title,'');assert.equal(day.date,'2027-04-02');assert.equal(dayLabel(day),'Day 2');assert.deepEqual(moved.dayItems,before.dayItems);
+ assert.equal(day.title,'');assert.equal(day.date,'2027-04-02');assert.equal(dayLabel(day),'Apr 2');assert.deepEqual(moved.dayItems,before.dayItems);
  assert.ok(conflictingDayDates(moved.days).size);assert.deepEqual([...duplicateDayDates(moved.days)].sort(),[id,a].sort());
  act('reorderDays',{trip_id:t,revision:getTrip(t).revision,day_ids:order});assert.deepEqual(appState(lance,t).days,before.days);
  act('editDay',{id,revision:getTrip(t).revision,title:'',date:'2027-04-04'});

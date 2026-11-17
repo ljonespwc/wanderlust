@@ -29,7 +29,7 @@ function fixture(title=''){
   return {trip,day,second,idea,add,read,label,edit};
 }
 test('ordinary days stay unnamed with zero, one or several stops, preserving manual names',()=>{
- const f=fixture();assert.equal(f.label(),'');assert.equal(dayLabel(f.read().days[0]),'Day 1');
+ const f=fixture();assert.equal(f.label(),'');assert.equal(dayLabel(f.read().days[0]),'Jan 4');
  for(const [title,category] of [['FARM','food'],['Canyons','hike']]){f.add(f.idea(title,category));assert.equal(f.label(),'');}
  f.edit('Our anniversary');assert.equal(f.label(),'Our anniversary');
  f.edit('');assert.equal(f.label(),'');

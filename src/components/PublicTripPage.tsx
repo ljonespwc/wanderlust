@@ -1,9 +1,10 @@
 import {BedDouble,Plane,MapPin,ArrowRight,ChevronDown,HeartHandshake,Gift,Users} from 'lucide-react';
-import {pagePhotos,featuredDayStop,type PublicTripPage as Page,type PageIdea} from '@/lib/trip-page-view';
+import {pagePhotos,type PublicTripPage as Page,type PageIdea} from '@/lib/trip-page-view';
+import {TripDayDisclosure} from './TripDayDisclosure';
 import {TripPagePhoto} from './TripPagePhoto';
 import {categoryStyle} from './category-style';
 import {DayCategorySummary} from './DayCategorySummary';
-import {daySummary} from '@/lib/day-summary';
+import {daySummary,featuredDayStop} from '@/lib/day-summary';
 import styles from './TripPage.module.css';
 
 function date(value:string){
@@ -51,12 +52,10 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
   </article>)}</div></details>:null}
   {page.stays.length?<details className={styles.stays}><summary><BedDouble size={20}/><span>Places to stay</span><ChevronDown size={18}/></summary><div>{page.stays.map(stop)}</div></details>:null}
   <div className={styles.days}>{days.map(day=>{
-   const {featured,moreStops}=featuredDayStop(day.ideas);
+   const {featured,moreStops}=featuredDayStop(day.ideas,idea=>Boolean(idea.photo));
    const travelLabel=(['flight','train'] as const).flatMap(category=>{const count=day.summary.counts[category];return count?[`${count} ${category}${count===1?'':'s'}`]:[];}).join(' · ');
    const title=day.title||featured?.title|| (day.summary.travel?'Travel day':'');
-   const Container=day.ideas.length?'details':'section',Heading=day.ideas.length?'summary':'header';
-   return <Container key={day.number} className={styles.day}>
-   <Heading className={styles.dayHeading}>
+   return <TripDayDisclosure key={day.number} heading={<>
     {day.date?<time className={styles.dayDate} dateTime={day.date}><span>{dayDate(day.date,true)}</span><strong>{dayDate(day.date)}</strong></time>:null}
     {featured?.photo?<TripPagePhoto className={styles.featuredPhoto} src={image(featured.photo.id)} alt=""/>:null}
     <div className={styles.dayCopy}>
@@ -68,9 +67,7 @@ export function PublicTripPage({page,mediaBase='/api/media',preview=false,signup
      <DayCategorySummary summary={day.summary}/>
     </div>
     {day.ideas.length?<ChevronDown size={19} className={styles.chevron}/>:null}
-   </Heading>
-   {day.ideas.length?<div className={styles.stops}>{day.ideas.map(stop)}</div>:null}
-  </Container>;})}</div>
+   </>}>{day.ideas.length?day.ideas.map(stop):null}</TripDayDisclosure>;})}</div>
   {!days.length&&!page.stays.length&&!flights.length?<p className={styles.empty}>A little room for plans.</p>:null}
   <footer className={styles.footer}>
    <div className={styles.footerBrand}><img src="/brand/ribbon-w-logo.webp" width={960} height={148} alt="Wanderlust"/></div>

@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {daySummary} from '../src/lib/day-summary';
+import {daySummary,featuredDayStop} from '../src/lib/day-summary';
+import {dayDateLabel,dayLabel} from '../src/lib/day-order';
 import {emptyTripPageOptions,projectTripPage,type PageIdea,type TripPageSource} from '../src/lib/trip-page-view';
 import type {Category} from '../src/lib/types';
 
@@ -10,6 +11,25 @@ const source:TripPageSource={title:'Trip',destination:'Portugal',dates:'Apr 2–
  {id:'first',title:'',date:'2027-04-02',items:ideas.map(i=>i.id)},
  {id:'second',title:'Quiet day',date:'2027-04-03',items:[]}
 ]};
+
+test('Plan and shared rows select the same featured stop without rewriting saved names or order',()=>{
+ const plan=[{id:'dinner',category:'food' as const,media:['dinner']},{id:'flight',category:'flight' as const,media:['flight']},{id:'walk',category:'hike' as const,media:['walk']}];
+ const before=structuredClone(plan),selection=featuredDayStop(plan,i=>Boolean(i.media[0]));
+ const shared=plan.map(i=>({...idea(i.id,i.category),photo:{id:i.media[0],credit:'',source:'',license:''}}));
+ assert.equal(selection.featured?.id,'walk');assert.equal(selection.moreStops,1);
+ assert.equal(featuredDayStop(shared,i=>Boolean(i.photo)).featured?.id,selection.featured?.id);
+ assert.deepEqual(plan,before);
+ assert.equal(featuredDayStop(plan.map(i=>({...i,media:[]})),i=>Boolean(i.media[0])).featured?.id,'dinner');
+});
+test('day references use calendar dates, preserve manual names, and fall back to position only when undated',()=>{
+ const day={date:'2027-01-08',title:'Joshua Tree',position:5};
+ assert.equal(dayDateLabel(day),'Jan 8');assert.equal(dayLabel(day),'Jan 8 · Joshua Tree');
+ assert.equal(dayLabel({...day,title:''}),'Jan 8');
+ assert.equal(dayLabel({...day,date:null}),'Day 5 · Joshua Tree');
+ assert.equal(dayLabel({...day,date:null,title:''}),'Day 5');
+ assert.equal(dayDateLabel({date:'2028-01-01'}),'Jan 1');
+ assert.equal(dayLabel({...day,title:'',auto_title:'Arrival day'}),'Jan 8 · Arrival day');
+});
 
 test('day summaries count activities and travel separately, including connections and trains',()=>{
  const summary=daySummary(ideas);

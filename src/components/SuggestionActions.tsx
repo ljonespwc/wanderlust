@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {CalendarDays,Check,ChevronDown,Plus,X} from 'lucide-react';
 import type {AppState,Candidate} from '@/lib/types';
+import {dayDateLabel} from '@/lib/day-order';
 import {isPassed} from '@/lib/companion-types';
 import type {Act} from './shared';
 import {MomentBurst,useChangePulse} from './Delight';
@@ -22,7 +23,7 @@ export function SuggestionActions({candidate:c,state,act,onOpen,onDay,onEdit,onM
  return <div className="suggestion-controls">
   <div className="suggestion-primary-actions">
    {idea?<button className={`text-button suggestion-saved${savedPulse?' just-saved':''}`} onClick={()=>onOpen(idea.id)} title="Open saved idea"><Check size={19}/>{savedPulse?<MomentBurst/>:null}Open idea</button>:<button className="primary" disabled={busy} onClick={()=>void save()}><Plus size={19}/>{busy?'Saving…':'Save idea'}</button>}
-   {day?<button className="text-button suggestion-planned" onClick={()=>onDay(day.id)}><Check size={18}/>Day {state.days.findIndex(d=>d.id===day.id)+1}</button>:<button className="text-button" disabled={busy} onClick={()=>{setError('');setScheduling(true);}}><CalendarDays size={19}/>Add to the plan</button>}
+   {day?<button className="text-button suggestion-planned" onClick={()=>onDay(day.id)}><Check size={18}/>{dayDateLabel(day)}</button>:<button className="text-button" disabled={busy} onClick={()=>{setError('');setScheduling(true);}}><CalendarDays size={19}/>Add to the plan</button>}
   </div>
   <div className="suggestion-secondary-actions">
    <button className="text-button suggestion-pass" disabled={busy} onClick={()=>void dismiss()}><X size={19} aria-hidden="true"/>Pass</button>

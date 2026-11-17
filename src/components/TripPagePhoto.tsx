@@ -7,5 +7,5 @@ export function TripPagePhoto({src,fallback,alt,eager=false,className}:{src:stri
  useEffect(()=>{const image=imageRef.current;if(image?.complete&&!image.naturalWidth)setFailed(src);},[src]);
  const useSource=Boolean(src)&&failed!==src;
  if(!useSource&&!fallback)return null;
- return <img ref={imageRef} className={className} src={useSource?src:fallback} alt={useSource?alt:`Travel illustration — ${alt}`} loading={eager?'eager':'lazy'} onError={()=>setFailed(src)}/>;
+ return <img draggable={false} ref={imageRef} className={className} src={useSource?src:fallback} alt={useSource?alt:`Travel illustration — ${alt}`} loading={eager?'eager':'lazy'} onError={()=>setFailed(src)}/>;
 }
