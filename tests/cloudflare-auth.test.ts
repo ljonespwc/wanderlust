@@ -41,6 +41,11 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
     if(request.url==='https://fixture-hold.invalid/push'){pushEntered();await pushReleased;return new Response('released');}
     if(new URL(request.url).hostname==='generativelanguage.googleapis.com'){
       geminiCalls++;assert.equal(request.headers.get('x-goog-api-key'),'fake-never-sent');assert.ok(!request.url.includes('fake-never-sent'));
+      const input=await request.json() as {generationConfig?:{responseSchema?:{properties?:{trains?:unknown}}};tools?:unknown[]};
+      if(input.generationConfig?.responseSchema?.properties?.trains){
+        assert.ok(!input.tools?.length,'confirmation import must not make web searches');
+        return Response.json({candidates:[{content:{role:'model',parts:[{text:JSON.stringify({trains:[{operator:'JR Central',trainNumber:'Nozomi 225',origin:'Tokyo',destination:'Kyoto',departure:'2027-09-06T09:12',arrival:'2027-09-06T11:25',carriage:'6',seat:'8A',confirmation:'TEST123'}]})}]}}]});
+      }
       return Response.json({candidates:[{content:{role:'model',parts:[{text:JSON.stringify({message:'Synthetic draft',flights:[{...emptyFlight(),flightNumber:'AC 123',origin:'YVR',destination:'LHR',departure:'2027-04-02T20:00',arrival:'2027-04-03T13:00'}]})}]}}]});
     }
     if(['places.googleapis.com','routes.googleapis.com'].includes(new URL(request.url).hostname)){
@@ -633,6 +638,18 @@ test('actual passwordless auth and signup gates work in workerd with D1',async t
       const response=await call('/api/flights',{mode:'confirmation',text:'Synthetic confirmation: AC123 YVR to LHR, April 2, 2027, departing 20:00.'},cookie);
       assert.equal(response.status,200,await response.clone().text());const draft=await response.json() as {flights:{departure:string;origin:string}[]};assert.equal(draft.flights[0].departure,'2027-04-02T20:00');assert.equal(draft.flights[0].origin,'YVR');assert.equal(geminiCalls,1);
       assert.equal((await call('/api/flights',{mode:'confirmation',text:'too short'},cookie)).status,400);assert.equal(geminiCalls,1);
+    });
+    await t.test('train confirmation import authenticates, validates and returns a draft without saving',async()=>{
+      const cookie=await signIn('owner@example.test'),input={text:'Synthetic rail confirmation: Nozomi 225, Tokyo to Kyoto, September 6, 2027, 09:12 to 11:25. Carriage 6, seat 8A, reference TEST123.'};
+      const before=await cloud.prepare('SELECT count(*) n FROM ideas').first('n'),calls=geminiCalls;
+      assert.equal((await call('/api/trains',input,'')).status,401);assert.equal(geminiCalls,calls);
+      assert.equal((await runtime.dispatchFetch(origin+'/api/trains',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://wrong.example.test',Cookie:cookie},body:JSON.stringify(input)})).status,403);
+      assert.equal((await call('/api/trains',{text:'too short'},cookie)).status,400);assert.equal(geminiCalls,calls);
+      const response=await call('/api/trains',input,cookie);assert.equal(response.status,200,await response.clone().text());
+      assert.equal(response.headers.get('cache-control'),'private, no-store');
+      const draft=await response.json() as {trains:{origin:string;departure:string;seat:string}[]};
+      assert.equal(draft.trains[0].origin,'Tokyo');assert.equal(draft.trains[0].departure,'2027-09-06T09:12');assert.equal(draft.trains[0].seat,'8A');assert.equal(geminiCalls,calls+1);
+      assert.equal(await cloud.prepare('SELECT count(*) n FROM ideas').first('n'),before);
     });
     await t.test('trip photo uploads atomically preserve covers, privacy and R2 objects across failures',async()=>{
       const cookie=await signIn('owner@example.test'),guestCookie=await signIn('guest@example.test'),uploads=await runtime.getR2Bucket('UPLOADS');

@@ -1,7 +1,7 @@
 'use client';
 import {isTransportCategory} from '@/lib/types';
 import {RemoveFromPlanForm} from './ScheduleIdea';
-import {useEffect,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent} from 'react';
+import {useEffect,useEffectEvent,useRef,useState,type DragEvent,type PointerEvent as ReactPointerEvent} from 'react';
 import {ArrowDown,ArrowDownUp,ArrowRightLeft,ArrowUp,CalendarCheck,CalendarDays,CalendarMinus,Check,ChevronDown,GripVertical,Info,LoaderCircle,LockKeyhole,MapPin,Pencil,Plus,Search,Sparkles,Star,TriangleAlert,Undo2,Utensils} from 'lucide-react';
 import {Dialog,type Act} from './shared';
 import {IdeaPhoto,categoryStyle} from './IdeaPhoto';
@@ -43,7 +43,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  const [removal,setRemoval]=useState<Picked|null>(null),[notice,setNotice]=useState<Notice|null>(null);
  const picked=useRef<Picked|null>(null),saving=useRef(false),didDrag=useRef(false);
  const dayPicked=useRef<(DayOrder&{id:string})|null>(null),daysElement=useRef<HTMLDivElement>(null);
- const dayPointer=useRef<{pointerId:number;element:HTMLElement;header:HTMLElement;preview:HTMLElement|null;offsetX:number;offsetY:number;from:DayOrder&{id:string};x:number;y:number;startX:number;startY:number;started:boolean;frame:number|null}|null>(null);
+ const dayPointer=useRef<{pointerId:number|null;touchId:number|null;hold:ReturnType<typeof setTimeout>|null;element:HTMLElement;header:HTMLElement;preview:HTMLElement|null;offsetX:number;offsetY:number;from:DayOrder&{id:string};x:number;y:number;startX:number;startY:number;started:boolean;frame:number|null}|null>(null);
  const [draggingDay,setDraggingDay]=useState(''),[dayTarget,setDayTarget]=useState<string|null|undefined>(undefined),[dayMenu,setDayMenu]=useState<string|null>(null);
  const dragNames=useRef(new Map<string,string>());
  function keepDragNames(){dragNames.current=new Map(state.days.map(day=>[day.id,dayDisplayName(day)]));}
@@ -100,19 +100,35 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  function stopDayPointer(){
   const pointer=dayPointer.current;dayPointer.current=null;
   if(!pointer)return;
+  if(pointer.hold!==null)clearTimeout(pointer.hold);
   if(pointer.frame!==null)cancelAnimationFrame(pointer.frame);
   pointer.preview?.remove();
-  if(pointer.element.hasPointerCapture(pointer.pointerId))pointer.element.releasePointerCapture(pointer.pointerId);
+  if(pointer.pointerId!==null&&pointer.element.hasPointerCapture(pointer.pointerId))pointer.element.releasePointerCapture(pointer.pointerId);
  }
- function startDay(e:ReactPointerEvent<HTMLElement>,day:Day){
-  if(e.pointerType!=='mouse'||e.button!==0||focusDay||saving.current||fixedDays.has(day.id)||flexibleDays.length<2||e.target instanceof Element&&e.target.closest('[data-no-day-drag]'))return;
+ function prepareDay(header:HTMLElement,element:HTMLElement,day:Day,x:number,y:number,pointerId:number|null,touchId:number|null=null):typeof dayPointer.current{
+  if(focusDay||saving.current||fixedDays.has(day.id)||flexibleDays.length<2)return null;
   clearDrag();
   keepDragNames();
+  if(pointerId!==null)element.setPointerCapture(pointerId);
+  const bounds=header.getBoundingClientRect();
+  return dayPointer.current={pointerId,touchId,hold:null,element,header,preview:null,offsetX:x-bounds.left,offsetY:y-bounds.top,from:{...daySnapshot(),id:day.id},x,y,startX:x,startY:y,started:false,frame:null};
+ }
+ function startDay(e:ReactPointerEvent<HTMLElement>,day:Day){
+  if(e.pointerType!=='mouse'||e.button!==0||e.target instanceof Element&&e.target.closest('[data-no-day-drag]'))return;
   // Capture on the clicked button so a normal click still opens its contents.
   const element=e.target instanceof Element?e.target.closest<HTMLElement>('button')||e.currentTarget:e.currentTarget;
-  element.setPointerCapture(e.pointerId);
-  const bounds=e.currentTarget.getBoundingClientRect();
-  dayPointer.current={pointerId:e.pointerId,element,header:e.currentTarget,preview:null,offsetX:e.clientX-bounds.left,offsetY:e.clientY-bounds.top,from:{...daySnapshot(),id:day.id},x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,started:false,frame:null};
+  prepareDay(e.currentTarget,element,day,e.clientX,e.clientY,e.pointerId);
+ }
+ function liftDay(){
+  const pointer=dayPointer.current;if(!pointer||pointer.started)return;
+  pointer.hold=null;pointer.started=true;didDrag.current=true;dayPicked.current=pointer.from;
+  // Both input methods use the same full-card preview and date-cascade path.
+  const preview=pointer.header.cloneNode(true) as HTMLElement;
+  preview.classList.add(styles.dayDragPreview);preview.style.width=`${pointer.header.getBoundingClientRect().width}px`;
+  preview.inert=true;preview.setAttribute('aria-hidden','true');preview.removeAttribute('data-day-header');
+  for(const node of preview.querySelectorAll('[id],[aria-controls]')){node.removeAttribute('id');node.removeAttribute('aria-controls');}
+  document.body.append(preview);pointer.preview=preview;
+  setDayMenu(null);setDraggingDay(pointer.from.id);trackDayPointer();
  }
  function dayInsertionAt(x:number,y:number):string|null|undefined{
   const container=daysElement.current;if(!container)return undefined;
@@ -137,24 +153,56 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
  function moveDayPointer(e:ReactPointerEvent<HTMLElement>){
   const pointer=dayPointer.current;if(!pointer||pointer.pointerId!==e.pointerId)return;
   pointer.x=e.clientX;pointer.y=e.clientY;
-  if(!pointer.started&&Math.hypot(pointer.x-pointer.startX,pointer.y-pointer.startY)>=7){
-   pointer.started=true;didDrag.current=true;dayPicked.current=pointer.from;
-   // A visual copy follows the pointer; the original retains pointer capture.
-   const preview=pointer.header.cloneNode(true) as HTMLElement;
-   preview.classList.add(styles.dayDragPreview);preview.style.width=`${pointer.header.getBoundingClientRect().width}px`;
-   preview.inert=true;preview.setAttribute('aria-hidden','true');preview.removeAttribute('data-day-header');
-   for(const node of preview.querySelectorAll('[id],[aria-controls]')){node.removeAttribute('id');node.removeAttribute('aria-controls');}
-   document.body.append(preview);pointer.preview=preview;
-   setDayMenu(null);setDraggingDay(pointer.from.id);trackDayPointer();
-  }
+  if(!pointer.started&&Math.hypot(pointer.x-pointer.startX,pointer.y-pointer.startY)>=7)liftDay();
   if(pointer.started)e.preventDefault();
  }
  function finishDayPointer(e:ReactPointerEvent<HTMLElement>){
   const pointer=dayPointer.current;if(!pointer||pointer.pointerId!==e.pointerId)return;
-  const before=pointer.started?dayInsertionAt(e.clientX,e.clientY):undefined,from=pointer.from;
+  finishDay(e.clientX,e.clientY);
+ }
+ function finishDay(x:number,y:number){
+  const pointer=dayPointer.current;if(!pointer)return;
+  const before=pointer.started?dayInsertionAt(x,y):undefined,from=pointer.from;
   clearDrag();
   if(before!==undefined)void reorderDays(from,moveDayBefore(from.ids,from.id,before),from.id).catch(()=>{});
  }
+ const dayTouch=useEffectEvent((event:TouchEvent)=>{
+  if(event.type==='touchstart'){
+   if(event.touches.length!==1){if(dayPointer.current?.touchId!=null)clearDrag();return;}
+   const target=event.target instanceof Element?event.target:null,header=target?.closest<HTMLElement>('[data-day-header][data-day-movable=true]');
+   if(!header||!daysElement.current?.contains(header)||target?.closest('[data-no-day-drag]'))return;
+   const day=state.days.find(day=>day.id===header.parentElement?.dataset.dropDay),touch=event.touches[0];if(!day)return;
+   const pointer=prepareDay(header,header,day,touch.clientX,touch.clientY,null,touch.identifier);
+   if(pointer)pointer.hold=setTimeout(()=>{if(dayPointer.current===pointer)liftDay();},350);
+   return;
+  }
+  const pointer=dayPointer.current;if(!pointer||pointer.touchId===null)return;
+  if(event.type==='touchcancel'||event.touches.length>1){clearDrag();return;}
+  const touch=Array.from(event.changedTouches).find(touch=>touch.identifier===pointer.touchId);if(!touch)return;
+  if(event.type==='touchend'){
+   if(pointer.started&&event.cancelable)event.preventDefault();
+   finishDay(touch.clientX,touch.clientY);return;
+  }
+  pointer.x=touch.clientX;pointer.y=touch.clientY;
+  if(!pointer.started){
+   // Moving before the hold completes belongs to native page scrolling.
+   if(Math.hypot(pointer.x-pointer.startX,pointer.y-pointer.startY)>8)clearDrag();
+  }else if(event.cancelable)event.preventDefault();else clearDrag();
+ });
+ const cancelDayTouch=useEffectEvent((event:Event)=>{
+  const pointer=dayPointer.current;
+  if(pointer&&pointer.touchId!==null&&(event.type!=='scroll'||!pointer.started))clearDrag();
+ });
+ useEffect(()=>{
+  const touch=(event:TouchEvent)=>dayTouch(event),cancel=(event:Event)=>cancelDayTouch(event);
+  // Install before the gesture begins. A non-passive move listener lets a held
+  // card claim the gesture in Safari without disabling normal page scrolling.
+  window.addEventListener('touchstart',touch,{passive:true});
+  window.addEventListener('touchmove',touch,{passive:false});
+  window.addEventListener('touchend',touch,{passive:false});window.addEventListener('touchcancel',touch);
+  window.addEventListener('scroll',cancel);window.addEventListener('blur',cancel);
+  return()=>{window.removeEventListener('touchstart',touch);window.removeEventListener('touchmove',touch);window.removeEventListener('touchend',touch);window.removeEventListener('touchcancel',touch);window.removeEventListener('scroll',cancel);window.removeEventListener('blur',cancel);};
+ },[]);
  function stepDay(day:Day,direction:-1|1){
   const from=daySnapshot(),ids=flexibleDays.map(day=>day.id),index=ids.indexOf(day.id);
   if(index<0||index+direction<0||index+direction>=ids.length)return;
@@ -275,7 +323,7 @@ export function ArrangePlan({state,act,onOpen,onEdit,onSchedule,onDining,onPlanD
     const previewTitle=name||featured?.title||(summary.travel?'Travel day':'');
     const dateWarning=[duplicateDates.has(day.id)?'Date already used':'',dateConflicts.has(day.id)?'Date out of order':''].filter(Boolean).join(' · ');
     return <section key={day.id} id={`day-${day.id}`} className={`${styles.day} ${active?styles.dropDay:''} ${draggingDay===day.id?styles.dragging:''} ${draggingDay&&dayTarget===day.id?styles.dayBefore:''}`} aria-label={label} data-drop-day={day.id} onDragOver={e=>overDay(e,day.id,open)} onDragLeave={e=>leaveDay(e,day.id)} onDrop={e=>drop(e,dayDestination(e,day.id,open))}>
-     <header className={styles.dayHeading} data-day-header data-day-movable={canMoveDay&&!busy} onPointerDown={e=>startDay(e,day)} onPointerMove={moveDayPointer} onPointerUp={finishDayPointer} onPointerCancel={clearDrag} onLostPointerCapture={()=>{if(dayPointer.current)clearDrag();}} onDragStart={e=>e.preventDefault()}>
+     <header className={styles.dayHeading} data-day-header data-day-movable={canMoveDay&&!busy} onPointerDown={e=>startDay(e,day)} onPointerMove={moveDayPointer} onPointerUp={finishDayPointer} onPointerCancel={e=>{if(e.pointerType!=='touch')clearDrag();}} onLostPointerCapture={()=>{if(dayPointer.current?.pointerId!=null)clearDrag();}} onContextMenu={e=>{if(dayPointer.current?.touchId!=null)e.preventDefault();}} onDragStart={e=>e.preventDefault()}>
       {fixed&&!focusDay?<span className={styles.fixedDay} role="img" aria-label="Date fixed by a booking" title="Date fixed by a booking"><LockKeyhole size={15}/></span>:canMoveDay?<div className={styles.dayMove} data-day-menu onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDayMenu(null);}}><button className={styles.dayGrip} disabled={busy} aria-label={`Move day: ${label}`} aria-expanded={dayMenu===day.id} title="Drag to reorder, or click for options" onClick={()=>setDayMenu(current=>current===day.id?null:day.id)} onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();stepDay(day,e.key==='ArrowUp'?-1:1);}}}><GripVertical size={19}/></button>{dayMenu===day.id?<div className={styles.dayMenu} data-no-day-drag><button disabled={busy||flexIndex===0} onClick={()=>stepDay(day,-1)}><ArrowUp size={17}/>Move earlier</button><button disabled={busy||flexIndex===flexibleDays.length-1} onClick={()=>stepDay(day,1)}><ArrowDown size={17}/>Move later</button></div>:null}</div>:!focusDay?<span className={styles.fixedDay} aria-hidden="true"/>:null}
       {focusDay?<h3 className={styles.focusHeading}>{label}</h3>:<h3><button className={styles.dayToggle} aria-expanded={open} aria-controls={bodyId} onClick={()=>toggleDay(day.id)}>
        <span className={styles.dayDate}>{weekday?<span>{weekday}</span>:null}<strong className={dateWarning?styles.dateConflict:undefined} title={dateWarning||undefined}>{dateWarning?<TriangleAlert size={15} aria-hidden="true"/>:null}{longDate}</strong>{dateWarning?<span className={styles.dateWarning}>{dateWarning}</span>:null}</span>

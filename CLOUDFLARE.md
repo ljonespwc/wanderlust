@@ -1,6 +1,22 @@
 # Cloudflare production — live
 
-## Current checkpoint — November 16, 2026
+## Current checkpoint — November 17, 2026
+
+Plan days now support touch hold-and-drag through the same full-card preview,
+fixed-booking date cascade and complete Undo used on desktop. Swipes before the
+hold keep scrolling; taps still expand days. Touch cancellation and unmount
+clean up the drag, and touch handles have 44px targets. Flight lookup explicitly
+asks for a flight number and date. Trains accept pasted confirmations as editable
+Scout drafts; multiple journeys are offered individually, and only the chosen
+journey is applied before the existing Save action. Confirmation import uses no
+web search and does not persist pasted text or save a booking automatically.
+No new dependency, schema migration, provider secret or production data change.
+Typecheck, 465 tests, Node and Cloudflare builds passed locally. Chrome desktop
+and touch-emulated tablet/phone checks covered dragging, exact Undo restoration,
+scrolling, taps, cancellation, fixed bookings, flight controls and a real Gemini
+train import/save/reload with synthetic data. Physical iPad Safari remains the
+owner's device acceptance check after release. Verify the exact staged commit
+before promoting that same commit to production.
 
 Plan now uses the approved date-led photo rows: one existing featured stop,
 compact category/travel icons, +N more stops, and separate edit/expand controls.

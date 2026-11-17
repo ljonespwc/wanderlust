@@ -20,6 +20,7 @@ import {POST as places} from '../../src/app/api/places/route';
 import {GET as placePhoto} from '../../src/app/api/places/photo/route';
 import {searchContext} from '../../src/lib/photo-search';
 import {POST as flights} from '../../src/app/api/flights/route';
+import {POST as trains} from '../../src/app/api/trains/route';
 import {POST as uploadMedia} from '../../src/app/api/media/route';
 import {previewCandidate} from '../../src/lib/media';
 import {POST as contact} from '../../src/app/api/contact/route';
@@ -76,6 +77,7 @@ export default {
     if(pathname==='/api/notifications')return request.method==='GET'?notificationKey(request):notifications(request);
     if(pathname==='/api/places')return places(request);
     if(pathname==='/api/flights')return flights(request);
+    if(pathname==='/api/trains')return trains(request);
     if(pathname==='/api/media')return uploadMedia(request);
     if(pathname==='/fixture/candidate-photo'){
       try{checkOrigin(request);return await withUser(request.headers,async()=>{const body=await request.json() as {id:string};return Response.json(await previewCandidate(body.id,async source=>{await fetch('https://fixture-hold.invalid/candidate');return {bytes:Buffer.from('synthetic-source-image'),source};}));});}catch(error){return failure(error);}

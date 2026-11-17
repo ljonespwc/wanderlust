@@ -60,7 +60,8 @@
 .priority{display:inline-block;vertical-align:-2px;color:#b87b06;margin-right:6px;flex:none}
 
 .day{position:relative}
-.dayHeading[data-day-movable=true],.dayHeading[data-day-movable=true] .dayToggle{cursor:grab;user-select:none}
+.dayHeading[data-day-movable=true],.dayHeading[data-day-movable=true] .dayToggle{cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dayHeading[data-day-movable=true] img{-webkit-touch-callout:none}
 .dayHeading[data-day-movable=true]:active{cursor:grabbing}
 .dayMove{position:relative;flex:none;align-self:stretch;display:flex;align-items:center;margin-left:8px;width:24px}
 .dayMove+h3 .dayToggle{padding-left:4px}
@@ -89,5 +90,6 @@
 .dayDragPreview{position:fixed;top:0;left:0;z-index:80;margin:0;pointer-events:none;user-select:none;opacity:.97;box-shadow:0 16px 38px #252d6a26,0 0 0 2px #8993ff;background:#f1f4ff;will-change:transform}
 .dayDragPreview button{border:0}.dayDragPreview .dayMenu{display:none}.dayDragPreview .editDay{visibility:hidden}
 @media print{.dayDragPreview{display:none!important}}
+@media(pointer:coarse){.dayMove,.dayGrip{width:44px;min-height:44px}.fixedDay{width:44px}.dayGrip{touch-action:manipulation}}
 
 .saving{display:inline-flex;align-items:center;gap:6px;color:var(--blue);font-size:14px;font-weight:500;white-space:nowrap}.saving svg{animation:plan-saving .85s linear infinite}@keyframes plan-saving{to{transform:rotate(360deg)}}
